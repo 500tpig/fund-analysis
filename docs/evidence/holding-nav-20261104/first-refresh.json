@@ -1,0 +1,625 @@
+{
+  "refresh": {
+    "success": 23,
+    "failure": 0,
+    "estimate_success": 23,
+    "estimate_failure": 0,
+    "quote_success": 3,
+    "quote_failure": 0
+  },
+  "summary": {
+    "holding_count": 23,
+    "fund_holding_count": 23,
+    "cash_holding_count": 0,
+    "total_amount": 128545.36,
+    "fund_amount": 128545.36,
+    "cash_amount": 0.0,
+    "latest_refresh": "2026-11-04T09:47:03.883377+08:00",
+    "latest_intraday_refresh": "2026-11-04T09:45:00",
+    "return_date": "2026-11-04",
+    "today": {
+      "monitoring": {
+        "profit": 671.34,
+        "rate_pct": 0.9948,
+        "count": 10,
+        "amount": 67484.85,
+        "return_date": "2026-11-04",
+        "total": 23,
+        "official_count": 0,
+        "estimate_count": 10,
+        "official": {
+          "profit": null,
+          "rate_pct": null,
+          "count": 0,
+          "amount": null
+        },
+        "estimate": {
+          "profit": 671.34,
+          "rate_pct": 0.9948,
+          "count": 10,
+          "amount": 67484.85
+        },
+        "updated_at": "2026-11-04 09:45",
+        "excluded_codes": [
+          "016702",
+          "021842",
+          "017731",
+          "018036",
+          "012922",
+          "021277",
+          "016665",
+          "014002",
+          "018147",
+          "008254",
+          "007195",
+          "008401",
+          "021011"
+        ]
+      },
+      "display_session": {
+        "date": "2026-11-04",
+        "is_today": true,
+        "mode": "today",
+        "profit": 671.34,
+        "rate_pct": 0.9948,
+        "count": 10,
+        "total": 23,
+        "amount": 67484.85,
+        "official_count": 0,
+        "estimate_count": 10,
+        "updated_at": "2026-11-04 09:45"
+      },
+      "return_date": "2026-11-04",
+      "account_status": "partial",
+      "account_message": "部分小计，不能代表全账户当日收益",
+      "verifiable": {
+        "profit": 671.34,
+        "rate_pct": 0.9948,
+        "count": 10,
+        "amount": 67484.85,
+        "amount_coverage_pct": 52.4989
+      },
+      "official_measurement": {
+        "profit": null,
+        "rate_pct": null,
+        "count": 0,
+        "amount": null
+      },
+      "estimate": {
+        "profit": 671.34,
+        "rate_pct": 0.9948,
+        "count": 10,
+        "amount": 67484.85
+      },
+      "official_scenario": {
+        "profit": null,
+        "rate_pct": null,
+        "count": 0,
+        "amount": null
+      },
+      "estimate_scenario": {
+        "profit": -29.57,
+        "rate_pct": -0.2409,
+        "count": 3,
+        "amount": 12275.79
+      },
+      "quote_coverage": {
+        "count": 23,
+        "total": 23,
+        "amount": 128545.36,
+        "amount_pct": 100.0
+      },
+      "official_data_coverage": {
+        "count": 0,
+        "total": 23,
+        "amount": null,
+        "amount_pct": 0.0
+      },
+      "amount_basis_coverage": {
+        "count": 13,
+        "total": 23,
+        "amount": 79760.64,
+        "amount_pct": 62.0486
+      },
+      "verifiable_coverage": {
+        "count": 10,
+        "total": 23,
+        "amount": 67484.85,
+        "amount_pct": 52.4989
+      },
+      "excluded": [
+        {
+          "code": "016702",
+          "amount": 13218.49,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        },
+        {
+          "code": "021842",
+          "amount": 9498.68,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        },
+        {
+          "code": "017731",
+          "amount": 2428.88,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        },
+        {
+          "code": "018036",
+          "amount": 8964.59,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        },
+        {
+          "code": "012922",
+          "amount": 2926.19,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        },
+        {
+          "code": "021277",
+          "amount": 5361.63,
+          "reason_codes": [
+            "official_nav_missing"
+          ]
+        },
+        {
+          "code": "016665",
+          "amount": 2186.46,
+          "reason_codes": [
+            "official_nav_missing"
+          ]
+        },
+        {
+          "code": "014002",
+          "amount": 4727.7,
+          "reason_codes": [
+            "official_nav_missing"
+          ]
+        },
+        {
+          "code": "018147",
+          "amount": 581.86,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        },
+        {
+          "code": "008254",
+          "amount": 1857.28,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        },
+        {
+          "code": "007195",
+          "amount": 1997.31,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        },
+        {
+          "code": "008401",
+          "amount": 299.97,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        },
+        {
+          "code": "021011",
+          "amount": 7011.47,
+          "reason_codes": [
+            "basis_unconfirmed"
+          ]
+        }
+      ],
+      "imported_dated": [
+        {
+          "return_date": "2026-11-02",
+          "source": "支付宝",
+          "profit": -605.66,
+          "count": 10
+        },
+        {
+          "return_date": "2026-10-30",
+          "source": "支付宝",
+          "profit": -658.96,
+          "count": 3
+        }
+      ],
+      "imported_undated": {
+        "count": 10,
+        "profit": -2032.67
+      },
+      "fund_count": 23,
+      "fund_amount": 128545.36
+    },
+    "total_daily_profit": 671.34,
+    "total_daily_profit_state": "rise",
+    "total_estimated_daily_profit": -29.57,
+    "total_estimated_daily_profit_state": "fall",
+    "total_holding_profit": -27860.71,
+    "total_holding_profit_state": "fall",
+    "total_cumulative_profit": null,
+    "total_cumulative_profit_state": "muted",
+    "total_year_profit": null,
+    "total_year_profit_state": "muted"
+  },
+  "rows": [
+    {
+      "code": "024481",
+      "amount": 3182.23,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": -4017.77,
+      "official_daily_profit": "-278.44",
+      "session_profit": {
+        "amount": 57.92,
+        "return_pct": 1.82,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "021528",
+      "amount": 2593.06,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": -3606.94,
+      "official_daily_profit": "-243.03",
+      "session_profit": {
+        "amount": 46.93,
+        "return_pct": 1.81,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "006503",
+      "amount": 2518.54,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": -3681.46,
+      "official_daily_profit": "-225.66",
+      "session_profit": {
+        "amount": 46.09,
+        "return_pct": 1.83,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "015060",
+      "amount": 1859.48,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": -1140.52,
+      "official_daily_profit": "-82.74",
+      "session_profit": {
+        "amount": 20.08,
+        "return_pct": 1.08,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "027138",
+      "amount": 9254.97,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": 254.97,
+      "official_daily_profit": "19.99",
+      "session_profit": {
+        "amount": 16.66,
+        "return_pct": 0.18,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "014674",
+      "amount": 9460.35,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": -1872.99,
+      "official_daily_profit": "53.38",
+      "session_profit": {
+        "amount": -26.49,
+        "return_pct": -0.28,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "016702",
+      "amount": 13218.49,
+      "amount_nav_date": null,
+      "holding_profit": -1781.51,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    },
+    {
+      "code": "021842",
+      "amount": 9498.68,
+      "amount_nav_date": null,
+      "holding_profit": -842.04,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    },
+    {
+      "code": "017731",
+      "amount": 2428.88,
+      "amount_nav_date": null,
+      "holding_profit": -971.12,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    },
+    {
+      "code": "002207",
+      "amount": 7772.51,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": -3727.49,
+      "official_daily_profit": "7.47",
+      "session_profit": {
+        "amount": 228.51,
+        "return_pct": 2.94,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "021740",
+      "amount": 21855.31,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": 103.28,
+      "official_daily_profit": "103.28",
+      "session_profit": {
+        "amount": 264.45,
+        "return_pct": 1.21,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "018036",
+      "amount": 8964.59,
+      "amount_nav_date": null,
+      "holding_profit": -1285.41,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    },
+    {
+      "code": "012922",
+      "amount": 2926.19,
+      "amount_nav_date": null,
+      "holding_profit": -253.81,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    },
+    {
+      "code": "021277",
+      "amount": 5361.63,
+      "amount_nav_date": "2026-11-02",
+      "holding_profit": -638.35,
+      "official_daily_profit": "-108.00",
+      "session_profit": {
+        "amount": -108.0,
+        "return_pct": -1.97,
+        "return_date": "2026-11-02",
+        "kind": "official_measurement",
+        "in_session": false
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "016665",
+      "amount": 2186.46,
+      "amount_nav_date": "2026-11-02",
+      "holding_profit": -1213.54,
+      "official_daily_profit": "-34.45",
+      "session_profit": {
+        "amount": -34.45,
+        "return_pct": -1.55,
+        "return_date": "2026-11-02",
+        "kind": "official_measurement",
+        "in_session": false
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "009860",
+      "amount": 6430.6,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": 180.6,
+      "official_daily_profit": "-24.16",
+      "session_profit": {
+        "amount": -34.73,
+        "return_pct": -0.54,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "014002",
+      "amount": 4727.7,
+      "amount_nav_date": "2026-11-02",
+      "holding_profit": -772.3,
+      "official_daily_profit": "-142.30",
+      "session_profit": {
+        "amount": -142.3,
+        "return_pct": -2.92,
+        "return_date": "2026-11-02",
+        "kind": "official_measurement",
+        "in_session": false
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "540010",
+      "amount": 2557.8,
+      "amount_nav_date": "2026-11-03",
+      "holding_profit": -2442.2,
+      "official_daily_profit": "-261.70",
+      "session_profit": {
+        "amount": 51.92,
+        "return_pct": 2.03,
+        "return_date": "2026-11-04",
+        "kind": "estimate",
+        "in_session": true
+      },
+      "status": "ready",
+      "reason": null
+    },
+    {
+      "code": "018147",
+      "amount": 581.86,
+      "amount_nav_date": null,
+      "holding_profit": -18.14,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    },
+    {
+      "code": "008254",
+      "amount": 1857.28,
+      "amount_nav_date": null,
+      "holding_profit": -142.72,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    },
+    {
+      "code": "007195",
+      "amount": 1997.31,
+      "amount_nav_date": null,
+      "holding_profit": -2.69,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    },
+    {
+      "code": "008401",
+      "amount": 299.97,
+      "amount_nav_date": null,
+      "holding_profit": -0.03,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    },
+    {
+      "code": "021011",
+      "amount": 7011.47,
+      "amount_nav_date": null,
+      "holding_profit": 11.47,
+      "official_daily_profit": null,
+      "session_profit": {
+        "amount": null,
+        "return_pct": null,
+        "return_date": null,
+        "kind": null,
+        "in_session": false
+      },
+      "status": "blocked",
+      "reason": "basis_unconfirmed"
+    }
+  ]
+}

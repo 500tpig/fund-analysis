@@ -1,0 +1,9 @@
+{
+  "path": "/tmp/fund-analysis-20261103-nav-profit-1.tar.gz",
+  "bytes": 1040999,
+  "sha256": "c0078b21c10c485b81ef04174735894a00ca66b094311053efd355b1ad39dbea",
+  "base_release": "20261029-fund-profiles-1",
+  "deployed": true,
+  "deployed_on": "2026-11-04",
+  "production_evidence": "../holding-nav-20261104/deployment.json"
+}

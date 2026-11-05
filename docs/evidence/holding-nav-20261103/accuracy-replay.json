@@ -1,0 +1,117 @@
+{
+  "before_valid_since_1028": 0,
+  "after_valid_since_1028": 37,
+  "by_date": [
+    {
+      "target_nav_date": "2026-10-28",
+      "attribution_reason": null,
+      "count": 9
+    },
+    {
+      "target_nav_date": "2026-10-28",
+      "attribution_reason": "legacy_evidence_missing",
+      "count": 10
+    },
+    {
+      "target_nav_date": "2026-10-28",
+      "attribution_reason": "official_baseline_rolled",
+      "count": 10
+    },
+    {
+      "target_nav_date": "2026-10-28",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 3
+    },
+    {
+      "target_nav_date": "2026-10-29",
+      "attribution_reason": null,
+      "count": 9
+    },
+    {
+      "target_nav_date": "2026-10-29",
+      "attribution_reason": "official_baseline_rolled",
+      "count": 10
+    },
+    {
+      "target_nav_date": "2026-10-29",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 8
+    },
+    {
+      "target_nav_date": "2026-10-29",
+      "attribution_reason": "superseded",
+      "count": 6
+    },
+    {
+      "target_nav_date": "2026-10-30",
+      "attribution_reason": null,
+      "count": 10
+    },
+    {
+      "target_nav_date": "2026-10-30",
+      "attribution_reason": "official_baseline_rolled",
+      "count": 11
+    },
+    {
+      "target_nav_date": "2026-10-30",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 7
+    },
+    {
+      "target_nav_date": "2026-10-30",
+      "attribution_reason": "superseded",
+      "count": 6
+    },
+    {
+      "target_nav_date": "2026-11-02",
+      "attribution_reason": null,
+      "count": 9
+    },
+    {
+      "target_nav_date": "2026-11-02",
+      "attribution_reason": "official_baseline_rolled",
+      "count": 11
+    },
+    {
+      "target_nav_date": "2026-11-02",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 11
+    },
+    {
+      "target_nav_date": "2026-11-02",
+      "attribution_reason": "superseded",
+      "count": 6
+    },
+    {
+      "target_nav_date": "2026-11-03",
+      "attribution_reason": "official_missing",
+      "count": 8
+    },
+    {
+      "target_nav_date": "2026-11-03",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 13
+    },
+    {
+      "target_nav_date": "2026-11-03",
+      "attribution_reason": "superseded",
+      "count": 6
+    }
+  ],
+  "006503_1102": [
+    {
+      "estimated_return_pct": -0.56,
+      "official_return_pct": -0.43,
+      "error_pct_points": -0.13,
+      "attribution_reason": null
+    },
+    {
+      "estimated_return_pct": -0.56,
+      "official_return_pct": null,
+      "error_pct_points": null,
+      "attribution_reason": "official_baseline_rolled"
+    }
+  ],
+  "legacy_rows_preserved": 448,
+  "integrity_check": "ok"
+}

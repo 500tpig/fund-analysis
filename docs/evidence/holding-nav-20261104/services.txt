@@ -1,0 +1,72 @@
+active
+active
+active
+Nov 04 01:50:00 instance-20260419-1016 systemd[1]: Starting fund-analysis-collect.service - Fund analysis scheduled collection and reconciliation...
+Nov 04 01:50:16 instance-20260419-1016 fund-analysis[4024623]: 官方净值成功 23 只、失败 0 只；盘中估算成功 23 只、失败 0 只；市场行情成功 3 项、失败 0 项。
+Nov 04 01:50:16 instance-20260419-1016 systemd[1]: fund-analysis-collect.service: Deactivated successfully.
+Nov 04 01:50:16 instance-20260419-1016 systemd[1]: Finished fund-analysis-collect.service - Fund analysis scheduled collection and reconciliation.
+Nov 04 01:45:20 instance-20260419-1016 fund-analysis[2764194]: INFO:     Waiting for application shutdown.
+Nov 04 01:45:20 instance-20260419-1016 fund-analysis[2764194]: INFO:     Application shutdown complete.
+Nov 04 01:45:20 instance-20260419-1016 fund-analysis[2764194]: INFO:     Finished server process [2764194]
+Nov 04 01:45:20 instance-20260419-1016 systemd[1]: fund-analysis.service: Deactivated successfully.
+Nov 04 01:45:20 instance-20260419-1016 systemd[1]: Stopped fund-analysis.service - Fund analysis localhost workbench.
+Nov 04 01:45:20 instance-20260419-1016 systemd[1]: fund-analysis.service: Consumed 9min 38.571s CPU time, 50.5M memory peak, 0B memory swap peak.
+Nov 04 01:45:21 instance-20260419-1016 systemd[1]: Started fund-analysis.service - Fund analysis localhost workbench.
+Nov 04 01:45:22 instance-20260419-1016 fund-analysis[4022603]: INFO:     Started server process [4022603]
+Nov 04 01:45:22 instance-20260419-1016 fund-analysis[4022603]: INFO:     Waiting for application startup.
+Nov 04 01:45:22 instance-20260419-1016 fund-analysis[4022603]: INFO:     Application startup complete.
+Nov 04 01:45:22 instance-20260419-1016 fund-analysis[4022603]: INFO:     Uvicorn running on http://127.0.0.1:8765 (Press CTRL+C to quit)
+Nov 04 01:45:22 instance-20260419-1016 fund-analysis[4022603]: INFO:     127.0.0.1:57226 - "GET /api/funds HTTP/1.1" 200 OK
+Nov 04 01:45:49 instance-20260419-1016 systemd[1]: Stopping fund-analysis.service - Fund analysis localhost workbench...
+Nov 04 01:45:49 instance-20260419-1016 fund-analysis[4022603]: INFO:     Shutting down
+Nov 04 01:45:50 instance-20260419-1016 fund-analysis[4022603]: INFO:     Waiting for application shutdown.
+Nov 04 01:45:50 instance-20260419-1016 fund-analysis[4022603]: INFO:     Application shutdown complete.
+Nov 04 01:45:50 instance-20260419-1016 fund-analysis[4022603]: INFO:     Finished server process [4022603]
+Nov 04 01:45:50 instance-20260419-1016 systemd[1]: fund-analysis.service: Deactivated successfully.
+Nov 04 01:45:50 instance-20260419-1016 systemd[1]: Stopped fund-analysis.service - Fund analysis localhost workbench.
+Nov 04 01:46:30 instance-20260419-1016 systemd[1]: Started fund-analysis.service - Fund analysis localhost workbench.
+Nov 04 01:46:31 instance-20260419-1016 fund-analysis[4023112]: INFO:     Started server process [4023112]
+Nov 04 01:46:31 instance-20260419-1016 fund-analysis[4023112]: INFO:     Waiting for application startup.
+Nov 04 01:46:31 instance-20260419-1016 fund-analysis[4023112]: INFO:     Application startup complete.
+Nov 04 01:46:31 instance-20260419-1016 fund-analysis[4023112]: INFO:     Uvicorn running on http://127.0.0.1:8765 (Press CTRL+C to quit)
+Nov 04 01:46:50 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:35724 - "GET /api/funds HTTP/1.1" 200 OK
+Nov 04 01:47:09 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:35734 - "POST /api/funds/refresh HTTP/1.1" 200 OK
+Nov 04 01:49:12 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53606 - "GET /valuation HTTP/1.1" 200 OK
+Nov 04 01:49:12 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53606 - "GET /assets/index-CvCGtgUM.js HTTP/1.1" 200 OK
+Nov 04 01:49:12 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53610 - "GET /assets/index-DNXNnO0U.css HTTP/1.1" 200 OK
+Nov 04 01:49:12 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53626 - "GET /assets/AppLayout-DnQu_Zp0.js HTTP/1.1" 200 OK
+Nov 04 01:49:12 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53630 - "GET /assets/hotkeys-BPFkzBo7.js HTTP/1.1" 200 OK
+Nov 04 01:49:12 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53638 - "GET /assets/scan-line-C4H1Z_K3.js HTTP/1.1" 200 OK
+Nov 04 01:49:12 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53652 - "GET /assets/FundsView-BcDP3v_h.js HTTP/1.1" 200 OK
+Nov 04 01:49:13 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53654 - "GET /assets/WorkbenchPageHeader.vue_vue_type_script_setup_true_lang-gwt6gq1O.js HTTP/1.1" 200 OK
+Nov 04 01:49:13 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53668 - "GET /assets/sorting-dDnnymCW.js HTTP/1.1" 200 OK
+Nov 04 01:49:13 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53630 - "GET /assets/HeroMetrics-DT12Crtr.css HTTP/1.1" 200 OK
+Nov 04 01:49:13 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53638 - "GET /assets/FundsView-DWX3PMD0.css HTTP/1.1" 200 OK
+Nov 04 01:49:13 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53626 - "GET /assets/HeroMetrics-BUx0UgbW.js HTTP/1.1" 200 OK
+Nov 04 01:49:13 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53652 - "GET /assets/Input.vue_vue_type_script_setup_true_lang-BRB1xAUg.js HTTP/1.1" 200 OK
+Nov 04 01:49:13 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53654 - "GET /assets/refresh-cw-DqjqIXVy.js HTTP/1.1" 200 OK
+Nov 04 01:49:13 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53638 - "GET /favicon.svg HTTP/1.1" 200 OK
+Nov 04 01:49:13 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:53638 - "GET /api/funds HTTP/1.1" 200 OK
+Nov 04 01:50:16 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:41136 - "POST /api/funds/refresh?scheduled=true HTTP/1.1" 200 OK
+Nov 04 01:50:55 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:38346 - "GET /api/funds/006503/official-profit HTTP/1.1" 200 OK
+Nov 04 01:50:55 instance-20260419-1016 fund-analysis[4023112]: INFO:     127.0.0.1:38330 - "GET /api/funds/006503/intraday-curve HTTP/1.1" 200 OK
+Nov 04 01:51:31 instance-20260419-1016 systemd[1]: Stopping fund-analysis.service - Fund analysis localhost workbench...
+Nov 04 01:51:31 instance-20260419-1016 fund-analysis[4023112]: INFO:     Shutting down
+Nov 04 01:51:31 instance-20260419-1016 fund-analysis[4023112]: INFO:     Waiting for application shutdown.
+Nov 04 01:51:31 instance-20260419-1016 fund-analysis[4023112]: INFO:     Application shutdown complete.
+Nov 04 01:51:31 instance-20260419-1016 fund-analysis[4023112]: INFO:     Finished server process [4023112]
+Nov 04 01:51:31 instance-20260419-1016 systemd[1]: fund-analysis.service: Deactivated successfully.
+Nov 04 01:51:31 instance-20260419-1016 systemd[1]: Stopped fund-analysis.service - Fund analysis localhost workbench.
+Nov 04 01:51:31 instance-20260419-1016 systemd[1]: fund-analysis.service: Consumed 2.515s CPU time.
+Nov 04 01:51:31 instance-20260419-1016 systemd[1]: Started fund-analysis.service - Fund analysis localhost workbench.
+Nov 04 01:51:32 instance-20260419-1016 fund-analysis[4025096]: INFO:     Started server process [4025096]
+Nov 04 01:51:32 instance-20260419-1016 fund-analysis[4025096]: INFO:     Waiting for application startup.
+Nov 04 01:51:32 instance-20260419-1016 fund-analysis[4025096]: INFO:     Application startup complete.
+Nov 04 01:51:32 instance-20260419-1016 fund-analysis[4025096]: INFO:     Uvicorn running on http://127.0.0.1:8765 (Press CTRL+C to quit)
+Nov 04 01:51:56 instance-20260419-1016 fund-analysis[4025096]: INFO:     127.0.0.1:34922 - "GET /api/funds HTTP/1.1" 200 OK
+Nov 04 01:52:11 instance-20260419-1016 fund-analysis[4025096]: INFO:     127.0.0.1:54638 - "GET /api/funds HTTP/1.1" 200 OK
+Nov 04 01:52:11 instance-20260419-1016 fund-analysis[4025096]: INFO:     127.0.0.1:54662 - "GET /holdings HTTP/1.1" 200 OK
+Nov 04 01:52:12 instance-20260419-1016 fund-analysis[4025096]: INFO:     127.0.0.1:54662 - "GET /assets/HoldingsView-BvV5q7OJ.js HTTP/1.1" 200 OK
+Nov 04 01:52:12 instance-20260419-1016 fund-analysis[4025096]: INFO:     127.0.0.1:54674 - "GET /assets/HoldingsView-BB0AWDSG.css HTTP/1.1" 200 OK
+Nov 04 01:52:12 instance-20260419-1016 fund-analysis[4025096]: INFO:     127.0.0.1:54674 - "GET /api/holdings HTTP/1.1" 200 OK
+Nov 04 01:52:27 instance-20260419-1016 fund-analysis[4025096]: INFO:     127.0.0.1:54646 - "POST /api/funds/refresh HTTP/1.1" 200 OK

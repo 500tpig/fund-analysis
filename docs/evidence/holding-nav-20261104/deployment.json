@@ -1,0 +1,57 @@
+{
+  "release_id": "20261103-nav-profit-1",
+  "date": "2026-11-04",
+  "approved_by_user": "部署吧",
+  "archive_sha256": "c0078b21c10c485b81ef04174735894a00ca66b094311053efd355b1ad39dbea",
+  "current": "/opt/fund-analysis/releases/20261103-nav-profit-1",
+  "previous": "/opt/fund-analysis/releases/20261029-fund-profiles-1",
+  "production_deployed": true,
+  "holdings_imported": 23,
+  "active_baselines": 13,
+  "pending_baselines": 10,
+  "amount_before_updates": "129761.72",
+  "holding_profit_before_updates": "-26644.35",
+  "amount_after_updates": "128545.36",
+  "holding_profit_after_updates": "-27860.71",
+  "amount_change_from_start": "-1216.36",
+  "daily_records": 13,
+  "recovered_historical_comparisons": 37,
+  "new_1103_comparisons": 8,
+  "legacy_rows_preserved": 448,
+  "original_candidates_preserved": 4272,
+  "official_history_rows_preserved": 500,
+  "simulation_unchanged": true,
+  "integrity_check": "ok",
+  "arm_python": "3.12.3",
+  "arm_tests_passed": 406,
+  "actual_timer": {
+    "started_at": "2026-11-04T09:50:00+08:00",
+    "completed_at": "2026-11-04T09:50:16+08:00",
+    "exit_status": 0,
+    "official_nav_success": 23,
+    "estimate_success": 23,
+    "market_quote_success": 3
+  },
+  "restart_and_repeat_collection": {
+    "passed": true,
+    "duplicate_daily_rows": 0,
+    "monetary_accumulation": false
+  },
+  "services": {
+    "web": "active",
+    "collect_timer": "active",
+    "simulation_timer": "active"
+  },
+  "browser_cases": 16,
+  "browser_errors": 0,
+  "backup_paths": [
+    "/var/lib/fund-analysis/backups/pre-20261103-nav-profit-1.db",
+    "/var/lib/fund-analysis/backups/pre-20261103-nav-profit-1-holdings.db",
+    "/var/lib/fund-analysis/backups/post-20261103-nav-profit-1-verified.db"
+  ],
+  "outstanding": [
+    "10只金额净值日期证据，未启用自动更新",
+    "生产手机真机验收",
+    "新版本晚间19:00–23:50窗口的下一次实际披露采集；已验证真实已披露净值补算及上午timer自动采集"
+  ]
+}

@@ -1,0 +1,212 @@
+{
+  "applied": true,
+  "items": [
+    {
+      "code": "024481",
+      "name": "财通品质甄选混合C",
+      "old_amount": 4083.19,
+      "amount": "3460.67",
+      "holding_profit": "-3739.33",
+      "nav_date": "2026-11-02",
+      "nav": "1.1335"
+    },
+    {
+      "code": "021528",
+      "name": "财通成长优选混合C",
+      "old_amount": 3378.32,
+      "amount": "2836.09",
+      "holding_profit": "-3363.91",
+      "nav_date": "2026-11-02",
+      "nav": "2.4740"
+    },
+    {
+      "code": "006503",
+      "name": "财通集成电路产业股票C",
+      "old_amount": 3239.02,
+      "amount": "2744.20",
+      "holding_profit": "-3455.80",
+      "nav_date": "2026-11-02",
+      "nav": "3.9741"
+    },
+    {
+      "code": "017731",
+      "name": "嘉实全球产业升级股票发起式(QDII)C",
+      "old_amount": 2640.84,
+      "amount": "2428.88",
+      "holding_profit": "-971.12",
+      "nav_date": null,
+      "nav": null
+    },
+    {
+      "code": "002207",
+      "name": "前海开源金银珠宝混合C",
+      "old_amount": 8410.88,
+      "amount": "7765.04",
+      "holding_profit": "-3734.96",
+      "nav_date": "2026-11-02",
+      "nav": "2.0800"
+    },
+    {
+      "code": "016665",
+      "name": "天弘全球高端制造混合(QDII)C",
+      "old_amount": 2363.12,
+      "amount": "2220.91",
+      "holding_profit": "-1179.09",
+      "nav_date": "2026-10-30",
+      "nav": "2.0178"
+    },
+    {
+      "code": "015060",
+      "name": "华夏节能环保股票C",
+      "old_amount": 2144.39,
+      "amount": "1942.22",
+      "holding_profit": "-1057.78",
+      "nav_date": "2026-11-02",
+      "nav": "1.9578"
+    },
+    {
+      "code": "540010",
+      "name": "汇丰晋信科技先锋股票",
+      "old_amount": 3450.01,
+      "amount": "2819.50",
+      "holding_profit": "-2180.50",
+      "nav_date": "2026-11-02",
+      "nav": "3.3194"
+    },
+    {
+      "code": "021842",
+      "name": "国富全球科技互联混合(QDII)人民币C",
+      "old_amount": 9715.44,
+      "amount": "9498.68",
+      "holding_profit": "-842.04",
+      "nav_date": null,
+      "nav": null
+    },
+    {
+      "code": "021277",
+      "name": "广发全球精选股票(QDII)人民币C",
+      "old_amount": 5652.52,
+      "amount": "5469.63",
+      "holding_profit": "-530.35",
+      "nav_date": "2026-10-30",
+      "nav": "5.4342"
+    },
+    {
+      "code": "014002",
+      "name": "浦银全球智能科技(QDII)C",
+      "old_amount": 4165.61,
+      "amount": "4870.00",
+      "holding_profit": "-630.00",
+      "nav_date": "2026-10-30",
+      "nav": "3.1246"
+    },
+    {
+      "code": "016702",
+      "name": "银华海外数字经济量化选股混合发起式(QDII)C",
+      "old_amount": 14612.36,
+      "amount": "13218.49",
+      "holding_profit": "-1781.51",
+      "nav_date": null,
+      "nav": null
+    },
+    {
+      "code": "018036",
+      "name": "长城全球新能源车股票发起式(QDII)C",
+      "old_amount": 9542.69,
+      "amount": "8964.59",
+      "holding_profit": "-1285.41",
+      "nav_date": null,
+      "nav": null
+    },
+    {
+      "code": "014674",
+      "name": "富国中证港股通互联网ETF发起式联接C",
+      "old_amount": 9264.61,
+      "amount": "9406.97",
+      "holding_profit": "-1926.37",
+      "nav_date": "2026-11-02",
+      "nav": "0.5815"
+    },
+    {
+      "code": "009860",
+      "name": "易方达中证银行ETF联接(LOF)C",
+      "old_amount": 8480.96,
+      "amount": "6454.76",
+      "holding_profit": "204.76",
+      "nav_date": "2026-11-02",
+      "nav": "1.7365"
+    },
+    {
+      "code": "027138",
+      "name": "广发红利低波指数C",
+      "old_amount": 8122.96,
+      "amount": "9234.98",
+      "holding_profit": "234.98",
+      "nav_date": "2026-11-02",
+      "nav": "1.0624"
+    },
+    {
+      "code": "021011",
+      "name": "上银中债5-10年国开行债券指数C",
+      "old_amount": null,
+      "amount": "7011.47",
+      "holding_profit": "11.47",
+      "nav_date": null,
+      "nav": null
+    },
+    {
+      "code": "021740",
+      "name": "前海开源黄金ETF联接C",
+      "old_amount": 22426.83,
+      "amount": "21752.03",
+      "holding_profit": "0.00",
+      "nav_date": "2026-11-02",
+      "nav": "1.9165"
+    },
+    {
+      "code": "008401",
+      "name": "大成标普500等权重指数(QDII)C人民币",
+      "old_amount": 100.0,
+      "amount": "299.97",
+      "holding_profit": "-0.03",
+      "nav_date": null,
+      "nav": null
+    },
+    {
+      "code": "007195",
+      "name": "长城短债C",
+      "old_amount": 1000.0,
+      "amount": "1997.31",
+      "holding_profit": "-2.69",
+      "nav_date": null,
+      "nav": null
+    },
+    {
+      "code": "018147",
+      "name": "建信新兴市场混合(QDII)C",
+      "old_amount": 199.98,
+      "amount": "581.86",
+      "holding_profit": "-18.14",
+      "nav_date": null,
+      "nav": null
+    },
+    {
+      "code": "008254",
+      "name": "华宝致远混合(QDII)C",
+      "old_amount": 2000.0,
+      "amount": "1857.28",
+      "holding_profit": "-142.72",
+      "nav_date": null,
+      "nav": null
+    },
+    {
+      "code": "012922",
+      "name": "易方达全球成长精选混合(QDII)人民币C",
+      "old_amount": 2902.0,
+      "amount": "2926.19",
+      "holding_profit": "-253.81",
+      "nav_date": null,
+      "nav": null
+    }
+  ]
+}

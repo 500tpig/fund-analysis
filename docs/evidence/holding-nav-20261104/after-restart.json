@@ -1,0 +1,458 @@
+{
+  "integrity_check": "ok",
+  "legacy_preservation": {
+    "transactions": {
+      "rows": 11,
+      "sha256": "b2445951ce8c4ce2f35c9fde0a378ded718d806cee4a57466d4c3042cc8f9c98"
+    },
+    "fund_official_daily_profit": {
+      "rows": 500,
+      "sha256": "9872729329a605eb7e54bec6a7ba901ef20a0d30a0dd51e5a372ec9cac1ed790"
+    },
+    "fund_estimate_daily_accuracy": {
+      "rows": 448,
+      "sha256": "414cd6f06115cdf5ce85d2a6d1164082234445528489a3bbe7ce327534dd29b5"
+    }
+  },
+  "baselines": [
+    {
+      "code": "024481",
+      "status": "ready",
+      "reason": null,
+      "amount": 3182.23,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "-278.44"
+    },
+    {
+      "code": "021528",
+      "status": "ready",
+      "reason": null,
+      "amount": 2593.06,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "-243.03"
+    },
+    {
+      "code": "006503",
+      "status": "ready",
+      "reason": null,
+      "amount": 2518.54,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "-225.66"
+    },
+    {
+      "code": "017731",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 2428.88,
+      "amount_nav_date": null,
+      "daily_profit": null
+    },
+    {
+      "code": "002207",
+      "status": "ready",
+      "reason": null,
+      "amount": 7772.51,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "7.47"
+    },
+    {
+      "code": "016665",
+      "status": "ready",
+      "reason": null,
+      "amount": 2186.46,
+      "amount_nav_date": "2026-11-02",
+      "daily_profit": "-34.45"
+    },
+    {
+      "code": "015060",
+      "status": "ready",
+      "reason": null,
+      "amount": 1859.48,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "-82.74"
+    },
+    {
+      "code": "540010",
+      "status": "ready",
+      "reason": null,
+      "amount": 2557.8,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "-261.70"
+    },
+    {
+      "code": "021842",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 9498.68,
+      "amount_nav_date": null,
+      "daily_profit": null
+    },
+    {
+      "code": "021277",
+      "status": "ready",
+      "reason": null,
+      "amount": 5361.63,
+      "amount_nav_date": "2026-11-02",
+      "daily_profit": "-108.00"
+    },
+    {
+      "code": "014002",
+      "status": "ready",
+      "reason": null,
+      "amount": 4727.7,
+      "amount_nav_date": "2026-11-02",
+      "daily_profit": "-142.30"
+    },
+    {
+      "code": "016702",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 13218.49,
+      "amount_nav_date": null,
+      "daily_profit": null
+    },
+    {
+      "code": "018036",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 8964.59,
+      "amount_nav_date": null,
+      "daily_profit": null
+    },
+    {
+      "code": "014674",
+      "status": "ready",
+      "reason": null,
+      "amount": 9460.35,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "53.38"
+    },
+    {
+      "code": "009860",
+      "status": "ready",
+      "reason": null,
+      "amount": 6430.6,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "-24.16"
+    },
+    {
+      "code": "027138",
+      "status": "ready",
+      "reason": null,
+      "amount": 9254.97,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "19.99"
+    },
+    {
+      "code": "021011",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 7011.47,
+      "amount_nav_date": null,
+      "daily_profit": null
+    },
+    {
+      "code": "021740",
+      "status": "ready",
+      "reason": null,
+      "amount": 21855.31,
+      "amount_nav_date": "2026-11-03",
+      "daily_profit": "103.28"
+    },
+    {
+      "code": "008401",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 299.97,
+      "amount_nav_date": null,
+      "daily_profit": null
+    },
+    {
+      "code": "007195",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 1997.31,
+      "amount_nav_date": null,
+      "daily_profit": null
+    },
+    {
+      "code": "018147",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 581.86,
+      "amount_nav_date": null,
+      "daily_profit": null
+    },
+    {
+      "code": "008254",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 1857.28,
+      "amount_nav_date": null,
+      "daily_profit": null
+    },
+    {
+      "code": "012922",
+      "status": "blocked",
+      "reason": "basis_unconfirmed",
+      "amount": 2926.19,
+      "amount_nav_date": null,
+      "daily_profit": null
+    }
+  ],
+  "original_quote_candidates_preserved": 4272,
+  "legacy_main_digest": {
+    "holdings": {
+      "rows": 23,
+      "sha256": "746972164a38ca46cce5c14f08786aba1c9d8a6bb1ee52f0a23fefc803b2baa0"
+    },
+    "fund_official_daily_profit": {
+      "rows": 500,
+      "sha256": "9872729329a605eb7e54bec6a7ba901ef20a0d30a0dd51e5a372ec9cac1ed790"
+    },
+    "transactions": {
+      "rows": 11,
+      "sha256": "b2445951ce8c4ce2f35c9fde0a378ded718d806cee4a57466d4c3042cc8f9c98"
+    }
+  },
+  "accuracy_since_1028": [
+    {
+      "target_nav_date": "2026-10-28",
+      "attribution_reason": null,
+      "count": 9
+    },
+    {
+      "target_nav_date": "2026-10-28",
+      "attribution_reason": "legacy_evidence_missing",
+      "count": 10
+    },
+    {
+      "target_nav_date": "2026-10-28",
+      "attribution_reason": "official_baseline_rolled",
+      "count": 10
+    },
+    {
+      "target_nav_date": "2026-10-28",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 3
+    },
+    {
+      "target_nav_date": "2026-10-29",
+      "attribution_reason": null,
+      "count": 9
+    },
+    {
+      "target_nav_date": "2026-10-29",
+      "attribution_reason": "official_baseline_rolled",
+      "count": 10
+    },
+    {
+      "target_nav_date": "2026-10-29",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 8
+    },
+    {
+      "target_nav_date": "2026-10-29",
+      "attribution_reason": "superseded",
+      "count": 6
+    },
+    {
+      "target_nav_date": "2026-10-30",
+      "attribution_reason": null,
+      "count": 10
+    },
+    {
+      "target_nav_date": "2026-10-30",
+      "attribution_reason": "official_baseline_rolled",
+      "count": 11
+    },
+    {
+      "target_nav_date": "2026-10-30",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 7
+    },
+    {
+      "target_nav_date": "2026-10-30",
+      "attribution_reason": "superseded",
+      "count": 6
+    },
+    {
+      "target_nav_date": "2026-11-02",
+      "attribution_reason": null,
+      "count": 9
+    },
+    {
+      "target_nav_date": "2026-11-02",
+      "attribution_reason": "official_baseline_rolled",
+      "count": 11
+    },
+    {
+      "target_nav_date": "2026-11-02",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 11
+    },
+    {
+      "target_nav_date": "2026-11-02",
+      "attribution_reason": "superseded",
+      "count": 6
+    },
+    {
+      "target_nav_date": "2026-11-03",
+      "attribution_reason": null,
+      "count": 8
+    },
+    {
+      "target_nav_date": "2026-11-03",
+      "attribution_reason": "official_baseline_rolled",
+      "count": 11
+    },
+    {
+      "target_nav_date": "2026-11-03",
+      "attribution_reason": "quote_revision_ambiguous",
+      "count": 13
+    },
+    {
+      "target_nav_date": "2026-11-03",
+      "attribution_reason": "superseded",
+      "count": 6
+    }
+  ],
+  "006503_1102": [
+    {
+      "estimated_return_pct": -0.56,
+      "official_return_pct": -0.43,
+      "error_pct_points": -0.13,
+      "attribution_reason": null
+    },
+    {
+      "estimated_return_pct": -0.56,
+      "official_return_pct": null,
+      "error_pct_points": null,
+      "attribution_reason": "official_baseline_rolled"
+    }
+  ],
+  "daily_record_count": 13,
+  "daily_money_fingerprint": "e1f38fffd3868a1a92dae83c12d9f190bf8d5a648a4c9a96bbd8782551e77b81",
+  "source_runs": [
+    {
+      "source_key": "eastmoney_market_quote",
+      "job_type": "market_quote",
+      "status": "success",
+      "started_at": "2026-11-04T09:52:24.818926+08:00",
+      "completed_at": "2026-11-04T09:52:26.934633+08:00",
+      "row_count": 3,
+      "error_message": null
+    },
+    {
+      "source_key": "fund_intraday_composite",
+      "job_type": "fund_intraday_estimate",
+      "status": "success",
+      "started_at": "2026-11-04T09:52:11.672517+08:00",
+      "completed_at": "2026-11-04T09:52:24.806495+08:00",
+      "row_count": 23,
+      "error_message": null
+    },
+    {
+      "source_key": "eastmoney_fundmobapi",
+      "job_type": "fund_market_snapshot",
+      "status": "success",
+      "started_at": "2026-11-04T09:52:11.672517+08:00",
+      "completed_at": "2026-11-04T09:52:24.806495+08:00",
+      "row_count": 23,
+      "error_message": null
+    },
+    {
+      "source_key": "eastmoney_market_quote",
+      "job_type": "market_quote",
+      "status": "success",
+      "started_at": "2026-11-04T09:50:13.234994+08:00",
+      "completed_at": "2026-11-04T09:50:16.752442+08:00",
+      "row_count": 3,
+      "error_message": null
+    },
+    {
+      "source_key": "fund_intraday_composite",
+      "job_type": "fund_intraday_estimate",
+      "status": "success",
+      "started_at": "2026-11-04T09:50:00.994971+08:00",
+      "completed_at": "2026-11-04T09:50:13.223719+08:00",
+      "row_count": 23,
+      "error_message": null
+    },
+    {
+      "source_key": "eastmoney_fundmobapi",
+      "job_type": "fund_market_snapshot",
+      "status": "success",
+      "started_at": "2026-11-04T09:50:00.994971+08:00",
+      "completed_at": "2026-11-04T09:50:13.223719+08:00",
+      "row_count": 23,
+      "error_message": null
+    }
+  ],
+  "simulation": {
+    "sim_meta": {
+      "rows": 3,
+      "sha256": "9fc139ed19e391520c572b10456666bf46d13ea355ae1a334bd24151182e77dc"
+    },
+    "accounts": {
+      "rows": 1,
+      "sha256": "8f97ca88fb6ce5e28ecba789c425043536d4a40b52216656a83da8b069b4ce27"
+    },
+    "idempotency_keys": {
+      "rows": 3,
+      "sha256": "71e79bfe850c4f8e9235c2b2ebbde23279eb81dd0356c4056792b4a7bf0663c7"
+    },
+    "rule_versions": {
+      "rows": 1,
+      "sha256": "2ba2cceef971e43cbc98e57fe3af88b89c85f689b86cff71bb4332c4f121ce12"
+    },
+    "snapshots": {
+      "rows": 15,
+      "sha256": "8a7ed1176f0d4bcbb48b32c345d3e2e0971aab3508c03e8ffddbc6eed8a6bfa8"
+    },
+    "orders": {
+      "rows": 2,
+      "sha256": "694262110580d381ef6f50dfacef2b9c4126e2bb24a4c40caea6930dd6d96f70"
+    },
+    "lots": {
+      "rows": 2,
+      "sha256": "cf50696089146d93e9841aae9780ed255ac2ddbf9c2b598603a5a04a9801a5a3"
+    },
+    "sell_allocations": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "order_events": {
+      "rows": 8,
+      "sha256": "fd6cc59ff6b063bad8ed5fe08b311f6a1282b88de49567848c922deedd541737"
+    },
+    "ledger_events": {
+      "rows": 5,
+      "sha256": "debae6faf5100dab6bea856d9bbf19f687bb77ca2e9b5c6b22e238f24d0aadbf"
+    },
+    "dividends": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "valuations": {
+      "rows": 363,
+      "sha256": "468f620d8fa226b666a06261cd2cfb4d6ced56e34cd19be963f8b077191edc4b"
+    },
+    "strategy_versions": {
+      "rows": 1,
+      "sha256": "d1ddbb76b04ee9bb9fcc12f876417c348e79b2fbd9d77042ec3bf3123b59635e"
+    },
+    "runs": {
+      "rows": 2,
+      "sha256": "f331de6f724216c122588c523d57dd432706d55433a3de08c013c156ab699755"
+    },
+    "run_items": {
+      "rows": 2,
+      "sha256": "650eb3098febad54c9ff2ebe393d6966f4c6cd130fa078cc85dfadb00a433cce"
+    },
+    "account_operations": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  }
+}

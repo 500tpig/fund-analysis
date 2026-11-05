@@ -1,0 +1,7 @@
+All deployed Python source hashes match approved archive
+SQLite backup verified: /var/lib/fund-analysis/backups/post-20261103-nav-profit-1-verified.db
+-rw------- 1 fund-analysis fund-analysis 33026048 Nov  4 01:53 /var/lib/fund-analysis/backups/post-20261103-nav-profit-1-verified.db
+-rw------- 1 fund-analysis fund-analysis 32817152 Nov  4 01:45 /var/lib/fund-analysis/backups/pre-20261103-nav-profit-1-holdings.db
+-rw------- 1 fund-analysis fund-analysis 32788480 Nov  4 01:45 /var/lib/fund-analysis/backups/pre-20261103-nav-profit-1.db
+/opt/fund-analysis/releases/20261103-nav-profit-1
+/opt/fund-analysis/releases/20261029-fund-profiles-1

@@ -1,0 +1,28 @@
+{
+  "workspace_backend_tests": 413,
+  "release_backend_tests": 406,
+  "estimate_accuracy_tests": 34,
+  "holding_nav_tests": 22,
+  "resource_warnings": 0,
+  "ruff": "passed",
+  "frontend": {
+    "typecheck_build": "passed",
+    "lint": "passed",
+    "scripts": 8,
+    "browser_cases": 16
+  },
+  "production": {
+    "current": "20261029-fund-profiles-1",
+    "holdings": 22,
+    "total_amount": "127895.73",
+    "original_fingerprint_unchanged": true,
+    "new_tables": 0,
+    "deployed": false
+  },
+  "outstanding": [
+    "10只金额净值日期证据",
+    "生产确认及部署",
+    "生产真实官方披露后的自动更新验收",
+    "手机真机验收"
+  ]
+}

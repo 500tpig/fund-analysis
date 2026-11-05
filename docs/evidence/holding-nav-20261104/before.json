@@ -1,0 +1,86 @@
+{
+  "main": {
+    "fund_estimate_daily_accuracy": {
+      "rows": 448,
+      "sha256": "414cd6f06115cdf5ce85d2a6d1164082234445528489a3bbe7ce327534dd29b5"
+    },
+    "fund_official_daily_profit": {
+      "rows": 500,
+      "sha256": "9872729329a605eb7e54bec6a7ba901ef20a0d30a0dd51e5a372ec9cac1ed790"
+    },
+    "holdings": {
+      "rows": 22,
+      "sha256": "3d31e7f48ad95113b553ca127a99042f58180842597f15275fffe68b85129862"
+    },
+    "transactions": {
+      "rows": 11,
+      "sha256": "b2445951ce8c4ce2f35c9fde0a378ded718d806cee4a57466d4c3042cc8f9c98"
+    }
+  },
+  "simulation": {
+    "account_operations": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "accounts": {
+      "rows": 1,
+      "sha256": "8f97ca88fb6ce5e28ecba789c425043536d4a40b52216656a83da8b069b4ce27"
+    },
+    "dividends": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "idempotency_keys": {
+      "rows": 3,
+      "sha256": "71e79bfe850c4f8e9235c2b2ebbde23279eb81dd0356c4056792b4a7bf0663c7"
+    },
+    "ledger_events": {
+      "rows": 5,
+      "sha256": "debae6faf5100dab6bea856d9bbf19f687bb77ca2e9b5c6b22e238f24d0aadbf"
+    },
+    "lots": {
+      "rows": 2,
+      "sha256": "cf50696089146d93e9841aae9780ed255ac2ddbf9c2b598603a5a04a9801a5a3"
+    },
+    "order_events": {
+      "rows": 8,
+      "sha256": "fd6cc59ff6b063bad8ed5fe08b311f6a1282b88de49567848c922deedd541737"
+    },
+    "orders": {
+      "rows": 2,
+      "sha256": "694262110580d381ef6f50dfacef2b9c4126e2bb24a4c40caea6930dd6d96f70"
+    },
+    "rule_versions": {
+      "rows": 1,
+      "sha256": "2ba2cceef971e43cbc98e57fe3af88b89c85f689b86cff71bb4332c4f121ce12"
+    },
+    "run_items": {
+      "rows": 2,
+      "sha256": "650eb3098febad54c9ff2ebe393d6966f4c6cd130fa078cc85dfadb00a433cce"
+    },
+    "runs": {
+      "rows": 2,
+      "sha256": "f331de6f724216c122588c523d57dd432706d55433a3de08c013c156ab699755"
+    },
+    "sell_allocations": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "sim_meta": {
+      "rows": 3,
+      "sha256": "9fc139ed19e391520c572b10456666bf46d13ea355ae1a334bd24151182e77dc"
+    },
+    "snapshots": {
+      "rows": 15,
+      "sha256": "8a7ed1176f0d4bcbb48b32c345d3e2e0971aab3508c03e8ffddbc6eed8a6bfa8"
+    },
+    "strategy_versions": {
+      "rows": 1,
+      "sha256": "d1ddbb76b04ee9bb9fcc12f876417c348e79b2fbd9d77042ec3bf3123b59635e"
+    },
+    "valuations": {
+      "rows": 363,
+      "sha256": "468f620d8fa226b666a06261cd2cfb4d6ced56e34cd19be963f8b077191edc4b"
+    }
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "target": "production via SSH localhost tunnel",
+  "cases": [
+    {
+      "page": "valuation",
+      "theme": "dark",
+      "width": 390,
+      "scrollWidth": 390
+    },
+    {
+      "page": "valuation",
+      "theme": "dark",
+      "width": 430,
+      "scrollWidth": 430
+    },
+    {
+      "page": "valuation",
+      "theme": "dark",
+      "width": 768,
+      "scrollWidth": 768
+    },
+    {
+      "page": "valuation",
+      "theme": "dark",
+      "width": 1440,
+      "scrollWidth": 1440
+    },
+    {
+      "page": "valuation",
+      "theme": "light",
+      "width": 390,
+      "scrollWidth": 390
+    },
+    {
+      "page": "valuation",
+      "theme": "light",
+      "width": 430,
+      "scrollWidth": 430
+    },
+    {
+      "page": "valuation",
+      "theme": "light",
+      "width": 768,
+      "scrollWidth": 768
+    },
+    {
+      "page": "valuation",
+      "theme": "light",
+      "width": 1440,
+      "scrollWidth": 1440
+    },
+    {
+      "page": "holdings",
+      "theme": "dark",
+      "width": 390,
+      "scrollWidth": 390
+    },
+    {
+      "page": "holdings",
+      "theme": "dark",
+      "width": 430,
+      "scrollWidth": 430
+    },
+    {
+      "page": "holdings",
+      "theme": "dark",
+      "width": 768,
+      "scrollWidth": 768
+    },
+    {
+      "page": "holdings",
+      "theme": "dark",
+      "width": 1440,
+      "scrollWidth": 1440
+    },
+    {
+      "page": "holdings",
+      "theme": "light",
+      "width": 390,
+      "scrollWidth": 390
+    },
+    {
+      "page": "holdings",
+      "theme": "light",
+      "width": 430,
+      "scrollWidth": 430
+    },
+    {
+      "page": "holdings",
+      "theme": "light",
+      "width": 768,
+      "scrollWidth": 768
+    },
+    {
+      "page": "holdings",
+      "theme": "light",
+      "width": 1440,
+      "scrollWidth": 1440
+    }
+  ],
+  "errors": "",
+  "detail": {
+    "code": "006503",
+    "amount": "2518.54",
+    "holding_profit": "-3681.46",
+    "official_daily_profit": "-225.66",
+    "1102_error_pct_points": "-0.13",
+    "all_assertions_passed": true
+  },
+  "hardware_tested": false,
+  "note": "首次鼠标定位被固定顶栏覆盖，改用可达行的键盘 Enter 打开详情；没有修改界面或真实持仓。"
+}
