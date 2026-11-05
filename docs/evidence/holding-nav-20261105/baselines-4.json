@@ -1,0 +1,458 @@
+{
+ "expected_holdings_sha256": "FILL_AT_APPLY",
+ "items": [
+  {
+   "code": "017731",
+   "name": "嘉实全球产业升级股票发起式(QDII)C",
+   "amount": "2428.88",
+   "daily_profit": "-179.24",
+   "holding_profit": "-971.12",
+   "snapshot_date": "2026-11-03",
+   "nav_date": "2026-11-02",
+   "nav": "3.0436",
+   "source": "支付宝",
+   "evidence": {
+    "user_confirmation": "2026-11-03 晚间更新前截图，新起点，此后无买卖、实际扣款或分红",
+    "official_name": "嘉实全球产业升级股票发起式(QDII)C",
+    "nav_rows": [
+     {
+      "FSRQ": "2026-10-29",
+      "DWJZ": "3.3058",
+      "LJJZ": "3.3058",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-3.94",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-30",
+      "DWJZ": "3.0812",
+      "LJJZ": "3.0812",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-6.79",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-11-02",
+      "DWJZ": "3.0436",
+      "LJJZ": "3.0436",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-1.22",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-11-03",
+      "DWJZ": "2.9782",
+      "LJJZ": "2.9782",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-2.15",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     }
+    ],
+    "screenshot_implied_return_pct": "-6.872383172553410119166296029",
+    "candidate_dates": [
+     [
+      "0.082383172553410119166296029",
+      "2026-10-30",
+      "-6.79"
+     ],
+     [
+      "1.052383172553410119166296029",
+      "2026-10-22",
+      "-5.82"
+     ]
+    ],
+    "date_confirmation": "2026-11-05 支付宝 11-04 收益明细 -52.19；截图金额 2428.88 ÷ 11-02 净值 3.0436 得份额，乘 11-02→11-03 净值差取分为 -52.19，乘 10-29→10-30 净值差取分为截图日收益 -179.24，两项均精确到分；其余日期均不符",
+    "user_confirmation_20261105": "2026-11-05 10:58 支付宝全部持有截图：金额与服务器按 11-02 基准推算值相差不超过 0.01"
+   },
+   "daily_profit_date": "2026-10-30"
+  },
+  {
+   "code": "016702",
+   "name": "银华海外数字经济量化选股混合发起式(QDII)C",
+   "amount": "13218.49",
+   "daily_profit": "-758.78",
+   "holding_profit": "-1781.51",
+   "snapshot_date": "2026-11-03",
+   "nav_date": "2026-11-02",
+   "nav": "1.8553",
+   "source": "支付宝",
+   "evidence": {
+    "user_confirmation": "2026-11-03 晚间更新前截图，新起点，此后无买卖、实际扣款或分红",
+    "official_name": "银华海外数字经济量化选股混合发起式(QDII)C",
+    "nav_rows": [
+     {
+      "FSRQ": "2026-10-29",
+      "DWJZ": "2.0163",
+      "LJJZ": "2.0163",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-2.63",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-30",
+      "DWJZ": "1.9098",
+      "LJJZ": "1.9098",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-5.28",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-11-02",
+      "DWJZ": "1.8553",
+      "LJJZ": "1.8553",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-2.85",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-11-03",
+      "DWJZ": "1.8797",
+      "LJJZ": "1.8797",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "1.32",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     }
+    ],
+    "screenshot_implied_return_pct": "-5.428670977952060738613477453",
+    "candidate_dates": [
+     [
+      "0.148670977952060738613477453",
+      "2026-10-30",
+      "-5.28"
+     ],
+     [
+      "1.298670977952060738613477453",
+      "2026-10-22",
+      "-4.13"
+     ]
+    ],
+    "date_confirmation": "2026-11-05 支付宝 11-04 收益明细 173.84；截图金额 13218.49 ÷ 11-02 净值 1.8553 得份额，乘 11-02→11-03 净值差取分为 173.84，乘 10-29→10-30 净值差取分为截图日收益 -758.78，两项均精确到分；其余日期均不符",
+    "user_confirmation_20261105": "2026-11-05 10:58 支付宝全部持有截图：金额与服务器按 11-02 基准推算值相差不超过 0.01"
+   },
+   "daily_profit_date": "2026-10-30"
+  },
+  {
+   "code": "018036",
+   "name": "长城全球新能源车股票发起式(QDII)C",
+   "amount": "8964.59",
+   "daily_profit": "-436.72",
+   "holding_profit": "-1285.41",
+   "snapshot_date": "2026-11-03",
+   "nav_date": "2026-11-02",
+   "nav": "2.2477",
+   "source": "支付宝",
+   "evidence": {
+    "user_confirmation": "2026-11-03 晚间更新前截图，新起点，此后无买卖、实际扣款或分红",
+    "official_name": "长城全球新能源车股票发起式(QDII)C",
+    "nav_rows": [
+     {
+      "FSRQ": "2026-10-29",
+      "DWJZ": "2.3928",
+      "LJJZ": "2.3928",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-2.23",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-30",
+      "DWJZ": "2.2833",
+      "LJJZ": "2.2833",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-4.58",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-11-02",
+      "DWJZ": "2.2477",
+      "LJJZ": "2.2477",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-1.56",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-11-03",
+      "DWJZ": "2.2778",
+      "LJJZ": "2.2778",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "1.34",
+      "SGZT": "限制大额申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     }
+    ],
+    "screenshot_implied_return_pct": "-4.645310068490455053604231751",
+    "candidate_dates": [
+     [
+      "0.034689931509544946395768249",
+      "2026-10-22",
+      "-4.68"
+     ],
+     [
+      "0.065310068490455053604231751",
+      "2026-10-30",
+      "-4.58"
+     ]
+    ],
+    "date_confirmation": "2026-11-05 支付宝 11-04 收益明细 120.05；截图金额 8964.59 ÷ 11-02 净值 2.2477 得份额，乘 11-02→11-03 净值差取分为 120.05，乘 10-29→10-30 净值差取分为截图日收益 -436.72，两项均精确到分；其余日期均不符",
+    "user_confirmation_20261105": "2026-11-05 10:58 支付宝全部持有截图：金额与服务器按 11-02 基准推算值相差不超过 0.01"
+   },
+   "daily_profit_date": "2026-10-30"
+  },
+  {
+   "code": "021740",
+   "name": "前海开源黄金ETF联接C",
+   "amount": "21752.03",
+   "daily_profit": "-488.04",
+   "holding_profit": "-3908.20",
+   "snapshot_date": "2026-11-03",
+   "nav_date": "2026-11-02",
+   "nav": "1.9165",
+   "source": "支付宝",
+   "evidence": {
+    "user_confirmation": "2026-11-03 晚间更新前截图，新起点，此后无买卖、实际扣款或分红",
+    "official_name": "前海开源黄金ETF联接C",
+    "nav_rows": [
+     {
+      "FSRQ": "2026-11-02",
+      "DWJZ": "1.9165",
+      "LJJZ": "1.9165",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-2.19",
+      "SGZT": "开放申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-30",
+      "DWJZ": "1.9595",
+      "LJJZ": "1.9595",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-1.21",
+      "SGZT": "开放申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-29",
+      "DWJZ": "1.9834",
+      "LJJZ": "1.9834",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-0.40",
+      "SGZT": "开放申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-28",
+      "DWJZ": "1.9914",
+      "LJJZ": "1.9914",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "0.98",
+      "SGZT": "开放申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-27",
+      "DWJZ": "1.9721",
+      "LJJZ": "1.9721",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-0.11",
+      "SGZT": "开放申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-26",
+      "DWJZ": "1.9742",
+      "LJJZ": "1.9742",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-0.33",
+      "SGZT": "开放申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-23",
+      "DWJZ": "1.9807",
+      "LJJZ": "1.9807",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-1.86",
+      "SGZT": "开放申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     },
+     {
+      "FSRQ": "2026-10-22",
+      "DWJZ": "2.0182",
+      "LJJZ": "2.0182",
+      "SDATE": null,
+      "ACTUALSYI": "",
+      "NAVTYPE": "1",
+      "JZZZL": "-0.79",
+      "SGZT": "开放申购",
+      "SHZT": "开放赎回",
+      "FHFCZ": "",
+      "FHFCZ10": "",
+      "FHFCBZ": "",
+      "DTYPE": null,
+      "FHSP": ""
+     }
+    ],
+    "screenshot_implied_return_pct": "-2.194417553541872844824679059",
+    "candidate_dates": [
+     [
+      "0.004417553541872844824679059",
+      "2026-11-02",
+      "-2.19"
+     ],
+     [
+      "0.334417553541872844824679059",
+      "2026-10-23",
+      "-1.86"
+     ]
+    ],
+    "date_confirmation": "截图日收益与金额按官方相邻单位净值复算精确到分，区间内唯一匹配；截图在11-03晚间收益前，13只确认基准不含截图后的交易。",
+    "holding_profit_correction": "原截图转录持有收益 0.00 有误。支付宝 11-04 显示金额 21855.31、持有收益 -3804.92；11-05 显示金额 22444.37、持有收益 -3215.86。两次分别减去 11-02 基准后的净值增值 103.28、692.34，均得基准持有收益 -3908.20。金额、份额、日收益与基准日不变。",
+    "user_confirmation_20261105": "2026-11-05 10:58 支付宝全部持有截图：金额与服务器按 11-02 基准推算值相差不超过 0.01"
+   },
+   "daily_profit_date": "2026-11-02"
+  }
+ ]
+}
