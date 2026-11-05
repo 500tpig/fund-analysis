@@ -17,7 +17,11 @@ frontend/dist/
 *.db-wal
 *.db.backup-*
 .DS_Store
-data/fund_code_lookup_cache.json
 *.db.bak
-data/*.csv
+
+# 本地运行数据、备份与验收临时产物
+/data/
+
+# 工具运行时链接
+/codex-code-mode-host
 
