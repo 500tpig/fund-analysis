@@ -1,0 +1,208 @@
+{
+  "captured_at": "2026-11-05T08:41:40.945848+00:00",
+  "release": "20261103-nav-profit-1",
+  "official_cycles": 30,
+  "quote_cycles": 30,
+  "estimate_complete_cycles": 23,
+  "estimate_partial_cycles": 7,
+  "formula_records_checked": {
+    "morning": 13,
+    "following": 26,
+    "current": 31
+  },
+  "new_records_between_backups": 13,
+  "new_record_dates": {
+    "2026-11-03": 3,
+    "2026-11-04": 10
+  },
+  "original_ready_funds_with_unchanged_money_after_repeated_collection": 13,
+  "active_baselines": 23,
+  "ready_baselines": 16,
+  "blocked_baselines": 7,
+  "active_daily_records": 29,
+  "all_daily_records": 31,
+  "ready_latest_by_nav_date": {
+    "2026-11-04": {
+      "count": 10,
+      "daily_profit": "2569.82"
+    },
+    "2026-11-03": {
+      "count": 6,
+      "daily_profit": "261.02"
+    }
+  },
+  "api_total_amount": "131376.21",
+  "api_total_holding_profit": "-28938.06",
+  "integrity_check": "ok",
+  "all_assertions_passed": true,
+  "latest_records": [
+    {
+      "code": "024481",
+      "baseline_id": 1,
+      "nav_date": "2026-11-04",
+      "amount": "3500.36",
+      "daily_profit": "318.13",
+      "holding_profit": "-3699.64"
+    },
+    {
+      "code": "021528",
+      "baseline_id": 2,
+      "nav_date": "2026-11-04",
+      "amount": "2862.46",
+      "daily_profit": "269.39",
+      "holding_profit": "-3337.54"
+    },
+    {
+      "code": "006503",
+      "baseline_id": 3,
+      "nav_date": "2026-11-04",
+      "amount": "2775.76",
+      "daily_profit": "257.22",
+      "holding_profit": "-3424.24"
+    },
+    {
+      "code": "002207",
+      "baseline_id": 5,
+      "nav_date": "2026-11-04",
+      "amount": "8466.88",
+      "daily_profit": "694.37",
+      "holding_profit": "-3033.12"
+    },
+    {
+      "code": "016665",
+      "baseline_id": 6,
+      "nav_date": "2026-11-03",
+      "amount": "2146.29",
+      "daily_profit": "-40.17",
+      "holding_profit": "-1253.71"
+    },
+    {
+      "code": "015060",
+      "baseline_id": 7,
+      "nav_date": "2026-11-04",
+      "amount": "1999.36",
+      "daily_profit": "139.88",
+      "holding_profit": "-1000.64"
+    },
+    {
+      "code": "540010",
+      "baseline_id": 8,
+      "nav_date": "2026-11-04",
+      "amount": "2818.57",
+      "daily_profit": "260.77",
+      "holding_profit": "-2181.43"
+    },
+    {
+      "code": "021277",
+      "baseline_id": 10,
+      "nav_date": "2026-11-03",
+      "amount": "5382.16",
+      "daily_profit": "20.53",
+      "holding_profit": "-617.82"
+    },
+    {
+      "code": "014002",
+      "baseline_id": 11,
+      "nav_date": "2026-11-03",
+      "amount": "4766.66",
+      "daily_profit": "38.96",
+      "holding_profit": "-733.34"
+    },
+    {
+      "code": "014674",
+      "baseline_id": 14,
+      "nav_date": "2026-11-04",
+      "amount": "9594.62",
+      "daily_profit": "134.27",
+      "holding_profit": "-1738.72"
+    },
+    {
+      "code": "009860",
+      "baseline_id": 15,
+      "nav_date": "2026-11-04",
+      "amount": "6380.79",
+      "daily_profit": "-49.81",
+      "holding_profit": "130.79"
+    },
+    {
+      "code": "027138",
+      "baseline_id": 16,
+      "nav_date": "2026-11-04",
+      "amount": "9211.51",
+      "daily_profit": "-43.46",
+      "holding_profit": "211.51"
+    },
+    {
+      "code": "017731",
+      "baseline_id": 24,
+      "nav_date": "2026-11-03",
+      "amount": "2376.69",
+      "daily_profit": "-52.19",
+      "holding_profit": "-1023.31"
+    },
+    {
+      "code": "016702",
+      "baseline_id": 25,
+      "nav_date": "2026-11-03",
+      "amount": "13392.33",
+      "daily_profit": "173.84",
+      "holding_profit": "-1607.67"
+    },
+    {
+      "code": "018036",
+      "baseline_id": 26,
+      "nav_date": "2026-11-03",
+      "amount": "9084.64",
+      "daily_profit": "120.05",
+      "holding_profit": "-1165.36"
+    },
+    {
+      "code": "021740",
+      "baseline_id": 27,
+      "nav_date": "2026-11-04",
+      "amount": "22444.37",
+      "daily_profit": "589.06",
+      "holding_profit": "-3215.86"
+    }
+  ],
+  "input_sha256": {
+    "production-snapshot.json": "3dfb7b1cd9615d955fbcb90ec48aebe8ea79de74d9c069b87e7d6171fc51f3ef",
+    "api-funds.json": "47671d8a16b2462e2af83c9d9fa226ab4df5b4683b87f56ac13c1612b220d53e",
+    "collect-journal-20261104.jsonl": "851a49b1a3af6a7614c30c73adf38a856292bad19e7b02c3ff0ed3a21bd6d09d"
+  },
+  "acceptance_date": "2026-11-05",
+  "method": "retrospective_journal_database_and_api_audit",
+  "result": "passed_for_existing_release_evening_window_with_recorded_estimate_outage",
+  "window_beijing": [
+    "2026-11-04T19:00:00+08:00",
+    "2026-11-04T23:50:00+08:00"
+  ],
+  "retained_outage": {
+    "code": "017731",
+    "source": "fund_intraday_composite",
+    "first_failed_slot": "2026-11-04T21:30:00+08:00",
+    "last_failed_slot": "2026-11-04T22:30:00+08:00",
+    "failed_cycles": 7,
+    "recovered_slot": "2026-11-04T22:40:00+08:00",
+    "observed_error": "eastmoney_fund_core_diy 缺少完整估值字段；新浪缺少净值或完整估值点",
+    "official_nav_failures": 0,
+    "systemd_failed_cycles": 7
+  },
+  "market_source_note": "主源东财 502，已配置的腾讯与新浪备用源完成 30 轮 3/3；主源错误仍保留。",
+  "evidence": {
+    "path": "evening-evidence.json",
+    "sha256": "d6310f4a12005e7489363eb25ad2583fdb36d34e3300cf332ea571fcbc9417e1"
+  },
+  "limitations": [
+    "基于已存在的日志、两个备份与当前只读快照回溯，未在昨晚逐轮保存持仓状态。",
+    "holding_nav_daily.updated_at 会被重复更新，不能据此还原逐只基金首次落库时刻。",
+    "11-05 新启用的 017731、016702、018036 已通过当前公式与 API 核验，首次启用后的晚间新净值更新尚未发生。",
+    "021740 持有收益基准已于 11-05 修正；旧基准两条日记录保留，当前口径只取有效基准。",
+    "手机真机与本轮浏览器验收未执行；不代表阶段 7 整体完成。"
+  ],
+  "production_mutations": [],
+  "official_source_run_date_progress": {
+    "first_max_data_date_20261104": "2026-11-04T19:20:00.996272+08:00",
+    "first_min_data_date_20261103": "2026-11-04T19:50:01.001210+08:00"
+  }
+}
