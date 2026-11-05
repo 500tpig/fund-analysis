@@ -28,7 +28,7 @@ import {
   signedMoney,
   valueStateClass,
 } from '@/shared/formatters'
-import { kindLabel, measurementReasons, rowEstimateView, rowTodayDisplay } from '@/shared/todayProfit'
+import { accuracyReason, navTrackingReason, kindLabel, measurementReasons, rowEstimateView, rowTodayDisplay } from '@/shared/todayProfit'
 import { chartColors } from '@/theme'
 
 /** 详情主体：基金明细抽屉与 ≥1440px 常驻分栏共用同一份内容与数据加载。 */
@@ -364,7 +364,7 @@ function selectCurveTab(value: string): void {
           <span class="currency-symbol">¥</span>{{ formatMoney(fund.amount) }}
         </div>
         <div class="metric-band__sub">
-          <span v-if="fund.amount_nav_date">金额基准日 {{ formatMonthDay(fund.amount_nav_date) }}</span>
+          <span v-if="fund.amount_nav_date">金额净值日 {{ formatMonthDay(fund.amount_nav_date) }}</span>
           <span v-else>金额基准日未记录</span>
         </div>
       </div>
@@ -383,7 +383,8 @@ function selectCurveTab(value: string): void {
           :class="valueStateClass(fund.holding_profit_rate_state, 'muted')"
         >
           <span>{{ formatPercent(fund.holding_profit_rate) }}</span>
-          <span v-if="fund.profit_snapshot_date"> · {{ fund.profit_snapshot_date }}</span>
+          <span v-if="fund.holding_profit_amount_source === 'confirmed_nav_ratio'"> · 净值日 {{ fund.amount_nav_date }}</span>
+          <span v-else-if="fund.profit_snapshot_date"> · {{ fund.profit_snapshot_date }}</span>
           <span v-if="fund.holding_profit_conflict"> · 口径冲突</span>
         </div>
       </div>
@@ -675,12 +676,41 @@ function selectCurveTab(value: string): void {
     </p>
 
     <section
+      v-if="fund.nav_tracking"
+      class="profit-section"
+    >
+      <h3 class="profit-section__title">
+        确认基准净值更新
+      </h3>
+      <p class="profit-section__empty">
+        {{ fund.nav_tracking.nav_date ?? '日期待确认' }} · ¥{{ formatMoney(Number(fund.nav_tracking.amount)) }}
+        <template v-if="fund.nav_tracking.nav">
+          · 单位净值 {{ fund.nav_tracking.nav }}
+        </template>
+      </p>
+      <p
+        v-if="fund.nav_tracking.status === 'blocked'"
+        class="text-[12px] text-(--status-warning)"
+      >
+        {{ navTrackingReason(fund.nav_tracking.reason) }}
+      </p>
+      <div
+        v-for="item in [...(officialProfit?.confirmed_nav?.items ?? [])].reverse()"
+        :key="item.nav_date"
+        class="profit-section__row"
+      >
+        <span class="profit-section__date">{{ item.nav_date }}</span>
+        <span class="profit-section__amount">¥{{ formatMoney(Number(item.amount)) }} · {{ signedMoney(Number(item.daily_profit)) }}</span>
+      </div>
+    </section>
+
+    <section
       v-if="fund.is_fund_asset"
       class="profit-section"
     >
       <div class="profit-section__header">
         <h3 class="profit-section__title">
-          已记录官方测算
+          历史首次金额测算
         </h3>
       </div>
 
@@ -807,7 +837,7 @@ function selectCurveTab(value: string): void {
       </template>
       <template v-else-if="fund.accuracy && (fund.accuracy.pending_count ?? 0) > 0">
         <p class="accuracy-section__empty">
-          待对账（已记录估值样本，等待匹配官方净值日）
+          估值样本尚未满足对账条件
         </p>
       </template>
       <template v-else>
@@ -815,6 +845,17 @@ function selectCurveTab(value: string): void {
           暂无对账数据
         </p>
       </template>
+      <div
+        v-for="(sample, index) in fund.accuracy?.recent_samples ?? []"
+        :key="index"
+        class="profit-section__row"
+      >
+        <span class="profit-section__date">{{ sample.target_nav_date ?? sample.observed_date }}</span>
+        <span class="text-right text-[12px] text-(--text-secondary)">
+          <template v-if="sample.error_pct_points != null">{{ sample.error_pct_points > 0 ? '+' : '' }}{{ sample.error_pct_points.toFixed(2) }} 个百分点 · </template>
+          {{ accuracyReason(sample.attribution_reason) }}
+        </span>
+      </div>
     </section>
 
     <section

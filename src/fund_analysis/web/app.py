@@ -160,7 +160,7 @@ def _get_storage(request: Request) -> LocalStorage:
 
 def _build_funds_api_payload(storage: LocalStorage) -> dict[str, Any]:
     latest_runs = storage.get_latest_data_source_runs()
-    all_holdings = storage.get_all_holdings()
+    all_holdings = storage.get_valuation_holdings()
     estimates_by_code = storage.get_fund_intraday_estimates_by_code()
     estimate_sources_by_code = {
         code: str(estimate.get("source") or "").strip()
@@ -237,14 +237,27 @@ def _refresh_funds(
         == RULE_CN_SAME_DAY_NIGHT
     }
     market_data_by_code: dict[str, Any] = {}
+    baselines = {row["code"]: row for row in storage.get_nav_baselines()}
     for code in codes:
         try:
             market_data = market_provider.fetch_without_quarterly_holdings(code)
             storage.save_fund_market_snapshot(market_data)
-            storage.record_official_daily_profit(
-                market_data,
-                holding_amount_by_code.get(code),
-            )
+            baseline = baselines.get(code)
+            if baseline is None:
+                storage.record_official_daily_profit(market_data, holding_amount_by_code.get(code))
+            elif baseline["nav_date"]:
+                try:
+                    history = market_provider.fetch_unit_nav_history(code, baseline["nav_date"], today_date)
+                except Exception as exc:
+                    storage.record_nav_failure(baseline["id"], str(exc))
+                    raise
+                try:
+                    reason = storage.apply_nav_history(baseline["id"], history)
+                except Exception as exc:
+                    storage.record_nav_failure(baseline["id"], str(exc), reason="nav_update_failed")
+                    raise
+                if reason and reason not in {"baseline_invalidated", "older_history_ignored"}:
+                    failures.append({"code": code, "error": f"持仓净值更新阻断: {reason}"})
             market_data_by_code[code] = market_data
             success_codes.append(code)
             if market_data.nav_date:
@@ -507,8 +520,14 @@ def api_fund_intraday_curve(request: Request, code: str) -> dict[str, Any]:
 @router.get("/api/funds/{code}/official-profit", response_class=JSONResponse)
 async def api_fund_official_profit(request: Request, code: str) -> dict[str, Any]:
     normalized = code.strip()
-    records = _get_storage(request).get_official_daily_profit_records(normalized)
-    return build_official_daily_profit_api_payload(normalized, records)
+    storage = _get_storage(request)
+    records = storage.get_official_daily_profit_records(normalized)
+    payload = build_official_daily_profit_api_payload(normalized, records)
+    payload["confirmed_nav"] = {
+        "baseline": next((row["nav_tracking"] for row in storage.get_valuation_holdings() if row["code"] == normalized), None),
+        "items": storage.get_nav_daily_records(normalized),
+    }
+    return payload
 
 
 @router.post("/api/funds/refresh", response_class=JSONResponse)

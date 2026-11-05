@@ -1,0 +1,280 @@
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import threading
+import sqlite3
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from fund_analysis.fund_data import EastmoneyFundDataProvider, FundDataFetchError
+from fund_analysis.holding_nav import calculate_nav_updates, money, number
+from fund_analysis.web.api_payloads import build_holdings_api_payload
+from fund_analysis.web.storage import LocalStorage
+from fund_analysis.web.app import create_app
+from fund_analysis.fund_data import FundEstimateBatch
+from test_web_api import FakeCurveProvider, FakeMarketQuoteProvider
+from test_web_storage import market_data
+
+
+def nav(day, value, rate='0', **extra):
+    return {'FSRQ': day, 'DWJZ': value, 'LJJZ': value, 'JZZZL': rate, 'FHSP': '', **extra}
+
+
+FRIDAY = nav('2026-10-30', '2')
+MONDAY = nav('2026-11-02', '2.02', '1')
+TUESDAY = nav('2026-11-03', '2.04', '0.99')
+
+
+class HoldingNavTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / 'main.db'
+        self.storage = LocalStorage(self.path)
+        self.id = self.storage.add_holding({'code': '009860', 'name': '测试C', 'amount': 1000, 'shares': '123.45', 'cost': 1234})
+        self.doc = {'expected_holdings_sha256': self.storage.holdings_fingerprint(self.storage.get_all_holdings()),
+            'items': [{'code': '009860', 'name': '测试C', 'amount': '1000.00', 'holding_profit': '-100.00',
+                'snapshot_date': '2026-11-03', 'nav_date': '2026-10-30', 'nav': '2', 'source': '截图确认',
+                'evidence': {'nav_rows': [FRIDAY], 'date_confirmation': '用户确认'}}]}
+        self.storage.import_nav_baselines(self.doc, apply=True)
+        self.baseline = self.storage.get_nav_baselines()[0]
+
+    def rows(self):
+        return self.storage.get_nav_daily_records('009860')
+
+    def apply(self, rows=None):
+        return self.storage.apply_nav_history(self.baseline['id'], rows or [FRIDAY, MONDAY, TUESDAY])
+
+    def test_weekend_gap_and_missed_run_uses_prior_nav_not_calendar_day(self):
+        self.assertIsNone(self.apply())
+        rows = self.rows()
+        self.assertEqual([r['daily_profit'] for r in rows], ['10.00', '10.00'])
+        self.assertEqual(rows[0]['previous_nav_date'], '2026-10-30')
+        holding = self.storage.get_all_holdings()[0]
+        self.assertEqual(holding['amount'], 1020)
+        self.assertEqual(holding['shares'], '123.45')
+        self.assertEqual(holding['cost'], 1234)
+        self.assertEqual(rows[-1]['holding_profit'], '-80.00')
+
+    def test_repeat_restart_and_revision_recompute_from_fixed_basis(self):
+        self.apply()
+        self.storage = LocalStorage(self.path)
+        self.apply()
+        self.assertEqual(len(self.rows()), 2)
+        corrected = nav('2026-11-02', '2.03', '1.50')
+        self.apply([FRIDAY, corrected, nav('2026-11-03', '2.04', '0.49')])
+        self.assertEqual([r['daily_profit'] for r in self.rows()], ['15.00', '5.00'])
+        self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 1020)
+
+    def test_old_response_cannot_move_current_date_backwards(self):
+        self.apply()
+        self.assertEqual(self.apply([FRIDAY, MONDAY]), 'older_history_ignored')
+        self.assertEqual(self.storage.get_all_holdings()[0]['amount_nav_date'], '2026-11-03')
+
+    def test_name_edit_with_unchanged_financial_fields_preserves_basis(self):
+        self.storage.update_holding(self.id, {'name': '新名称', 'code': '009860', 'amount': 1000,
+            'cost': 1234, 'amount_nav_date': '2026-10-30'})
+        self.assertIsNone(self.apply())
+        self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 1020)
+
+    def test_manual_edit_during_fetch_invalidates_baseline(self):
+        self.storage.update_holding(self.id, {'amount': 999})
+        self.assertEqual(self.apply(), 'baseline_invalidated')
+        self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 999)
+        self.assertEqual(self.rows(), [])
+
+    def test_reentry_of_same_amount_invalidates(self):
+        self.storage.apply_holdings_entry([{'code': '009860', 'name': '测试C', 'amount': 1000}], 'merge')
+        self.assertEqual(self.apply(), 'baseline_invalidated')
+
+    def test_transaction_failure_rolls_back_daily_and_current(self):
+        with contextlib.closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("CREATE TRIGGER reject_amount BEFORE UPDATE OF amount ON holdings BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.apply()
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 1000)
+
+    def test_distribution_split_and_bad_return_stop_publication(self):
+        for changed, reason in [(dict(MONDAY, FHSP='每份派现金0.1元'), 'distribution_or_split'),
+                                (dict(MONDAY, LJJZ='2.12'), 'distribution_or_split'),
+                                (dict(MONDAY, JZZZL='10'), 'nav_return_mismatch')]:
+            with self.subTest(reason=reason):
+                self.assertEqual(self.apply([FRIDAY, changed]), reason)
+                self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 1000)
+                self.assertEqual(self.storage.get_valuation_holdings()[0]['nav_tracking']['status'], 'blocked')
+        self.assertIsNone(self.apply())
+
+    def test_baseline_revision_and_missing_baseline_block(self):
+        self.assertEqual(self.apply([dict(FRIDAY, DWJZ='2.01'), MONDAY]), 'baseline_nav_revised')
+        self.assertEqual(self.apply([MONDAY]), 'baseline_nav_missing')
+
+    def test_bad_data_does_not_mutate_holdings(self):
+        for value in ('NaN', 'Infinity', '-1', '0', None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.apply([FRIDAY, dict(MONDAY, DWJZ=value)])
+        with self.assertRaises(ValueError):
+            self.apply([FRIDAY, MONDAY, MONDAY])
+        self.assertEqual(self.rows(), [])
+
+    def test_blocked_revision_does_not_show_old_daily_as_current(self):
+        self.apply()
+        self.apply([FRIDAY, dict(MONDAY, JZZZL='99'), TUESDAY])
+        result = self.payload()
+        self.assertIsNone(result['rows'][0]['daily_profit'])
+        self.assertIsNone(result['rows'][0]['today_profit']['amount'])
+        self.assertIsNone(result['summary']['total_daily_profit'])
+        self.assertEqual(result['rows'][0]['amount'], 1020)
+        self.assertEqual(result['rows'][0]['holding_profit'], -80)
+        self.assertEqual(result['summary']['total_holding_profit'], -80)
+
+    def payload(self):
+        return build_holdings_api_payload(self.storage.get_valuation_holdings(),
+            {'009860': {'latest_nav': 2.04, 'nav_date': '2026-11-03', 'daily_return_pct': 0.99}},
+            today=date(2026, 11, 3))
+
+    def test_api_amount_daily_holding_profit_and_summary_agree(self):
+        self.apply()
+        result = self.payload()
+        row = result['rows'][0]
+        self.assertEqual(row['amount'], 1020)
+        self.assertEqual(row['daily_profit'], 10)
+        self.assertEqual(row['today_profit']['amount'], 10)
+        self.assertEqual(row['session_profit']['amount'], 10)
+        self.assertEqual(row['holding_profit'], -80)
+        self.assertIsNone(row['holding_profit_rate'])
+        self.assertEqual(row['holding_profit_amount_source'], 'confirmed_nav_ratio')
+        self.assertEqual(result['summary']['total_daily_profit'], 10)
+        self.assertEqual(result['summary']['total_amount'], 1020)
+        self.assertEqual(result['summary']['total_holding_profit'], -80)
+
+    def test_pending_basis_preserves_snapshot_without_calculating(self):
+        doc = json.loads(json.dumps(self.doc))
+        doc['expected_holdings_sha256'] = self.storage.holdings_fingerprint(self.storage.get_all_holdings())
+        doc['items'][0].update(nav=None, nav_date=None)
+        self.storage.import_nav_baselines(doc, apply=True)
+        row = self.payload()['rows'][0]
+        self.assertIsNone(row['daily_profit'])
+        self.assertEqual(row['holding_profit'], -100)
+        self.assertEqual(row['nav_tracking']['reason'], 'basis_unconfirmed')
+
+    def test_preview_stale_import_and_batch_rollback(self):
+        doc = json.loads(json.dumps(self.doc))
+        doc['expected_holdings_sha256'] = self.storage.holdings_fingerprint(self.storage.get_all_holdings())
+        self.assertEqual(len(self.storage.import_nav_baselines(doc)), 1)
+        self.assertEqual(len(self.storage.get_nav_baselines()), 1)
+        self.storage.update_holding(self.id, {'name': '改名'})
+        with self.assertRaisesRegex(ValueError, '持仓已变化'):
+            self.storage.import_nav_baselines(doc, apply=True)
+        doc['expected_holdings_sha256'] = self.storage.holdings_fingerprint(self.storage.get_all_holdings())
+        doc['items'].append(dict(doc['items'][0], code='000001', nav='0'))
+        with self.assertRaises(ValueError):
+            self.storage.import_nav_baselines(doc, apply=True)
+        self.assertEqual(self.storage.get_all_holdings()[0]['name'], '改名')
+        self.assertEqual(len(self.storage.get_nav_baselines()), 1)
+
+    def test_edit_committed_while_network_waits_cannot_be_overwritten(self):
+        fetched = threading.Event()
+        edited = threading.Event()
+        results = []
+        def worker():
+            fetched.set()
+            self.assertTrue(edited.wait(3))
+            results.append(self.apply())
+        thread = threading.Thread(target=worker)
+        thread.start()
+        self.assertTrue(fetched.wait(3))
+        self.storage.update_holding(self.id, {'amount': 777})
+        edited.set()
+        thread.join(3)
+        self.assertEqual(results, ['baseline_invalidated'])
+        self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 777)
+
+    def test_baseline_import_preserves_legacy_daily_records(self):
+        self.storage.record_official_daily_profit(market_data('009860'), 2222)
+        before = self.storage.get_official_daily_profit_records('009860')
+        self.apply()
+        self.assertEqual(self.storage.get_official_daily_profit_records('009860'), before)
+
+    def test_http_refresh_reopen_and_history_failure(self):
+        class Market:
+            broken = False
+            def fetch_without_quarterly_holdings(_self, code):
+                return market_data(code, nav_date='2026-11-03', latest_nav=2.04, daily_return_pct=0.99)
+            def fetch_unit_nav_history(_self, code, start, end):
+                if _self.broken:
+                    raise ValueError('injected upstream failure')
+                return [FRIDAY, MONDAY, TUESDAY]
+        class Estimates:
+            def fetch_many(_self, codes):
+                return FundEstimateBatch({}, {code: '无估值' for code in codes}, {})
+        provider = Market()
+        def app():
+            return create_app(storage=LocalStorage(self.path), market_provider=provider,
+                estimate_provider=Estimates(), market_quote_provider=FakeMarketQuoteProvider(), curve_provider=FakeCurveProvider())
+        with patch.dict(os.environ, {'FUND_ANALYSIS_WRITE_HOSTS': 'testserver'}):
+            with TestClient(app()) as client:
+                self.assertEqual(client.post('/api/funds/refresh').status_code, 200)
+                payload = client.get('/api/holdings').json()
+                row = payload['rows'][0]
+                self.assertEqual(row['amount'], 1020)
+                self.assertEqual(row['session_profit']['amount'], 10)
+                history = client.get('/api/funds/009860/official-profit').json()['confirmed_nav']['items']
+                self.assertEqual([r['daily_profit'] for r in history], ['10.00', '10.00'])
+            with TestClient(app()) as client:
+                client.post('/api/funds/refresh')
+                self.assertEqual(client.get('/api/holdings').json()['rows'][0]['amount'], 1020)
+                provider.broken = True
+                response = client.post('/api/funds/refresh').json()
+                self.assertTrue(response['has_failure'])
+                row = client.get('/api/holdings').json()['rows'][0]
+                self.assertIsNone(row['daily_profit'])
+                self.assertEqual(row['nav_tracking']['reason'], 'history_fetch_failed')
+
+    def test_zero_return_is_recorded_and_missing_intermediate_nav_blocks(self):
+        self.apply([FRIDAY, nav('2026-11-02', '2', '0')])
+        self.assertEqual(self.rows()[0]['daily_profit'], '0.00')
+        self.assertEqual(self.apply([FRIDAY, TUESDAY]), 'nav_return_mismatch')
+
+    def test_failed_revision_preserves_previous_daily_records(self):
+        self.apply()
+        before = self.rows()
+        with contextlib.closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("CREATE TRIGGER reject_revision BEFORE UPDATE OF amount ON holdings BEGIN SELECT RAISE(ABORT, 'revision failed'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.apply([FRIDAY, nav('2026-11-02', '2.03', '1.5'), nav('2026-11-03', '2.04', '0.49')])
+        self.assertEqual(self.rows(), before)
+        self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 1020)
+
+    def test_round_half_up_and_no_compounded_rounded_returns(self):
+        self.assertEqual(money(number('1.005')), '1.01')
+        self.assertEqual(money(number('-1.005')), '-1.01')
+        base = dict(self.baseline, amount='1000', nav='3')
+        updates, reason = calculate_nav_updates(base, [nav('2026-10-30', '3'), nav('2026-11-02', '3.0001', '0'), nav('2026-11-03', '3.0002', '0')])
+        self.assertIsNone(reason)
+        self.assertEqual(updates[-1]['amount'], '1000.07')
+        self.assertEqual(updates[-1]['daily_profit'], '0.03')
+
+
+class UnitNavProviderTest(unittest.TestCase):
+    def test_pagination_keeps_unit_nav_and_raw_distribution(self):
+        batches = [{'ErrCode': 0, 'TotalCount': 2, 'Data': {'LSJZList': [MONDAY]}},
+                   {'ErrCode': 0, 'TotalCount': 2, 'Data': {'LSJZList': [FRIDAY]}}]
+        provider = EastmoneyFundDataProvider(json_getter=lambda url, params: batches[int(params['pageIndex']) - 1])
+        rows = provider.fetch_unit_nav_history('009860', '2026-10-30', '2026-11-03')
+        self.assertEqual(rows, [FRIDAY, MONDAY])
+
+    def test_incomplete_or_out_of_range_history_is_rejected(self):
+        for batch in ({'ErrCode': 0, 'TotalCount': 1, 'Data': {'LSJZList': []}},
+                      {'ErrCode': 1, 'TotalCount': 0, 'Data': {'LSJZList': []}},
+                      {'ErrCode': 0, 'TotalCount': 1, 'Data': {'LSJZList': [FRIDAY]}}):
+            provider = EastmoneyFundDataProvider(json_getter=lambda url, params: batch)
+            with self.assertRaises(FundDataFetchError):
+                provider.fetch_unit_nav_history('009860', '2026-11-02', '2026-11-03')

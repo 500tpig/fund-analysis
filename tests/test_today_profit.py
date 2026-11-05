@@ -304,7 +304,8 @@ class TodayProfitSelectionTest(unittest.TestCase):
                 today=day,
             )
             row = result["rows"][0]
-            self.assertEqual(row["daily_profit"], 12.5)
+            self.assertEqual(row["daily_profit"], row["session_profit"]["amount"])
+            self.assertNotEqual(row["daily_profit"], 12.5)
             self.assertEqual(row["imported_daily_profit"]["amount"], 12.5)
             self.assertFalse(row["imported_daily_profit"]["dated"])
             self.assertNotEqual(row["today_profit"]["amount"], 12.5)

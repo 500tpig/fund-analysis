@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+
 import sqlite3
 import subprocess
 import sys
@@ -47,7 +49,7 @@ class CollectionTest(unittest.TestCase):
                 repeat = subprocess.run([sys.executable, str(script), str(source), str(target)], capture_output=True)
                 self.assertNotEqual(repeat.returncode, 0)
                 self.assertEqual(target.read_bytes(), saved)
-                with sqlite3.connect(target) as snapshot:
+                with contextlib.closing(sqlite3.connect(target)) as snapshot, snapshot:
                     self.assertEqual(snapshot.execute("SELECT * FROM sample").fetchall(), [(42,)])
             finally:
                 conn.close()
@@ -126,7 +128,7 @@ class CollectionTest(unittest.TestCase):
             app.state.estimate_provider = estimates
             with patch.object(FixedDatetime, "instant", datetime.fromisoformat("2026-09-30T19:10:00+08:00")):
                 self.assertEqual(_refresh_all(request, scheduled=True)["success"], 1)
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 sample = conn.execute("SELECT target_nav_date,official_nav_date,reconciled_at FROM fund_estimate_daily_accuracy").fetchone()
                 # fixture 的前值日期与采集日期相隔一个月，不应通过新基准校验。
                 self.assertEqual(sample[:2], (None, None))

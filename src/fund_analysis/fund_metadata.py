@@ -42,6 +42,13 @@ class FundMetadata:
 
 # Pre-verified metadata for all current portfolio funds and cash asset
 INITIAL_FUND_METADATA: Mapping[str, FundMetadata] = {
+    "021011": FundMetadata(
+        code="021011", name="上银中债5-10年国开行债券指数C",
+        fund_type="domestic_bond", fund_type_label="指数型-固收",
+        market="CN", calendar=CALENDAR_CN_STOCK,
+        nav_disclosure_rule=RULE_CN_SAME_DAY_NIGHT,
+        source_url="https://fund.eastmoney.com/021011.html", verified_at="2026-11-03",
+    ),
     "009860": FundMetadata(
         code="009860",
         name="易方达中证银行ETF联接(LOF)C",

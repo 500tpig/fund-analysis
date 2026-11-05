@@ -338,6 +338,7 @@ export function sourceDisplayName(
   short = false,
 ): string {
   if (!source) return short ? '未记录' : '实时推算'
+  if (source === 'eastmoney_lsjz_confirmed_basis') return '官方净值比例更新'
   if (source === 'eastmoney_fund_core_diy' || source.includes('eastmoney')) {
     return short ? '东方财富' : '东方财富推算'
   }

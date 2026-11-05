@@ -81,6 +81,84 @@ class EstimateCandidatesTest(unittest.TestCase):
     def reconcile(self):
         self.storage.reconcile_accuracy_samples("009860", 1.209, 0.75, "2026-09-02")
 
+    def test_official_baseline_roll_preserves_original_quote(self):
+        official(self.storage)
+        self.save()
+        self.save(quote(previous_nav=1.209, previous_nav_date="2026-09-02",
+                        fetched_at="2026-09-02T20:00:00+08:00"))
+        self.reconcile()
+        self.reconcile()
+        rows = self.rows()
+        self.assertIsNone(rows[0]["attribution_reason"])
+        self.assertAlmostEqual(rows[0]["error_pct_points"], 0.0833)
+        self.assertEqual(rows[1]["attribution_reason"], "official_baseline_rolled")
+        self.assertEqual(self.storage.get_accuracy_summary("009860", quote().source)["sample_count"], 1)
+
+    def test_changed_quote_is_not_treated_as_baseline_roll(self):
+        official(self.storage)
+        self.save()
+        self.save(quote(previous_nav=1.209, previous_nav_date="2026-09-02",
+                        estimated_nav=1.212, estimated_return_pct=1.0,
+                        fetched_at="2026-09-02T20:00:00+08:00"))
+        self.reconcile()
+        self.assertTrue(all(row["attribution_reason"] == "quote_revision_ambiguous"
+                            for row in self.rows()))
+
+    def test_unconfirmed_official_baseline_does_not_resolve_conflict(self):
+        official(self.storage)
+        self.save()
+        self.save(quote(previous_nav=1.3, previous_nav_date="2026-09-02"))
+        self.reconcile()
+        self.assertTrue(all(row["attribution_reason"] == "quote_revision_ambiguous"
+                            for row in self.rows()))
+
+    def test_roll_with_unverified_mode_still_blocks_original(self):
+        official(self.storage)
+        self.save()
+        self.save(quote(previous_nav=1.209, previous_nav_date="2026-09-02",
+                        fetched_at="2026-09-02T20:00:00+08:00", payload={"PTYPE": "unknown"}))
+        self.reconcile()
+        self.assertEqual(self.rows()[0]["attribution_reason"], "quote_revision_ambiguous")
+        self.assertIsNone(self.rows()[0]["official_nav"])
+
+    def test_roll_without_official_or_with_bad_original_basis_is_not_certified(self):
+        official(self.storage, nav=1.19)
+        self.save()
+        self.save(quote(previous_nav=1.209, previous_nav_date="2026-09-02",
+                        fetched_at="2026-09-02T20:00:00+08:00"))
+        self.storage.reconcile_accuracy_samples("009860")
+        self.assertTrue(all(row["attribution_reason"] == "quote_revision_ambiguous" for row in self.rows()))
+        self.reconcile()
+        self.assertTrue(all(row["attribution_reason"] == "quote_revision_ambiguous" for row in self.rows()))
+
+    def test_roll_before_original_observation_is_not_assumed_post_disclosure(self):
+        official(self.storage)
+        self.save(quote(fetched_at="2026-09-02T21:00:00+08:00"))
+        self.save(quote(previous_nav=1.209, previous_nav_date="2026-09-02",
+                        fetched_at="2026-09-02T20:00:00+08:00"))
+        self.reconcile()
+        self.assertTrue(all(row["attribution_reason"] == "quote_revision_ambiguous" for row in self.rows()))
+
+    def test_true_revision_clears_previously_paired_result(self):
+        official(self.storage)
+        self.save()
+        self.reconcile()
+        self.save(quote(estimated_nav=1.212, estimated_return_pct=1.0))
+        self.reconcile()
+        for row in self.rows():
+            self.assertIsNone(row["official_nav"])
+            self.assertIsNone(row["error_pct_points"])
+            self.assertEqual(row["attribution_reason"], "quote_revision_ambiguous")
+
+    def test_persisted_history_and_holdings_use_same_official_revision(self):
+        official(self.storage)
+        self.save()
+        self.storage.save_fund_market_snapshot(market_data('009860', nav_date='2026-09-02', latest_nav=1.212, daily_return_pct=1.0))
+        self.reconcile()
+        row = self.rows()[0]
+        self.assertEqual(row['official_return_pct'], 1.0)
+        self.assertAlmostEqual(row['error_pct_points'], -0.1667)
+
     def test_duplicate_ignores_unrelated_fields_and_keeps_first_and_last_fetch(self):
         self.save()
         self.save(quote(
@@ -326,6 +404,7 @@ class AccuracyMigrationTest(unittest.TestCase):
                 self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             summary = storage.get_accuracy_summary("009860", "eastmoney_fund_core_diy")
             self.assertEqual((summary["sample_count"], summary["pending_count"]), (0,1))
+            self.assertIsNone(summary["recent_samples"][0]["error_pct_points"])
 
     def test_migration_failure_rolls_back_original_table(self):
         with tempfile.TemporaryDirectory() as tmp:

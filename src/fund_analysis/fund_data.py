@@ -171,6 +171,37 @@ class EastmoneyFundDataProvider:
     def fetch(self, code: str) -> FundMarketData:
         return self.fetch_without_quarterly_holdings(code)
 
+    def fetch_unit_nav_history(self, code: str, start: str, end: str) -> list[dict[str, Any]]:
+        """按日期完整读取单位净值及分红证据，不使用曲线的累计净值。"""
+        from .holding_nav import validate_nav_rows
+
+        rows: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            payload = FundCurveProvider(timeout=self.timeout, json_getter=self._json_getter)._get_json(
+                EASTMONEY_HISTORY_URL,
+                {"fundCode": code, "startDate": start, "endDate": end,
+                 "pageIndex": str(page), "pageSize": "100"},
+                "https://fundf10.eastmoney.com/",
+            )
+            data = payload.get("Data")
+            batch = data.get("LSJZList") if isinstance(data, Mapping) else None
+            if payload.get("ErrCode") != 0 or not isinstance(batch, list):
+                raise FundDataFetchError(f"{code}: 无效官方历史净值响应")
+            total = int(payload["TotalCount"])
+            if total < 0 or (not batch and len(rows) < total):
+                raise FundDataFetchError(f"{code}: 官方历史净值分页不完整")
+            rows.extend(batch)
+            if len(rows) >= total:
+                if len(rows) != total:
+                    raise FundDataFetchError(f"{code}: 官方历史净值条数冲突")
+                break
+            page += 1
+        result = validate_nav_rows(rows)
+        if any(not start <= row["FSRQ"] <= end for row in result):
+            raise FundDataFetchError(f"{code}: 官方历史净值超出请求区间")
+        return result
+
     def fetch_without_quarterly_holdings(self, code: str) -> FundMarketData:
         normalized = code.strip()
         if not normalized:

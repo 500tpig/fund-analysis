@@ -2,7 +2,37 @@ export type ValueState = 'rise' | 'fall' | 'muted'
 
 export type FreshnessStatus = 'fresh' | 'stale' | 'missing' | 'partial' | 'provider_failed'
 
+export interface AccuracySample {
+  observed_date: string
+  target_nav_date: string | null
+  estimated_return_pct: number | null
+  official_return_pct: number | null
+  error_pct_points: number | null
+  attribution_reason: string | null
+}
+
+export interface NavDailyRecord {
+  nav_date: string
+  amount: string
+  daily_profit: string
+  holding_profit: string | null
+  return_pct: string
+}
+
+export interface NavTracking {
+  id: number
+  amount: string
+  nav_date: string | null
+  nav: string | null
+  snapshot_date: string
+  status: 'ready' | 'blocked'
+  reason: string | null
+  latest: NavDailyRecord | null
+}
+
 export interface EstimateAccuracy {
+  recent_samples?: AccuracySample[]
+  reason_counts?: Record<string, number>
   source: string
   sample_count: number
   pending_count?: number | null
@@ -169,6 +199,8 @@ export interface OverseasRecentEstimate {
 }
 
 export interface HoldingRow {
+  nav_tracking?: NavTracking | null
+  daily_profit_date?: string | null
   session_profit?: SessionProfit | null
   monitoring_profit: ProfitMeasurement
   overseas_recent: OverseasRecentEstimate | null
@@ -206,7 +238,7 @@ export interface HoldingRow {
   holding_profit_state: ValueState
   holding_profit_rate: number | null
   holding_profit_rate_state: ValueState
-  holding_profit_amount_source: 'cost_measurement' | 'imported_rate' | 'imported_snapshot' | null
+  holding_profit_amount_source: 'cost_measurement' | 'imported_rate' | 'imported_snapshot' | 'confirmed_nav_ratio' | null
   holding_profit_rate_source: 'cost_measurement' | 'imported_rate' | 'imported_snapshot' | null
   profit_snapshot_date: string | null
   profit_source: string | null
@@ -516,6 +548,7 @@ export interface OfficialDailyProfitLatest {
 }
 
 export interface OfficialDailyProfitResponse {
+  confirmed_nav?: { baseline: NavTracking | null; items: NavDailyRecord[] }
   schema_version: 'fund_official_daily_profit.v1'
   code: string
   record_count: number

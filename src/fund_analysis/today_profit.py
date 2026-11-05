@@ -252,6 +252,10 @@ def holding_profit_quality(
     holding: Mapping[str, Any],
     profit_amount: float | None,
 ) -> dict[str, Any]:
+    tracking = holding.get("nav_tracking")
+    if tracking and holding.get("amount_basis_source") == "official_nav_ratio":
+        return {"holding_profit_amount_source": "confirmed_nav_ratio", "holding_profit_rate_source": None,
+                "holding_profit_conflict": False, "holding_profit_conflict_reason_codes": []}
     if decimal_or_none(holding.get("imported_holding_profit")) is not None:
         return {
             "holding_profit_amount_source": "imported_snapshot",
@@ -421,6 +425,28 @@ def build_row_profit_fields(
             source=estimate_source or official_source,
         )
 
+    tracking = holding.get("nav_tracking")
+    if tracking:
+        latest = tracking.get("latest")
+        official_scenario = None
+        today_profit = empty_profit(reason_codes=[tracking.get("reason") or "official_nav_missing"])
+        if latest and latest["nav_date"] == today.isoformat():
+            official_scenario = measured_profit(
+                amount=decimal_or_none(latest["daily_profit"]), kind=KIND_OFFICIAL,
+                return_date=latest["nav_date"], source="eastmoney_lsjz_confirmed_basis",
+                basis_amount=float(Decimal(latest["amount"]) - Decimal(latest["daily_profit"])),
+                basis_status=BASIS_CONFIRMED, included=True, reason_codes=[],
+                return_pct=decimal_or_none(latest["return_pct"]),
+            )
+            today_profit = dict(official_scenario)
+        elif tracking["status"] == "ready" and estimate_scenario and estimate_scenario["included"]:
+            today_profit = dict(estimate_scenario)
+        if tracking["status"] != "ready":
+            estimate_scenario = None
+            amount_basis_status = BASIS_UNKNOWN
+        else:
+            amount_basis_status = BASIS_CONFIRMED
+
     return _row_profit_payload(
         today_profit=today_profit,
         official_scenario=official_scenario,
@@ -588,6 +614,12 @@ def _resolve_official_row_profit(
     amount = cny_decimal(row.get("amount"))
     daily_return_pct = decimal_or_none(row.get("daily_return_pct"))
 
+    tracking = row.get("nav_tracking")
+    if tracking:
+        latest = tracking.get("latest")
+        if latest:
+            return cny_money(latest["daily_profit"]), percent_money(decimal_or_none(latest["return_pct"])), latest["nav_date"]
+        return None, None, None
     record = official_profit_records.get((code, date_str)) if official_profit_records else None
     profit_amount = None
     if record is not None and record.get("profit_amount") is not None:

@@ -43,6 +43,14 @@ export interface TodayHeroCopyResult {
 }
 
 const REASON_LABELS: Record<string, string> = {
+  basis_unconfirmed: '金额净值日待确认',
+  baseline_nav_missing: '缺少基准日官方净值',
+  baseline_nav_revised: '基准净值已修订，需重新确认',
+  distribution_or_split: '发现分红或拆分，需重新确认基准',
+  nav_return_mismatch: '净值与官方涨幅不一致',
+  history_fetch_failed: '官方历史净值读取失败',
+  nav_update_failed: '净值更新失败',
+
   amount_basis_unknown: '金额基准日未确认',
   amount_basis_unverified: '金额日期未能与涨跌前净值基准对应',
   amount_basis_mismatch: '金额基准日与收益日不匹配',
@@ -297,4 +305,25 @@ export function rowEstimateView(row: HoldingRow): EstimateView {
 function signedState(value: number | null | undefined): ValueState {
   if (value == null || value === 0) return 'muted'
   return value > 0 ? 'rise' : 'fall'
+}
+
+export function navTrackingReason(reason: string | null | undefined): string {
+  return REASON_LABELS[reason ?? ''] ?? '净值更新待核验'
+}
+
+export function accuracyReason(reason: string | null): string {
+  const labels: Record<string, string> = {
+    official_baseline_rolled: '官方披露后前值滚动，原报价保留',
+    quote_revision_ambiguous: '同一时点存在报价冲突',
+    source_mode_unverified: '来源模式未确认',
+    source_date_unverified: '收益归属日未确认',
+    legacy_evidence_missing: '历史原始证据缺失',
+    official_missing: '等待官方净值',
+    baseline_missing: '缺少官方前值',
+    baseline_mismatch: '涨跌基准不一致',
+    not_session_close: '非收盘时点',
+    calendar_uncovered: '交易日历未覆盖',
+    quote_time_invalid: '来源报价时间异常',
+  }
+  return reason === null ? '已按同基准核对' : labels[reason] ?? '证据待核验'
 }

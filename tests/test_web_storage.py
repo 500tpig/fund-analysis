@@ -61,7 +61,7 @@ class LocalStorageTest(unittest.TestCase):
     def test_initialization_is_additive_and_preserves_legacy_tables(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             db_path = Path(root) / "old.db"
-            with sqlite3.connect(db_path) as conn:
+            with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.execute("CREATE TABLE legacy_reports (id INTEGER PRIMARY KEY, value TEXT)")
                 conn.execute("INSERT INTO legacy_reports (value) VALUES ('keep me')")
                 conn.execute(
@@ -72,7 +72,7 @@ class LocalStorageTest(unittest.TestCase):
                 )
             storage = LocalStorage(db_path)
             storage.add_holding({"code": "110011", "name": "新持仓", "amount": 1000})
-            with sqlite3.connect(db_path) as conn:
+            with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
                 self.assertEqual(conn.execute("SELECT value FROM legacy_reports").fetchone()[0], "keep me")
                 tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 columns = {row[1] for row in conn.execute("PRAGMA table_info(holdings)")}
@@ -92,22 +92,23 @@ class LocalStorageTest(unittest.TestCase):
                 <= tables
             )
             self.assertTrue({"amount", "created_at", "updated_at"} <= columns)
-            profit_sql = conn.execute(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name='fund_official_daily_profit'"
-            ).fetchone()[0]
-            self.assertNotIn("FOREIGN KEY", profit_sql.upper())
-            self.assertEqual(
-                conn.execute("PRAGMA foreign_key_list(fund_official_daily_profit)").fetchall(),
-                [],
-            )
+            with contextlib.closing(sqlite3.connect(db_path)) as conn:
+                profit_sql = conn.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name='fund_official_daily_profit'"
+                ).fetchone()[0]
+                self.assertNotIn("FOREIGN KEY", profit_sql.upper())
+                self.assertEqual(
+                    conn.execute("PRAGMA foreign_key_list(fund_official_daily_profit)").fetchall(),
+                    [],
+                )
 
     def test_holding_update_preserves_unsubmitted_legacy_fields(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             storage = LocalStorage(Path(root) / "test.db")
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 conn.execute("ALTER TABLE holdings ADD COLUMN legacy_note TEXT")
             holding_id = storage.add_holding({"code": "110011", "name": "测试基金", "amount": 1000})
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 conn.execute("UPDATE holdings SET legacy_note = 'keep me' WHERE id = ?", (holding_id,))
             storage.update_holding(holding_id, {"code": "110011", "name": "新名称", "amount": 1200})
             row = storage.get_holding(holding_id)
@@ -160,7 +161,7 @@ class LocalStorageTest(unittest.TestCase):
     def test_old_rows_keep_null_amount_nav_date(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             db_path = Path(root) / "old.db"
-            with sqlite3.connect(db_path) as conn:
+            with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.execute(
                     "CREATE TABLE holdings (id INTEGER PRIMARY KEY, code TEXT, name TEXT, amount REAL)"
                 )
@@ -198,7 +199,7 @@ class LocalStorageTest(unittest.TestCase):
     def test_initialization_audits_existing_duplicates_without_deleting_them(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             db_path = Path(root) / "legacy.db"
-            with sqlite3.connect(db_path) as conn:
+            with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.execute(
                     "CREATE TABLE holdings (id INTEGER PRIMARY KEY, code TEXT, name TEXT)"
                 )
@@ -297,7 +298,7 @@ class EstimateAccuracyTest(unittest.TestCase):
             storage = self._storage(root)
             storage.upsert_estimate_daily_sample(estimate(), "2026-09-02")
             import sqlite3
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 row = conn.execute(
                     "SELECT * FROM fund_estimate_daily_accuracy WHERE code = '110011'"
                 ).fetchone()
@@ -328,7 +329,7 @@ class EstimateAccuracyTest(unittest.TestCase):
             storage.upsert_estimate_daily_sample(early, "2026-09-02")
             storage.upsert_estimate_daily_sample(late, "2026-09-02")
             import sqlite3
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 rows = conn.execute(
                     "SELECT estimated_return_pct FROM fund_estimate_daily_accuracy WHERE code = '110011'"
                 ).fetchall()
@@ -360,7 +361,7 @@ class EstimateAccuracyTest(unittest.TestCase):
             storage.upsert_estimate_daily_sample(first, "2026-09-02")
             storage.upsert_estimate_daily_sample(older, "2026-09-02")
             import sqlite3
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 rows = conn.execute(
                     "SELECT estimated_return_pct FROM fund_estimate_daily_accuracy WHERE code = '110011'"
                 ).fetchall()
@@ -388,7 +389,7 @@ class EstimateAccuracyTest(unittest.TestCase):
             storage.record_official_daily_profit(market_data(nav_date="2026-09-01", latest_nav=1.2), 1000)
             storage.reconcile_accuracy_samples("110011", 1.209, 0.75, "2026-09-02")
             import sqlite3
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 row = conn.execute(
                     "SELECT error_pct_points, reconciled_at FROM fund_estimate_daily_accuracy WHERE code='110011'"
                 ).fetchone()
@@ -405,7 +406,7 @@ class EstimateAccuracyTest(unittest.TestCase):
             storage.record_official_daily_profit(market_data(nav_date="2026-09-01", latest_nav=1.2), 1000)
             storage.reconcile_accuracy_samples("110011", 1.209, 0.75, "2026-09-02")
             import sqlite3
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 row = conn.execute(
                     "SELECT reconciled_at FROM fund_estimate_daily_accuracy WHERE code='110011'"
                 ).fetchone()
@@ -427,7 +428,7 @@ class EstimateAccuracyTest(unittest.TestCase):
             # 插入 2 条已对账样本（低于最小值 3）
             import sqlite3
             now = "2026-09-03T10:00:00+08:00"
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 for i, d in enumerate(["2026-09-01", "2026-09-02"]):
                     conn.execute(
                         """INSERT INTO fund_estimate_daily_accuracy
@@ -530,11 +531,11 @@ class EstimateAccuracyTest(unittest.TestCase):
     def test_metadata_profiles_do_not_replace_legacy_metadata_table(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             db_path = Path(root) / "test.db"
-            with sqlite3.connect(db_path) as conn:
+            with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.execute("CREATE TABLE fund_metadata (code TEXT PRIMARY KEY, legacy_note TEXT)")
                 conn.execute("INSERT INTO fund_metadata VALUES ('OLD001', 'keep me')")
-            storage = LocalStorage(db_path)
-            with sqlite3.connect(db_path) as conn:
+            LocalStorage(db_path)
+            with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
                 legacy = conn.execute(
                     "SELECT legacy_note FROM fund_metadata WHERE code = 'OLD001'"
                 ).fetchone()
@@ -580,7 +581,7 @@ class OfficialDailyProfitStorageTest(unittest.TestCase):
         return LocalStorage(Path(root) / "test.db")
 
     def _count(self, storage: LocalStorage, code: str = "110011") -> int:
-        with sqlite3.connect(storage.db_path) as conn:
+        with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
             return int(
                 conn.execute(
                     "SELECT COUNT(*) FROM fund_official_daily_profit WHERE code = ?",
@@ -589,7 +590,7 @@ class OfficialDailyProfitStorageTest(unittest.TestCase):
             )
 
     def _row(self, storage: LocalStorage, code: str = "110011") -> sqlite3.Row:
-        with sqlite3.connect(storage.db_path) as conn:
+        with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
                 """
@@ -701,7 +702,7 @@ class OfficialDailyProfitStorageTest(unittest.TestCase):
             storage = self._storage(root)
             storage.record_official_daily_profit(market_data(), 10000)
             storage.upsert_estimate_daily_sample(estimate(), "2026-09-02")
-            with sqlite3.connect(storage.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
                 profit_count = conn.execute(
                     "SELECT COUNT(*) FROM fund_official_daily_profit"
                 ).fetchone()[0]

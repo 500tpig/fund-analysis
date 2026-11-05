@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+
 import asyncio
 import os
 import tempfile
@@ -656,7 +658,8 @@ class WebApiTest(unittest.TestCase):
         self.assertIsNone(row["estimated_daily_profit"])
         self.assertEqual(row["estimated_status"], "stale")
         self.assertIn("不是今日", row["estimated_warning"])
-        self.assertEqual(row["daily_profit"], 12.5)
+        self.assertEqual(row["daily_profit"], row["session_profit"]["amount"])
+        self.assertEqual(row["imported_daily_profit"]["amount"], 12.5)
         self.assertIsNone(payload["summary"]["total_estimated_daily_profit"])
         self.assertIsNone(payload["summary"]["latest_intraday_refresh"])
 
@@ -673,7 +676,8 @@ class WebApiTest(unittest.TestCase):
 
         payload = self.client.get("/api/funds").json()
         row = payload["rows"][0]
-        self.assertEqual(row["daily_profit"], 12.5)
+        self.assertEqual(row["daily_profit"], row["session_profit"]["amount"])
+        self.assertEqual(row["imported_daily_profit"]["amount"], 12.5)
         self.assertEqual(row["estimated_daily_profit"], 10.0)
         self.assertEqual(payload["summary"]["total_estimated_daily_profit"], 10.0)
         self.assertIsNotNone(payload["summary"]["latest_intraday_refresh"])
@@ -778,7 +782,7 @@ class AccuracyApiTest(unittest.TestCase):
         response = self.client.post("/api/funds/refresh")
         self.assertEqual(response.status_code, 200)
         import sqlite3
-        with sqlite3.connect(self.storage.db_path) as conn:
+        with contextlib.closing(sqlite3.connect(self.storage.db_path)) as conn, conn:
             count = conn.execute(
                 "SELECT COUNT(*) FROM fund_estimate_daily_accuracy WHERE code = '110011'"
             ).fetchone()[0]
@@ -800,7 +804,7 @@ class AccuracyApiTest(unittest.TestCase):
         self.client.post("/api/funds/refresh")
         self.client.post("/api/funds/refresh")
         import sqlite3
-        with sqlite3.connect(self.storage.db_path) as conn:
+        with contextlib.closing(sqlite3.connect(self.storage.db_path)) as conn, conn:
             count = conn.execute(
                 "SELECT COUNT(*) FROM fund_estimate_daily_accuracy WHERE code = '110011'"
             ).fetchone()[0]
@@ -820,7 +824,7 @@ class AccuracyApiTest(unittest.TestCase):
             response = client.post("/api/funds/refresh")
         self.assertEqual(response.status_code, 200)
         import sqlite3
-        with sqlite3.connect(self.storage.db_path) as conn:
+        with contextlib.closing(sqlite3.connect(self.storage.db_path)) as conn, conn:
             row = conn.execute(
                 "SELECT error_pct_points, reconciled_at FROM fund_estimate_daily_accuracy"
             ).fetchone()
@@ -1154,13 +1158,13 @@ class OfficialDailyProfitApiTest(unittest.TestCase):
             client.post("/api/funds/refresh")
 
             # 模拟在存储中存在官方收益记录（设置特定数值如 66.66）
-            with self.storage._get_conn() as conn:
+            with contextlib.closing(self.storage._get_conn()) as conn, conn:
                 conn.execute(
                     "UPDATE fund_official_daily_profit SET profit_amount = 66.66 WHERE code = '110011' AND nav_date = '2026-09-01'"
                 )
 
             # 模拟没有当天估值（清除估值），进入 latest_official 模式
-            with self.storage._get_conn() as conn:
+            with contextlib.closing(self.storage._get_conn()) as conn, conn:
                 conn.execute("DELETE FROM fund_intraday_estimates")
 
             funds = client.get("/api/funds").json()
@@ -1197,7 +1201,7 @@ class OfficialDailyProfitApiTest(unittest.TestCase):
                 client.post("/api/funds/refresh")
 
                 # 验证 1：数据库中保存了来源真实日期，且状态为 stale
-                with self.storage._get_conn() as conn:
+                with contextlib.closing(self.storage._get_conn()) as conn, conn:
                     row = conn.execute(
                         "SELECT estimated_at, status FROM fund_intraday_estimates WHERE code = '110011'"
                     ).fetchone()

@@ -39,6 +39,10 @@ def build_parser() -> argparse.ArgumentParser:
     import_cmd = commands.add_parser("import", help="导入持仓 CSV。")
     import_cmd.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
     import_cmd.add_argument("--portfolio", required=True, help="持仓 CSV 路径。")
+    basis = commands.add_parser("holdings-baseline", help="预览或确认金额净值基准 JSON。")
+    basis.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
+    basis.add_argument("--file", required=True)
+    basis.add_argument("--apply", action="store_true")
     register_simulation_commands(commands)
     return parser
 
@@ -107,6 +111,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_import(args)
     if args.command == "collect":
         return _run_collect(args)
+    if args.command == "holdings-baseline":
+        from .web.storage import LocalStorage
+        try:
+            document = json.loads(Path(args.file).read_text())
+            plan = LocalStorage(args.db_path).import_nav_baselines(document, apply=args.apply)
+        except (ValueError, KeyError, TypeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps({"applied": args.apply, "items": plan}, ensure_ascii=False, indent=2))
+        return 0
     if args.command == "simulation":
         return run_simulation(args)
     parser.print_help()

@@ -19,6 +19,7 @@ from ..fund_data import (
     FundMarketData,
     parse_estimate_datetime,
 )
+from ..holding_nav import calculate_nav_updates, money, number, validate_nav_rows
 from ..fund_metadata import INITIAL_FUND_METADATA, RULE_CN_SAME_DAY_NIGHT, FundMetadata
 from ..market_quotes import MarketQuote
 from ..models import PortfolioHolding
@@ -144,6 +145,7 @@ class LocalStorage:
             self._create_market_quote_snapshots_table(conn)
             self._create_estimate_daily_accuracy_table(conn)
             self._create_official_daily_profit_table(conn)
+            self._create_holding_nav_tables(conn)
             self._create_fund_valuation_profiles_table(conn)
             self.seed_initial_metadata_if_needed(conn)
             self._audit_duplicate_holdings(conn)
@@ -367,6 +369,210 @@ class LocalStorage:
         )
 
     @staticmethod
+    def _create_holding_nav_tables(conn: sqlite3.Connection) -> None:
+        conn.execute("""CREATE TABLE IF NOT EXISTS fund_unit_nav_observations (
+            code TEXT NOT NULL, nav_date TEXT NOT NULL, nav TEXT NOT NULL,
+            return_pct TEXT NOT NULL, evidence_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+            PRIMARY KEY (code, nav_date)
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS holding_nav_baselines (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, holding_id INTEGER NOT NULL,
+            code TEXT NOT NULL, amount TEXT NOT NULL, nav_date TEXT, nav TEXT,
+            holding_profit TEXT, snapshot_date TEXT NOT NULL, source TEXT NOT NULL,
+            evidence_json TEXT NOT NULL, created_at TEXT NOT NULL, invalidated_at TEXT,
+            status TEXT NOT NULL, reason TEXT, last_history_json TEXT, last_checked_at TEXT
+        )""")
+        conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_holding_nav_active
+            ON holding_nav_baselines(holding_id) WHERE invalidated_at IS NULL""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS holding_nav_daily (
+            baseline_id INTEGER NOT NULL, nav_date TEXT NOT NULL,
+            nav TEXT NOT NULL, previous_nav_date TEXT NOT NULL, previous_nav TEXT NOT NULL,
+            amount TEXT NOT NULL, daily_profit TEXT NOT NULL, holding_profit TEXT,
+            return_pct TEXT NOT NULL, evidence_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+            PRIMARY KEY (baseline_id, nav_date)
+        )""")
+
+    @staticmethod
+    def _record_unit_nav(conn: sqlite3.Connection, code: str, day: str, nav: Any,
+                         rate: Any, evidence: Any, now: str) -> None:
+        conn.execute("""INSERT INTO fund_unit_nav_observations
+            (code, nav_date, nav, return_pct, evidence_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(code, nav_date) DO UPDATE SET nav = excluded.nav,
+            return_pct = excluded.return_pct, evidence_json = excluded.evidence_json,
+            updated_at = excluded.updated_at""",
+            (code, day, str(number(nav)), str(number(rate)), json.dumps(evidence, ensure_ascii=False), now))
+
+    @staticmethod
+    def _invalidate_nav_baseline(conn: sqlite3.Connection, holding_id: int) -> None:
+        invalidated = conn.execute("""UPDATE holding_nav_baselines SET invalidated_at = ?,
+            status = 'invalidated', reason = 'manual_edit' WHERE holding_id = ? AND invalidated_at IS NULL""",
+            (datetime.now().astimezone().isoformat(), holding_id))
+        if invalidated.rowcount:
+            conn.execute("""UPDATE holdings SET imported_holding_profit = NULL,
+                profit_snapshot_date = NULL, holding_profit_rate = NULL WHERE id = ?""", (holding_id,))
+
+    def get_nav_baselines(self) -> list[dict[str, Any]]:
+        with contextlib.closing(self._get_conn()) as conn:
+            return [dict(row) for row in conn.execute("""SELECT b.* FROM holding_nav_baselines b
+                JOIN holdings h ON h.id = b.holding_id AND h.code = b.code
+                WHERE b.invalidated_at IS NULL""")]
+
+    @staticmethod
+    def holdings_fingerprint(rows: Sequence[Mapping[str, Any]]) -> str:
+        return hashlib.sha256(json.dumps([dict(row) for row in rows], sort_keys=True,
+            ensure_ascii=False).encode()).hexdigest()
+
+    def import_nav_baselines(self, document: Mapping[str, Any], *, apply: bool = False) -> list[dict[str, Any]]:
+        """管理员文件导入；默认仅预览，全部持仓以同一事务确认。"""
+        items = document["items"]
+        if not items or len({item["code"] for item in items}) != len(items):
+            raise ValueError("基准清单为空或代码重复")
+        now = datetime.now().astimezone().isoformat()
+        with contextlib.closing(self._get_conn()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = [dict(row) for row in conn.execute("SELECT * FROM holdings ORDER BY id")]
+            if self.holdings_fingerprint(existing) != document["expected_holdings_sha256"]:
+                raise ValueError("持仓已变化，须重新核对导入清单")
+            by_code = {row["code"]: row for row in existing}
+            plan = []
+            for item in items:
+                code = item["code"]
+                if len(code) != 6 or not code.isdigit():
+                    raise ValueError("基金代码无效")
+                amount = money(number(item["amount"]))
+                if number(amount) < 0:
+                    raise ValueError("金额不可为负")
+                profit = money(number(item["holding_profit"]))
+                snapshot = date.fromisoformat(item["snapshot_date"]).isoformat()
+                nav_date = item.get("nav_date")
+                nav = item.get("nav")
+                if bool(nav_date) != bool(nav):
+                    raise ValueError("基准净值与日期必须同时确认")
+                if nav_date:
+                    nav_date = date.fromisoformat(nav_date).isoformat()
+                    if nav_date > snapshot or number(nav) <= 0:
+                        raise ValueError("基准日期或单位净值无效")
+                    evidence_rows = validate_nav_rows(item["evidence"]["nav_rows"])
+                    if not any(row["FSRQ"] == nav_date and number(row["DWJZ"]) == number(nav) for row in evidence_rows):
+                        raise ValueError("基准缺少同日官方单位净值证据")
+                if not item["evidence"] or not item["source"] or not item["name"]:
+                    raise ValueError("缺少基准来源和证据")
+                old = by_code.get(code)
+                plan.append({"code": code, "name": item["name"], "old_amount": old["amount"] if old else None,
+                    "amount": amount, "holding_profit": profit, "nav_date": nav_date, "nav": nav})
+                # 清除过时收益展示，原始持仓完整保存在基准证据里；成本不反推或覆盖。
+                values = {"code": code, "name": item["name"], "amount": amount,
+                    "amount_nav_date": nav_date, "amount_basis_source": "confirmed_snapshot" if nav_date else None,
+                    "imported_holding_profit": profit, "profit_snapshot_date": snapshot,
+                    "profit_source": item["source"], "holding_profit_rate": None,
+                    "daily_profit": item.get("daily_profit"), "daily_profit_date": item.get("daily_profit_date"),
+                    "cumulative_profit": None, "year_profit": None}
+                if item.get("daily_profit") is not None:
+                    values["daily_profit"] = money(number(item["daily_profit"]))
+                validate_profit_snapshot(values)
+                if not apply:
+                    continue
+                if old:
+                    holding_id = old["id"]
+                    self._invalidate_nav_baseline(conn, holding_id)
+                    assignments = ', '.join(f'{key} = :{key}' for key in values)
+                    conn.execute(f"UPDATE holdings SET {assignments}, updated_at = :now WHERE id = :id",
+                        {**values, "now": now, "id": holding_id})
+                else:
+                    holding_id = self._insert_holding(conn, values, now)
+                conn.execute("""INSERT INTO holding_nav_baselines
+                    (holding_id, code, amount, nav_date, nav, holding_profit, snapshot_date,
+                     source, evidence_json, created_at, status, reason)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (holding_id, code, amount, nav_date, str(nav) if nav_date else None, profit,
+                     snapshot, item["source"], json.dumps({"confirmation": item["evidence"], "previous_holding": old},
+                     ensure_ascii=False), now, "ready" if nav_date else "blocked", None if nav_date else "basis_unconfirmed"))
+            return plan
+
+    def apply_nav_history(self, baseline_id: int, rows: Sequence[Mapping[str, Any]]) -> str | None:
+        """网络请求在事务外；事务内重读有效基准，日记录与当前持仓一起提交。"""
+        now = datetime.now().astimezone().isoformat()
+        with contextlib.closing(self._get_conn()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            baseline = conn.execute("""SELECT b.* FROM holding_nav_baselines b
+                JOIN holdings h ON h.id = b.holding_id AND h.code = b.code
+                WHERE b.id = ? AND b.invalidated_at IS NULL""", (baseline_id,)).fetchone()
+            if baseline is None:
+                return "baseline_invalidated"
+            baseline = dict(baseline)
+            updates, reason = calculate_nav_updates(baseline, rows)
+            current_date = conn.execute("SELECT amount_nav_date FROM holdings WHERE id = ?",
+                (baseline["holding_id"],)).fetchone()[0]
+            if not reason and current_date and (not rows or max(row["FSRQ"] for row in rows) < current_date):
+                return "older_history_ignored"
+            evidence = json.dumps(list(rows), ensure_ascii=False)
+            for row in validate_nav_rows(rows):
+                self._record_unit_nav(conn, baseline["code"], row["FSRQ"], row["DWJZ"], row["JZZZL"], row, now)
+            if reason:
+                updates = []
+            by_date = {row["FSRQ"]: row for row in rows}
+            for row in updates:
+                day_evidence = json.dumps([by_date[row["previous_nav_date"]], by_date[row["nav_date"]]], ensure_ascii=False)
+                conn.execute("""INSERT INTO holding_nav_daily
+                    (baseline_id, nav_date, nav, previous_nav_date, previous_nav, amount,
+                     daily_profit, holding_profit, return_pct, evidence_json, updated_at)
+                    VALUES (:baseline_id, :nav_date, :nav, :previous_nav_date, :previous_nav,
+                     :amount, :daily_profit, :holding_profit, :return_pct, :evidence, :now)
+                    ON CONFLICT(baseline_id, nav_date) DO UPDATE SET nav = excluded.nav,
+                     previous_nav = excluded.previous_nav, previous_nav_date = excluded.previous_nav_date,
+                     amount = excluded.amount, daily_profit = excluded.daily_profit,
+                     holding_profit = excluded.holding_profit, return_pct = excluded.return_pct,
+                     evidence_json = excluded.evidence_json, updated_at = excluded.updated_at""",
+                     {**row, "baseline_id": baseline_id, "evidence": day_evidence, "now": now})
+            conn.execute("""UPDATE holding_nav_baselines SET status = ?, reason = ?,
+                last_history_json = ?, last_checked_at = ? WHERE id = ?""",
+                ("blocked" if reason else "ready", reason, evidence, now, baseline_id))
+            # 异常后不发布部分结果，避免把旧日期当成当前；保留上次持仓与全部证据。
+            if not reason and updates:
+                latest = updates[-1]
+                conn.execute("""UPDATE holdings SET amount = ?, amount_nav_date = ?,
+                    amount_basis_source = 'official_nav_ratio', updated_at = ? WHERE id = ?""",
+                    (latest["amount"], latest["nav_date"], now, baseline["holding_id"]))
+            return reason
+
+    def record_nav_failure(self, baseline_id: int, error: str, *, reason: str = "history_fetch_failed") -> None:
+        with contextlib.closing(self._get_conn()) as conn, conn:
+            conn.execute("""UPDATE holding_nav_baselines SET status = 'blocked',
+                reason = ?, last_history_json = ?, last_checked_at = ?
+                WHERE id = ? AND invalidated_at IS NULL""",
+                (reason, json.dumps({"error": error}, ensure_ascii=False), datetime.now().astimezone().isoformat(), baseline_id))
+
+    def get_valuation_holdings(self) -> list[dict[str, Any]]:
+        with contextlib.closing(self._get_conn()) as conn, conn:
+            conn.execute("BEGIN")
+            holdings = [dict(row) for row in conn.execute("SELECT * FROM holdings ORDER BY id")]
+            baselines = {row["holding_id"]: dict(row) for row in conn.execute(
+                "SELECT * FROM holding_nav_baselines WHERE invalidated_at IS NULL")}
+            for row in holdings:
+                baseline = baselines.get(row["id"])
+                row["nav_tracking"] = None
+                if baseline is None:
+                    continue
+                latest = conn.execute("""SELECT * FROM holding_nav_daily WHERE baseline_id = ?
+                    ORDER BY nav_date DESC LIMIT 1""", (baseline["id"],)).fetchone()
+                row["nav_tracking"] = {key: baseline[key] for key in
+                    ("id", "amount", "nav_date", "nav", "holding_profit", "snapshot_date", "source", "status", "reason", "last_checked_at")}
+                row["nav_tracking"]["current_holding_profit"] = (
+                    money(number(baseline["holding_profit"]) + number(row["amount"]) - number(baseline["amount"]))
+                    if baseline["holding_profit"] is not None else None
+                )
+                row["nav_tracking"]["latest"] = dict(latest) if latest and baseline["status"] == "ready" else None
+            return holdings
+
+    def get_nav_daily_records(self, code: str) -> list[dict[str, Any]]:
+        with contextlib.closing(self._get_conn()) as conn:
+            return [dict(row) for row in conn.execute("""SELECT d.*, b.code FROM holding_nav_daily d
+                JOIN holding_nav_baselines b ON b.id = d.baseline_id
+                JOIN holdings h ON h.id = b.holding_id
+                WHERE b.code = ? AND b.invalidated_at IS NULL AND b.status = 'ready'
+                ORDER BY d.nav_date""", (code,))]
+
+    @staticmethod
     def _create_fund_valuation_profiles_table(conn: sqlite3.Connection) -> None:
         conn.execute(
             """
@@ -523,12 +729,21 @@ class LocalStorage:
         if not row:
             raise ValueError("holding update is empty")
         with contextlib.closing(self._get_conn()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
                 "SELECT * FROM holdings WHERE id = ?",
                 (holding_id,),
             ).fetchone()
             if existing is None:
                 raise KeyError(holding_id)
+            financial_changed = any(
+                key in data and (
+                    self._amounts_differ(existing[key], data[key]) if key in {"amount", "cost", "imported_holding_profit"}
+                    else str(existing[key] or "") != str(data[key] or "")
+                ) for key in ("amount", "shares", "code", "cost", "amount_nav_date", "imported_holding_profit")
+            )
+            if financial_changed:
+                self._invalidate_nav_baseline(conn, holding_id)
             row = self._apply_amount_basis_fields(row, existing=dict(existing), incoming=data)
             if not row:
                 raise ValueError("holding update is empty")
@@ -542,6 +757,7 @@ class LocalStorage:
 
     def delete_holding(self, holding_id: int) -> None:
         with contextlib.closing(self._get_conn()) as conn, conn:
+            self._invalidate_nav_baseline(conn, holding_id)
             cursor = conn.execute("DELETE FROM holdings WHERE id = ?", (holding_id,))
             if cursor.rowcount == 0:
                 raise KeyError(holding_id)
@@ -555,6 +771,8 @@ class LocalStorage:
             seen_codes.add(normalized_code)
         now = datetime.now().astimezone().isoformat()
         with contextlib.closing(self._get_conn()) as conn, conn:
+            conn.execute("""UPDATE holding_nav_baselines SET invalidated_at = ?, status = 'invalidated',
+                reason = 'manual_edit' WHERE invalidated_at IS NULL""", (now,))
             conn.execute("DELETE FROM holdings")
             for holding in holdings:
                 self._insert_holding(conn, self._holding_to_data(holding), now)
@@ -578,6 +796,7 @@ class LocalStorage:
         counts = {"add_count": 0, "update_count": 0, "keep_count": 0, "remove_count": 0}
         now = datetime.now().astimezone().isoformat()
         with contextlib.closing(self._get_conn()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
             existing_rows = [dict(row) for row in conn.execute("SELECT * FROM holdings ORDER BY id")]
             existing_by_code = {
                 str(row.get("code") or "").strip().casefold(): row for row in existing_rows
@@ -589,7 +808,9 @@ class LocalStorage:
                     self._insert_holding(conn, item, now)
                     counts["add_count"] += 1
                     continue
-                if not entry_differs(existing, item):
+                active = conn.execute("SELECT 1 FROM holding_nav_baselines WHERE holding_id = ? AND invalidated_at IS NULL", (existing["id"],)).fetchone()
+                self._invalidate_nav_baseline(conn, existing["id"])
+                if not active and not entry_differs(existing, item):
                     counts["keep_count"] += 1
                     continue
                 changes: dict[str, Any] = {
@@ -619,6 +840,8 @@ class LocalStorage:
                     if str(row.get("code") or "").strip().casefold() not in seen_codes
                 ]
                 if remove_ids:
+                    for holding_id in remove_ids:
+                        self._invalidate_nav_baseline(conn, holding_id)
                     placeholders = ", ".join("?" for _ in remove_ids)
                     cursor = conn.execute(
                         f"DELETE FROM holdings WHERE id IN ({placeholders})",
@@ -650,6 +873,11 @@ class LocalStorage:
         payload.pop("historical_nav", None)
         now = datetime.now().astimezone().isoformat()
         with contextlib.closing(self._get_conn()) as conn, conn:
+            nav = _decimal_or_none(data.latest_nav)
+            rate = _decimal_or_none(data.daily_return_pct)
+            day = _nav_date_key(data.nav_date)
+            if day and nav is not None and nav > 0 and rate is not None:
+                self._record_unit_nav(conn, data.code, day, nav, rate, payload, now)
             conn.execute(
                 """
                 INSERT INTO fund_market_snapshots (
@@ -664,6 +892,8 @@ class LocalStorage:
                     payload_json = excluded.payload_json,
                     warning_json = excluded.warning_json,
                     updated_at = excluded.updated_at
+                WHERE excluded.nav_date >= fund_market_snapshots.nav_date
+                   OR fund_market_snapshots.nav_date IS NULL
                 """,
                 (
                     data.code,
@@ -1022,6 +1252,8 @@ class LocalStorage:
                              )})
             if official_nav_date and official_nav is not None and official_return_pct is not None:
                 official[official_nav_date] = (official_nav, official_return_pct)
+            official.update({row["nav_date"]: (row["nav"], row["return_pct"])
+                for row in conn.execute("SELECT nav_date, nav, return_pct FROM fund_unit_nav_observations WHERE code = ?", (code,))})
             groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
             revisions: dict[tuple[str, datetime], list[dict[str, Any]]] = {}
             for row in conn.execute(
@@ -1048,13 +1280,56 @@ class LocalStorage:
 
                 latest = max(quote_time(row) for row in candidates)
                 finalists = [row for row in candidates if quote_time(row) == latest]
+                nav_date = date.fromisoformat(target)
+                try:
+                    previous_date = get_previous_trading_day(CALENDAR_CN_STOCK, nav_date).isoformat()
+                except ValueError:
+                    previous_date = None
+                previous = official.get(previous_date) if previous_date else None
                 for row in candidates:
                     candidate_reason = "superseded" if quote_time(row) < latest else "quote_revision_ambiguous"
                     conn.execute(
-                        "UPDATE fund_estimate_daily_accuracy SET attribution_reason = ? WHERE id = ?",
+                        """UPDATE fund_estimate_daily_accuracy SET attribution_reason = ?, official_nav = NULL,
+                            official_return_pct = NULL, official_nav_date = NULL, error_pct_points = NULL,
+                            reconciled_at = NULL WHERE id = ?""",
                         (candidate_reason, row["id"]),
                     )
-                if len(finalists) != 1 or len(revisions[(_source, latest)]) != 1:
+                # 官方披露后可能只滚动前值，原收盘报价未发生修订。
+                rolled_ids = set()
+                result = official.get(target)
+                for row in finalists:
+                    evidence = json.loads(row["evidence_json"])
+                    if (not result or parse_iso_date(evidence.get("previous_nav_date")) != date.fromisoformat(target)
+                            or _decimal_or_none(evidence.get("previous_nav")) != _decimal_or_none(result[0])):
+                        continue
+                    for earlier in finalists:
+                        original = json.loads(earlier["evidence_json"])
+                        before = parse_iso_date(original.get("previous_nav_date"))
+                        rolled_fetch = parse_estimate_datetime(evidence.get("first_valid_fetched_at") or evidence["fetched_at"])
+                        original_fetch = parse_estimate_datetime(original.get("first_valid_fetched_at") or original["fetched_at"])
+                        if (before is not None and before.isoformat() == previous_date and previous
+                                and _decimal_or_none(original.get("previous_nav")) == _decimal_or_none(previous[0])
+                                and assess_estimate_basis(original, today=nav_date, metadata={"market": "CN"})["usable_for_inclusion"]
+                                and rolled_fetch is not None and original_fetch is not None
+                                and rolled_fetch.tzinfo is not None and original_fetch.tzinfo is not None
+                                and rolled_fetch > original_fetch
+                                and all(evidence.get(key) == original.get(key) for key in (
+                                    "estimated_nav", "estimated_return_pct", "domestic_rule_confirmed"))
+                                and all(evidence.get("payload", {}).get(key) == original.get("payload", {}).get(key)
+                                        for key in ("PTYPE", "field_pair", "time_range", "detail_page_type",
+                                                    "zx_page_type", "heavy_stock_us_flag"))
+                                and urlsplit(evidence.get("source_url") or "")[:3]
+                                    == urlsplit(original.get("source_url") or "")[:3]):
+                            rolled_ids.add(row["id"])
+                            break
+                for row_id in rolled_ids:
+                    conn.execute(
+                        "UPDATE fund_estimate_daily_accuracy SET attribution_reason = ? WHERE id = ?",
+                        ("official_baseline_rolled", row_id),
+                    )
+                finalists = [row for row in finalists if row["id"] not in rolled_ids]
+                remaining = [row for row in revisions[(_source, latest)] if row["id"] not in rolled_ids]
+                if len(finalists) != 1 or len(remaining) != 1:
                     continue
                 selected = finalists[0]
                 evidence = json.loads(selected["evidence_json"])
@@ -1096,7 +1371,7 @@ class LocalStorage:
                         WHERE id = ?""",
                     (matched_nav, matched_rate,
                      target if reason is None else None,
-                     selected["estimated_return_pct"] - matched_rate if matched_rate is not None else None,
+                     float(Decimal(str(selected["estimated_return_pct"])) - Decimal(str(matched_rate))) if matched_rate is not None else None,
                      now if reason is None else None, reason, now, selected["id"]),
                 )
 
@@ -1126,10 +1401,28 @@ class LocalStorage:
                      )""",
                 (code, estimate_source, code, estimate_source),
             ).fetchone()[0]
+            recent_samples = [dict(row) for row in conn.execute(
+                """WITH ranked AS (
+                    SELECT *, ROW_NUMBER() OVER (
+                        PARTITION BY COALESCE(target_nav_date, observed_date), attribution_reason ORDER BY id DESC
+                    ) AS rn FROM fund_estimate_daily_accuracy
+                    WHERE code = ? AND estimate_source = ?
+                    AND (attribution_reason IS NULL OR attribution_reason NOT IN ('superseded', 'not_session_close'))
+                ) SELECT observed_date, target_nav_date, estimated_return_pct,
+                    CASE WHEN attribution_reason IS NULL THEN official_return_pct END AS official_return_pct,
+                    CASE WHEN attribution_reason IS NULL THEN error_pct_points END AS error_pct_points,
+                    attribution_reason FROM ranked WHERE rn = 1
+                    ORDER BY COALESCE(target_nav_date, observed_date) DESC, (attribution_reason IS NULL) DESC, id DESC
+                    LIMIT 8""", (code, estimate_source))]
+            reason_counts = {row["attribution_reason"]: row["count"] for row in conn.execute(
+                """SELECT attribution_reason, COUNT(*) AS count FROM fund_estimate_daily_accuracy
+                    WHERE code = ? AND estimate_source = ? AND attribution_reason IS NOT NULL
+                    GROUP BY attribution_reason""", (code, estimate_source))}
         sample_count = len(rows)
         if sample_count == 0 and pending_count == 0:
             return None
         result: dict[str, Any] = {
+            "recent_samples": recent_samples, "reason_counts": reason_counts,
             "source": estimate_source, "sample_count": sample_count,
             "pending_count": int(pending_count), "window": window,
         }

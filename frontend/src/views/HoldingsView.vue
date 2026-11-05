@@ -23,6 +23,7 @@ import SortableTh from '@/components/SortableTh.vue'
 import WorkbenchPageHeader from '@/components/WorkbenchPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
+import { navTrackingReason } from '@/shared/todayProfit'
 import { inventoryLabel } from '@/shared/dataStatus'
 import {
   formatCompactCurrency,
@@ -125,11 +126,11 @@ const summary = computed(() => holdings.value?.summary)
 const hasAnyHolding = computed(() => (holdings.value?.rows.length ?? 0) > 0)
 
 const holdingProfitRate = computed(() => {
-  const profit = summary.value?.total_holding_profit ?? 0
-  const total = summary.value?.total_amount ?? 0
-  const cost = total - profit
-  if (!cost || cost <= 0) return null
-  return (profit / cost) * 100
+  const rows = (holdings.value?.rows ?? []).filter((row) => !row.is_cash_asset)
+  if (!rows.length || rows.some((row) => row.cost == null || row.holding_profit_amount_source !== 'cost_measurement')) return null
+  const cost = rows.reduce((total, row) => total + (row.cost ?? 0), 0)
+  const profit = rows.reduce((total, row) => total + (row.holding_profit ?? 0), 0)
+  return cost > 0 ? (profit / cost) * 100 : null
 })
 
 const showThemeColumn = computed(() => (
@@ -497,7 +498,7 @@ useHotkeys((event) => {
           </span>
           <span class="holding-mobile-row__value">
             <MarketValue :value="row.amount" />
-            <span>{{ row.amount_nav_date ? `基准日 ${formatMonthDay(row.amount_nav_date)}` : '金额基准日未记录' }}</span>
+            <span>{{ row.nav_tracking?.status === 'blocked' ? navTrackingReason(row.nav_tracking.reason) : row.amount_nav_date ? `净值日 ${formatMonthDay(row.amount_nav_date)}` : '金额基准日未记录' }}</span>
           </span>
           <span class="holding-mobile-row__value">
             <span
@@ -689,7 +690,7 @@ useHotkeys((event) => {
               <td class="text-right">
                 <MarketValue :value="row.amount" />
                 <div class="fund-code">
-                  {{ row.amount_nav_date ? `基准日 ${formatMonthDay(row.amount_nav_date)}` : '金额基准日未记录' }}
+                  {{ row.nav_tracking?.status === 'blocked' ? navTrackingReason(row.nav_tracking.reason) : row.amount_nav_date ? `净值日 ${formatMonthDay(row.amount_nav_date)}` : '金额基准日未记录' }}
                 </div>
               </td>
               <td class="text-right">

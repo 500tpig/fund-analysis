@@ -145,6 +145,9 @@ def build_data_freshness_api_payload(
 
 
 def _holding_profit_amount(holding: Mapping[str, Any]) -> float | None:
+    tracking = holding.get("nav_tracking")
+    if tracking:
+        return _cny_money(tracking.get("current_holding_profit"))
     imported = _cny_money(holding.get("imported_holding_profit"))
     if imported is not None:
         return imported
@@ -162,6 +165,8 @@ def _holding_profit_rate(
     holding: Mapping[str, Any],
     profit_amount: float | None,
 ) -> float | None:
+    if holding.get("nav_tracking"):
+        return None
     rate = _float_or_none(holding.get("holding_profit_rate"))
     if rate is not None:
         return rate
@@ -388,6 +393,12 @@ def build_holdings_api_payload(
         if weight_pct is None and amount is not None and total_amount > 0:
             weight_pct = amount / total_amount * 100
         snapshot = snapshots_by_code.get(code)
+        tracking = holding.get("nav_tracking")
+        confirmed = tracking.get("latest") if tracking else None
+        if confirmed and confirmed["nav_date"] >= str((snapshot or {}).get("nav_date") or ""):
+            snapshot = {**(snapshot or {}), "nav_date": confirmed["nav_date"],
+                "latest_nav": confirmed["nav"], "daily_return_pct": confirmed["return_pct"],
+                "source": "eastmoney_lsjz_confirmed_basis", "fetched_at": confirmed["updated_at"]}
         snapshot_err = snapshot_failures_by_code.get(code)
         nav_status_result = resolve_nav_status(
             metadata=metadata,
@@ -417,12 +428,7 @@ def build_holdings_api_payload(
             metadata=metadata,
             cash=cash,
         )
-        imported_daily_profit = (
-            profit_fields["imported_daily_profit"]["amount"]
-            if profit_fields["imported_daily_profit"]
-            else None
-        )
-        daily_profit = imported_daily_profit
+        daily_profit = profit_fields["today_profit"]["amount"]
         estimated_daily_profit = (
             profit_fields["estimate_scenario"]["amount"]
             if profit_fields["estimate_scenario"]
@@ -466,6 +472,8 @@ def build_holdings_api_payload(
         accuracy: dict[str, Any] | None = None
         if accuracy_raw and not cash:
             accuracy = {
+                "recent_samples": accuracy_raw.get("recent_samples", []),
+                "reason_counts": accuracy_raw.get("reason_counts", {}),
                 "source": accuracy_raw.get("source"),
                 "sample_count": accuracy_raw.get("sample_count"),
                 "pending_count": accuracy_raw.get("pending_count") or 0,
@@ -479,6 +487,7 @@ def build_holdings_api_payload(
                 **{name: holding.get(name) for name in (
                     "id", "code", "name", "shares", "asset_type", "asset_class", "theme",
                 )},
+                "nav_tracking": holding.get("nav_tracking"),
                 "amount": _cny_money(amount),
                 "weight_pct": _percent(weight_pct),
                 "cost": _cny_money(_float_or_none(holding.get("cost"))),
@@ -580,8 +589,12 @@ def build_holdings_api_payload(
             official_profit_records=official_daily_profits_by_code,
         )
 
+        row["daily_profit"] = (row["session_profit"] or {}).get("amount")
+        row["daily_profit_date"] = (row["session_profit"] or {}).get("return_date")
+        row["daily_profit_state"] = _value_state(row["daily_profit"])
+
     today_summary = build_today_summary(rows, today=current_date)
-    imported_total = today_summary["imported_undated"]["profit"]
+    imported_total = today_summary["display_session"]["profit"]
     estimated_total = today_summary["estimate_scenario"]["profit"]
     summary = {
         "holding_count": len(rows),
