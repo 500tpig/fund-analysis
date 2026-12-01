@@ -368,6 +368,28 @@ class OrderSafetyTest(SimulationTestCase):
         self.assertEqual(sell("rest", "300.00")["status"], "awaiting_nav")
         self.assertEqual(service.verify(), [])
 
+    def test_year_end_redemption_payment_without_next_calendar_locks_no_shares(self) -> None:
+        service = self.fixture_service()
+        account_id = self.open_account(service)
+        service.record_nav(FIXTURE_CODE, FRESH_DAY, "1.2000", now=FRESH_SEEN)
+        self.buy(service, account_id, "buy", "1000.00")
+        service.record_nav(FIXTURE_CODE, date(2026, 10, 14), "1.2500", now=at(2026, 10, 15, 20))
+        service.settle(account_id, now=at(2026, 10, 16, 18))
+
+        # 2026-12-21 赎回：确认日 T+2 为 2026-12-23（在 2026 内），但到账日 T+10 跨入未覆盖的 2027 年。
+        rejected, _ = service.submit_order(
+            account_id,
+            "sell-cross-year",
+            side="sell",
+            code=FIXTURE_CODE,
+            shares="500.00",
+            now=at(2026, 12, 21, 14),
+        )
+        self.assertEqual((rejected["status"], rejected["reason_code"]), ("rejected", "calendar_unknown"))
+        position = service.positions_view(account_id)[0]
+        self.assertEqual((position["frozen_shares"], position["available_shares"]), ("0.00", "800.00"))
+        self.assertEqual(service.verify(), [])
+
     def test_pause_blocks_new_buys_and_checks_version(self) -> None:
         service = self.fixture_service()
         account_id = self.open_account(service)

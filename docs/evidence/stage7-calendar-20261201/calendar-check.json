@@ -1,0 +1,104 @@
+{
+  "checked_at": "2026-12-01T17:40:00+08:00",
+  "retrieval_tool": "SourceMux",
+  "supported_years_unchanged": [
+    2025,
+    2026
+  ],
+  "prior_verified_markets": {
+    "reference": "docs/evidence/stage7-closeout-20261105/calendar-sources.json",
+    "US_STOCK": "NYSE 2024-11-08 公告（2027 年 10 个整日休市日及 11-26 提前收市）",
+    "HK_STOCK": "HKEX CT/077/26，2026-06-01（2027 年 13 个工作日休市日及 02-05、12-24、12-31 半日市）"
+  },
+  "cn_sources_checked": [
+    {
+      "id": "sse_closed_home",
+      "title": "上交所休市安排主页",
+      "url": "https://www.sse.com.cn/disclosure/dealinstruc/closed/",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "431f7122206cf0e8e0c4b8eb4e80dc12e13f749f728879ad792a8504df958a98",
+      "observation": "年度休市安排正文仍为 2026 年休市安排，无 2027 年安排。"
+    },
+    {
+      "id": "sse_closed_list",
+      "title": "上交所休市安排相关公告列表",
+      "url": "https://www.sse.com.cn/disclosure/dealinstruc/closed/list/",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "1d80a421597dc7fd10900bdd711143c1d09a180d94306cd0839ec6194f29986e",
+      "latest_listed_notice_date": "2026-09-17",
+      "observation": "与 2026-11-05 抓取内容一致；最新为 2026-09-17 中秋节、国庆节休市安排公告。近两年全年通知分别发布于 2024-12-23（2025年）与 2025-12-22（2026年），无 2027 年全年通知。"
+    },
+    {
+      "id": "sse_general_notices",
+      "title": "上交所一般公告列表",
+      "url": "https://www.sse.com.cn/disclosure/announcement/general/",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "cd8e1517e5fdd3e09bdf1a3f1f5501771b499701dc85b60adcfcf73c4d005f67",
+      "latest_listed_notice_date": "2026-11-30",
+      "observation": "最新至 2026-11-30 为常规做市等公告，无 2027 年休市安排。"
+    },
+    {
+      "id": "szse_general_notices",
+      "title": "深交所本所公告列表",
+      "url": "https://www.szse.cn/disclosure/notice/general/index.html",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "69476b12fb5ba2e19fb51e4826b9cc1093f24de7377f9bc1dd3cc7477c0f6f26",
+      "latest_listed_notice_date": "2026-11-27",
+      "observation": "最新至 2026-11-27（指数样本股调整、会员公告等），无 2027 年休市安排。"
+    },
+    {
+      "id": "szse_notice_index",
+      "title": "深交所公告首页",
+      "url": "https://www.szse.cn/disclosure/notice/index.html",
+      "retrieval_provider": "Jina Reader",
+      "fetched_content_sha256": "7410001b75d6d81733f1000a88a1e50b5b858f8e9257cb1a9b7c070abd2f3b63",
+      "latest_listed_notice_date": "2026-11-30",
+      "observation": "最新至 2026-11-30 为债券上市与转让通知，无 2027 年休市安排。"
+    },
+    {
+      "id": "szse_calendar",
+      "title": "深交所交易日历页",
+      "url": "https://www.szse.cn/aboutus/calendar/index.html",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "3b6a820971889f82e7f68ff47920325c4a0c9c273ceeb94faad47259c5664bc7",
+      "observation": "页面展示与可选年份仅覆盖 2026 年。"
+    },
+    {
+      "id": "gov_2027_holidays",
+      "title": "国务院办公厅关于2027年部分节假日安排的通知（国办发明电〔2026〕10号）",
+      "url": "https://www.gov.cn/zhengce/content/202611/content_7085101.htm",
+      "published_at": "2026-11-05",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "3a3bc51a940f6cda743acce0f409f4dead9d955427a7f58fb88866fa10626524",
+      "observation": "已核对 2027 年全国放假调休安排，但不等同于证券交易所休市与清结算安排，不作为 A 股交易日历的直接依据。"
+    }
+  ],
+  "targeted_searches": [
+    {
+      "query": "上交所 深交所 2027年 部分节假日休市安排 公告",
+      "result": "仅返回第三方站点与 2026-11-06 媒体转载国务院通知及深交所 2026 交易日历页，无交易所 2027 正式公告。"
+    },
+    {
+      "query": "关于上海证券交易所2027年部分节假日休市安排的通知 site:sse.com.cn",
+      "result": "命中项均为 2026 年公告（最新为 2026-09-15/17 中秋节、国庆节公告）。"
+    },
+    {
+      "query": "深圳证券交易所 关于2027年部分节假日休市安排的通知 site:szse.cn",
+      "result": "命中项为规则 PDF 及 2026 年端午/中秋国庆公告（最新 2026-09-17），无 2027 年公告。"
+    },
+    {
+      "query": "中国证监会 关于2027年部分节假日放假和休市安排的通知 site:csrc.gov.cn",
+      "result": "未命中 2027 年节假日休市通知；抓取两项候选页面分别为 2026-10-08 证券市场快报与第 234 号令，均非休市安排。"
+    }
+  ],
+  "conclusion": {
+    "CN_STOCK_2027_status": "not_yet_published_or_not_obtained",
+    "action_taken": "keep_existing_2025_2026_calendar_coverage",
+    "runtime_code_changed": false,
+    "release_candidate_needed": false
+  },
+  "limitations": [
+    "未凭国务院放假通知、第三方日历或美/港股已核对资料放开 2027 年运行覆盖。",
+    "本次核对覆盖截至 2026-12-01 17:40 北京时间的上述官方页面与检索结果，不声称已穷尽所有公告渠道。"
+  ]
+}
