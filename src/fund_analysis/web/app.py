@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from ..collection import collection_slot
 from ..fund_data import (
@@ -659,14 +660,19 @@ async def api_recognize_holdings(
     recognizer = request.app.state.holdings_recognizer
     if not getattr(recognizer, "configured", True):
         raise HTTPException(status_code=503, detail="未配置持仓识图服务")
-    compressed: list[bytes] = []
+    raw_images: list[bytes] = []
     try:
         for image in images:
             data = await image.read(MAX_IMAGE_BYTES + 1)
             if len(data) > MAX_IMAGE_BYTES:
                 raise HoldingsRecognitionError(413, "单张图片不能超过 8 MB")
-            compressed.append(compress_image(data))
-        return recognize_candidates(compressed, recognizer, request.app.state.fund_searcher)
+            raw_images.append(data)
+
+        def _compress_and_recognize() -> dict[str, Any]:
+            compressed = [compress_image(raw) for raw in raw_images]
+            return recognize_candidates(compressed, recognizer, request.app.state.fund_searcher)
+
+        return await run_in_threadpool(_compress_and_recognize)
     except HoldingsRecognitionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     finally:
@@ -680,7 +686,9 @@ async def api_preview_holdings_entry(request: Request) -> dict[str, Any]:
         mode, items = validate_entry_request(await _json_payload(request))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return build_entry_preview(items, _get_storage(request).get_all_holdings(), mode)
+    storage = _get_storage(request)
+    active_codes = {row["code"] for row in storage.get_nav_baselines()}
+    return build_entry_preview(items, storage.get_all_holdings(), mode, active_baseline_codes=active_codes)
 
 
 @router.post("/api/holdings/entry/confirm", response_class=JSONResponse)
@@ -691,7 +699,8 @@ async def api_confirm_holdings_entry(request: Request) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     storage = _get_storage(request)
-    preview = build_entry_preview(items, storage.get_all_holdings(), mode)
+    active_codes = {row["code"] for row in storage.get_nav_baselines()}
+    preview = build_entry_preview(items, storage.get_all_holdings(), mode, active_baseline_codes=active_codes)
     expected_remove_codes = {
         str(row["code"]).strip().casefold()
         for row in preview["rows"]
@@ -710,7 +719,7 @@ async def api_confirm_holdings_entry(request: Request) -> dict[str, Any]:
         counts = storage.apply_holdings_entry(items, mode)
     except Exception as exc:
         raise HTTPException(status_code=500, detail="持仓写入失败，已回滚") from exc
-    refreshed = _refresh_all(request)
+    refreshed = await run_in_threadpool(_refresh_all, request)
     message = (
         f"已合并更新 {len(items)} 条持仓"
         if mode == "merge"

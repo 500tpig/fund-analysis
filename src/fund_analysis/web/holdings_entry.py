@@ -11,7 +11,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import date as date_cls
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Collection, Mapping, Sequence
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -489,22 +489,42 @@ def build_entry_preview(
     items: Sequence[Mapping[str, str]],
     existing_holdings: Sequence[Mapping[str, Any]],
     mode: str,
+    *,
+    active_baseline_codes: Collection[str] = (),
 ) -> dict[str, Any]:
     existing = {
         str(row.get("code") or "").strip().casefold(): row for row in existing_holdings
     }
+    active_codes = {str(code).strip().casefold() for code in active_baseline_codes if str(code).strip()}
     rows: list[dict[str, Any]] = []
     counts = {"add": 0, "update": 0, "keep": 0, "remove": 0}
     confirmed_codes = {str(item["code"]).casefold() for item in items}
+    baseline_affected_codes: list[str] = []
     for item in items:
-        current = existing.get(str(item["code"]).casefold())
-        action = "add" if current is None else ("update" if entry_differs(current, item) else "keep")
+        code_key = str(item["code"]).casefold()
+        current = existing.get(code_key)
+        invalidates_baseline = current is not None and code_key in active_codes
+        if invalidates_baseline:
+            baseline_affected_codes.append(str(item["code"]))
+        action = (
+            "add"
+            if current is None
+            else ("update" if (invalidates_baseline or entry_differs(current, item)) else "keep")
+        )
         counts[action] += 1
-        rows.append({**{field: item.get(field) for field in ("code", "name", "amount", *ENTRY_OPTIONAL_FIELDS)}, "action": action, "error": None})
+        rows.append(
+            {
+                **{field: item.get(field) for field in ("code", "name", "amount", *ENTRY_OPTIONAL_FIELDS)},
+                "action": action,
+                "invalidates_nav_baseline": invalidates_baseline,
+                "error": None,
+            }
+        )
     if mode == "replace":
         for current in existing_holdings:
             code = str(current.get("code") or "").strip()
-            if code.casefold() in confirmed_codes:
+            code_key = code.casefold()
+            if code_key in confirmed_codes:
                 continue
             counts["remove"] += 1
             rows.append(
@@ -519,14 +539,21 @@ def build_entry_preview(
                     "cumulative_profit": _existing_decimal(current.get("cumulative_profit"), MONEY_QUANT),
                     "amount_nav_date": current.get("amount_nav_date"),
                     "action": "remove",
+                    "invalidates_nav_baseline": code_key in active_codes,
                     "error": None,
                 }
             )
+    warnings: list[str] = []
+    if baseline_affected_codes:
+        warnings.append(
+            f"本次确认将作废 {len(baseline_affected_codes)} 只持仓的自动净值基准"
+            f"（{', '.join(baseline_affected_codes)}），原有截图持有收益将一并失效，需重新确认基准后恢复自动更新"
+        )
     return {
         "schema_version": "holdings_entry_preview.v1",
         "mode": mode,
         "rows": rows,
-        "warnings": [],
+        "warnings": warnings,
         "valid_count": len(items),
         "error_count": 0,
         "add_count": counts["add"],

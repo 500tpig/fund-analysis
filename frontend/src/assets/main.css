@@ -1400,6 +1400,19 @@ tr:focus-within .row-action,
   color: var(--status-info);
 }
 
+.entry-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--status-warning-border);
+  border-radius: var(--radius-container);
+  color: var(--status-warning);
+  background: var(--status-warning-bg);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .entry-remove-panel {
   padding: 14px;
   border: 1px solid var(--status-error-border);

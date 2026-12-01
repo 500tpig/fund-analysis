@@ -635,6 +635,24 @@ onUnmounted(() => {
           <span>新增 <strong>{{ preview.add_count }}</strong></span><span>更新 <strong>{{ preview.update_count }}</strong></span><span>保留 <strong>{{ preview.keep_count }}</strong></span><span v-if="mode === 'replace'">删除 <strong>{{ preview.remove_count }}</strong></span>
         </div>
 
+        <div
+          v-if="preview.warnings?.length"
+          class="entry-warning"
+        >
+          <AlertTriangle
+            class="h-4 w-4 shrink-0"
+            :stroke-width="1.75"
+          />
+          <div>
+            <div
+              v-for="(warning, idx) in preview.warnings"
+              :key="idx"
+            >
+              {{ warning }}
+            </div>
+          </div>
+        </div>
+
         <div class="entry-preview-list">
           <article
             v-for="row in preview.rows.filter((item) => item.action !== 'remove')"
@@ -642,6 +660,12 @@ onUnmounted(() => {
           >
             <div>
               <strong>{{ row.name }}</strong><code>{{ row.code }}</code>
+              <div
+                v-if="row.invalidates_nav_baseline"
+                class="text-[12px] text-(--status-warning)"
+              >
+                重录将作废自动净值基准，需重新确认
+              </div>
               <div
                 v-if="row.imported_holding_profit != null"
                 class="text-[12px] text-(--text-secondary)"

@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import httpx
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -379,6 +382,111 @@ class HoldingsEntryStorageTest(unittest.TestCase):
                     storage.apply_holdings_entry(items, "merge")
             rows = storage.get_all_holdings()
             self.assertEqual([(row["code"], row["name"], row["amount"]) for row in rows], [("110011", "原名称", 100.0)])
+
+    def test_preview_marks_reentry_with_active_baseline_as_update_and_warns(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            db_path = Path(root) / "test.db"
+            storage = LocalStorage(db_path)
+            storage.add_holding({"code": "009860", "name": "易方达中证银行ETF联接(LOF)C", "amount": 1000})
+            doc = {
+                "expected_holdings_sha256": storage.holdings_fingerprint(storage.get_all_holdings()),
+                "items": [{
+                    "code": "009860",
+                    "name": "易方达中证银行ETF联接(LOF)C",
+                    "amount": "1000.00",
+                    "holding_profit": "-100.00",
+                    "snapshot_date": "2026-11-03",
+                    "nav_date": "2026-10-30",
+                    "nav": "2.0000",
+                    "source": "支付宝",
+                    "evidence": {"nav_rows": [{"FSRQ": "2026-10-30", "DWJZ": "2.0000", "LJJZ": "2.0000", "JZZZL": "0", "FHSP": ""}]},
+                }],
+            }
+            storage.import_nav_baselines(doc, apply=True)
+
+            app = create_app(
+                db_path=db_path,
+                market_provider=FailingMarketProvider(),
+                estimate_provider=EmptyEstimateProvider(),
+                market_quote_provider=EmptyQuoteProvider(),
+            )
+            payload = {
+                "mode": "merge",
+                "items": [{"code": "009860", "name": "易方达中证银行ETF联接(LOF)C", "amount": "1000.00"}],
+            }
+            with TestClient(app) as client:
+                preview = client.post("/api/holdings/entry/preview", json=payload)
+                self.assertEqual(preview.status_code, 200)
+                pj = preview.json()
+                self.assertEqual(pj["update_count"], 1)
+                self.assertEqual(pj["keep_count"], 0)
+                self.assertEqual(pj["rows"][0]["action"], "update")
+                self.assertTrue(pj["rows"][0]["invalidates_nav_baseline"])
+                self.assertTrue(any("自动净值基准" in w and "009860" in w for w in pj["warnings"]))
+
+                confirmed = client.post("/api/holdings/entry/confirm", json=payload)
+                self.assertEqual(confirmed.status_code, 200)
+                cj = confirmed.json()
+                self.assertEqual(cj["update_count"], 1)
+                self.assertEqual(cj["keep_count"], 0)
+                self.assertEqual(storage.get_nav_baselines(), [])
+
+    def test_recognize_and_confirm_refresh_do_not_block_concurrent_requests(self) -> None:
+        async def assert_concurrent_read(storage: LocalStorage, action: str, **request_kwargs) -> None:
+            loop = asyncio.get_running_loop()
+            provider_started = asyncio.Event()
+            release_provider = threading.Event()
+            provider_finished = threading.Event()
+
+            def wait_for_read() -> None:
+                loop.call_soon_threadsafe(provider_started.set)
+                release_provider.wait(timeout=3)
+                provider_finished.set()
+
+            class WaitingRecognizer(FakeRecognizer):
+                def recognize_image(self, image: bytes, image_index: int):
+                    wait_for_read()
+                    return super().recognize_image(image, image_index)
+
+            class WaitingMarketProvider(FailingMarketProvider):
+                def fetch_without_quarterly_holdings(self, code: str):
+                    wait_for_read()
+                    return super().fetch_without_quarterly_holdings(code)
+
+            app = create_app(
+                storage=storage,
+                holdings_recognizer=WaitingRecognizer([[{"code": "110011", "name": "易方达中小盘混合", "amount": "100"}]]),
+                fund_searcher=lambda q, limit: [],
+                market_provider=WaitingMarketProvider(),
+                estimate_provider=EmptyEstimateProvider(),
+                market_quote_provider=EmptyQuoteProvider(),
+            )
+            with self.subTest(action=action):
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                    entry = asyncio.create_task(
+                        client.post(f"/api/holdings/entry/{action}", **request_kwargs)
+                    )
+                    try:
+                        await asyncio.wait_for(provider_started.wait(), timeout=5)
+                        funds = await asyncio.wait_for(client.get("/api/funds"), timeout=2)
+                        self.assertEqual(funds.status_code, 200)
+                        self.assertFalse(provider_finished.is_set(), "估值请求应先于同步服务完成")
+                    finally:
+                        release_provider.set()
+                        response = await entry
+                    self.assertEqual(response.status_code, 200)
+
+        with tempfile.TemporaryDirectory() as root:
+            storage = LocalStorage(Path(root) / "test.db")
+            holding = {"code": "110011", "name": "易方达中小盘混合", "amount": "100.00"}
+            storage.add_holding(holding)
+            asyncio.run(assert_concurrent_read(
+                storage, "recognize", files=[("images", ("shot.png", image_bytes(), "image/png"))],
+            ))
+            asyncio.run(assert_concurrent_read(
+                storage, "confirm", json={"mode": "merge", "items": [{**holding, "amount": "200.00"}]},
+            ))
 
 
 class StructuredHoldingsRecognizerTest(unittest.TestCase):

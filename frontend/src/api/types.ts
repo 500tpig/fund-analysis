@@ -632,6 +632,7 @@ export interface HoldingsEntryPreviewRow extends HoldingsEntryItem {
   daily_profit: string | null
   cumulative_profit: string | null
   action: HoldingsEntryAction
+  invalidates_nav_baseline?: boolean
   error: string | null
 }
 
