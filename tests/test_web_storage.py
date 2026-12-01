@@ -537,6 +537,32 @@ class EstimateAccuracyTest(unittest.TestCase):
             self.assertEqual(meta_all["008702"]["fund_type"], "domestic_commodity")
             self.assertEqual(meta_all["008702"]["market"], "CN")
             self.assertEqual(meta_all["008702"]["nav_disclosure_rule"], "cn_same_day_night")
+            self.assertEqual(
+                meta_all["021011"]["benchmark_name"],
+                "中债5-10年国开行债券全价指数收益率*95%+银行活期存款利率(税后)*5%",
+            )
+            self.assertEqual(meta_all["021011"]["verified_at"], "2026-12-01")
+
+    def test_reopening_existing_021011_profile_updates_benchmark_verification(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            storage = self._storage(root)
+            with contextlib.closing(sqlite3.connect(storage.db_path)) as conn, conn:
+                conn.execute(
+                    """
+                    UPDATE fund_valuation_profiles SET benchmark_name = NULL,
+                        verified_at = '2026-11-03' WHERE code = '021011'
+                    """
+                )
+            old = storage.get_fund_metadata("021011")
+            self.assertIsNotNone(old)
+            assert old is not None
+            new = LocalStorage(storage.db_path).get_fund_metadata("021011")
+            self.assertIsNotNone(new)
+            assert new is not None
+            self.assertEqual(new["verified_at"], "2026-12-01")
+            self.assertIn("中债5-10年国开行债券全价指数", new["benchmark_name"])
+            for field in ("market", "calendar", "nav_disclosure_rule", "source_url"):
+                self.assertEqual(new[field], old[field])
 
     def test_metadata_profiles_do_not_replace_legacy_metadata_table(self) -> None:
         with tempfile.TemporaryDirectory() as root:

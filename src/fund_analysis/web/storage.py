@@ -1673,10 +1673,18 @@ class LocalStorage:
                 c.execute(
                     """
                     UPDATE fund_valuation_profiles
-                    SET benchmark_name = ?, benchmark_code = ?, updated_at = ?
+                    SET benchmark_name = ?, benchmark_code = ?, updated_at = ?,
+                        verified_at = CASE
+                            WHEN code = '021011' AND source_url = ?
+                                AND COALESCE(verified_at, '') < ? THEN ?
+                            ELSE verified_at
+                        END
                     WHERE code = ?
                     """,
-                    (meta.benchmark_name, meta.benchmark_code, now, code),
+                    (
+                        meta.benchmark_name, meta.benchmark_code, now,
+                        meta.source_url, meta.verified_at, meta.verified_at, code,
+                    ),
                 )
 
         if conn is not None:

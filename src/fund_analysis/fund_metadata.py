@@ -47,7 +47,9 @@ INITIAL_FUND_METADATA: Mapping[str, FundMetadata] = {
         fund_type="domestic_bond", fund_type_label="指数型-固收",
         market="CN", calendar=CALENDAR_CN_STOCK,
         nav_disclosure_rule=RULE_CN_SAME_DAY_NIGHT,
-        source_url="https://fund.eastmoney.com/021011.html", verified_at="2026-11-03",
+        benchmark_name="中债5-10年国开行债券全价指数收益率*95%+银行活期存款利率(税后)*5%",
+        benchmark_code=None,
+        source_url="https://fund.eastmoney.com/021011.html", verified_at="2026-12-01",
     ),
     "009860": FundMetadata(
         code="009860",
