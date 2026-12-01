@@ -97,8 +97,9 @@ def _run_collect(args: argparse.Namespace) -> int:
         print(f"error: collection failed: {exc}", file=sys.stderr)
         return 1
     print(result["message"])
-    for failure in result.get("failures", []) + result.get("estimate_failures", []) + result.get("quote_failures", []):
-        print(json.dumps(failure, ensure_ascii=False))
+    for field in ("failures", "holding_nav_failures", "estimate_failures", "quote_failures"):
+        for failure in result.get(field, []):
+            print(json.dumps(failure, ensure_ascii=False))
     return 1 if result.get("has_failure") else 0
 
 

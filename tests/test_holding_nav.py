@@ -18,8 +18,7 @@ from fund_analysis.holding_nav import calculate_nav_updates, money, number
 from fund_analysis.web.api_payloads import build_holdings_api_payload
 from fund_analysis.web.storage import LocalStorage
 from fund_analysis.web.app import create_app
-from fund_analysis.fund_data import FundEstimateBatch
-from test_web_api import FakeCurveProvider, FakeMarketQuoteProvider
+from test_web_api import FakeCurveProvider, FakeEstimateProvider, FakeMarketQuoteProvider
 from test_web_storage import market_data
 
 
@@ -73,6 +72,34 @@ class HoldingNavTest(unittest.TestCase):
         self.assertEqual([r['daily_profit'] for r in self.rows()], ['15.00', '5.00'])
         self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 1020)
 
+    def test_nullable_return_migration_preserves_history_and_is_atomic(self):
+        self.apply()
+        tables = ('fund_unit_nav_observations', 'holding_nav_daily')
+        with contextlib.closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute('BEGIN')
+            original = {}
+            for table in tables:
+                original[table] = conn.execute(f'SELECT * FROM {table}').fetchall()
+                ddl = conn.execute('SELECT sql FROM sqlite_schema WHERE name = ?', (table,)).fetchone()[0]
+                conn.execute(f'ALTER TABLE {table} RENAME TO fixture')
+                conn.execute(ddl.replace('return_pct TEXT,', 'return_pct TEXT NOT NULL,'))
+                conn.execute(f'INSERT INTO {table} SELECT * FROM fixture')
+                conn.execute('DROP TABLE fixture')
+        with patch.object(LocalStorage, '_create_fund_valuation_profiles_table', side_effect=RuntimeError('injected')):
+            with self.assertRaisesRegex(RuntimeError, 'injected'):
+                LocalStorage(self.path)
+        for expected in (1, 0, 0):
+            if expected == 0:
+                self.storage = LocalStorage(self.path)
+            with contextlib.closing(sqlite3.connect(self.path)) as conn:
+                for table in tables:
+                    required = conn.execute(
+                        """SELECT "notnull" FROM pragma_table_info(?) WHERE name = 'return_pct'""", (table,)
+                    ).fetchone()[0]
+                    self.assertEqual(required, expected)
+                    self.assertEqual(conn.execute(f'SELECT * FROM {table}').fetchall(), original[table])
+                self.assertEqual(conn.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+
     def test_old_response_cannot_move_current_date_backwards(self):
         self.apply()
         self.assertEqual(self.apply([FRIDAY, MONDAY]), 'older_history_ignored')
@@ -103,8 +130,8 @@ class HoldingNavTest(unittest.TestCase):
         self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 1000)
 
     def test_distribution_split_and_bad_return_stop_publication(self):
-        for changed, reason in [(dict(MONDAY, FHSP='每份派现金0.1元'), 'distribution_or_split'),
-                                (dict(MONDAY, LJJZ='2.12'), 'distribution_or_split'),
+        for changed, reason in [(dict(MONDAY, JZZZL='', FHSP='每份派现金0.1元'), 'distribution_or_split'),
+                                (dict(MONDAY, JZZZL='', LJJZ='2.12'), 'distribution_or_split'),
                                 (dict(MONDAY, JZZZL='10'), 'nav_return_mismatch')]:
             with self.subTest(reason=reason):
                 self.assertEqual(self.apply([FRIDAY, changed]), reason)
@@ -120,6 +147,9 @@ class HoldingNavTest(unittest.TestCase):
         for value in ('NaN', 'Infinity', '-1', '0', None):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.apply([FRIDAY, dict(MONDAY, DWJZ=value)])
+        for value in ('NaN', 'Infinity', 'invalid'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.apply([FRIDAY, dict(MONDAY, JZZZL=value)])
         with self.assertRaises(ValueError):
             self.apply([FRIDAY, MONDAY, MONDAY])
         self.assertEqual(self.rows(), [])
@@ -207,18 +237,16 @@ class HoldingNavTest(unittest.TestCase):
         class Market:
             broken = False
             def fetch_without_quarterly_holdings(_self, code):
-                return market_data(code, nav_date='2026-11-03', latest_nav=2.04, daily_return_pct=0.99)
+                return market_data(code, nav_date='2026-11-03', latest_nav=2.04, daily_return_pct=None)
             def fetch_unit_nav_history(_self, code, start, end):
                 if _self.broken:
                     raise ValueError('injected upstream failure')
-                return [FRIDAY, MONDAY, TUESDAY]
-        class Estimates:
-            def fetch_many(_self, codes):
-                return FundEstimateBatch({}, {code: '无估值' for code in codes}, {})
+                return [FRIDAY, MONDAY, dict(TUESDAY, JZZZL='')]
         provider = Market()
         def app():
             return create_app(storage=LocalStorage(self.path), market_provider=provider,
-                estimate_provider=Estimates(), market_quote_provider=FakeMarketQuoteProvider(), curve_provider=FakeCurveProvider())
+                estimate_provider=FakeEstimateProvider(estimated_date='2026-11-03'),
+                market_quote_provider=FakeMarketQuoteProvider(), curve_provider=FakeCurveProvider())
         with patch.dict(os.environ, {'FUND_ANALYSIS_WRITE_HOSTS': 'testserver'}):
             with TestClient(app()) as client:
                 self.assertEqual(client.post('/api/funds/refresh').status_code, 200)
@@ -226,17 +254,33 @@ class HoldingNavTest(unittest.TestCase):
                 row = payload['rows'][0]
                 self.assertEqual(row['amount'], 1020)
                 self.assertEqual(row['session_profit']['amount'], 10)
+                self.assertEqual(row['holding_profit'], -80)
                 history = client.get('/api/funds/009860/official-profit').json()['confirmed_nav']['items']
                 self.assertEqual([r['daily_profit'] for r in history], ['10.00', '10.00'])
+                self.assertEqual([r['return_pct'] for r in history], ['1', None])
+                self.assertEqual(json.loads(history[-1]['evidence_json'])[-1]['JZZZL'], '')
+                with contextlib.closing(sqlite3.connect(self.path)) as conn:
+                    observation = conn.execute(
+                        "SELECT return_pct FROM fund_unit_nav_observations WHERE nav_date = '2026-11-03'"
+                    ).fetchone()
+                    self.assertEqual(observation, (None,))
             with TestClient(app()) as client:
-                client.post('/api/funds/refresh')
+                self.assertFalse(client.post('/api/funds/refresh').json()['has_failure'])
                 self.assertEqual(client.get('/api/holdings').json()['rows'][0]['amount'], 1020)
                 provider.broken = True
                 response = client.post('/api/funds/refresh').json()
                 self.assertTrue(response['has_failure'])
+                self.assertEqual((response['success'], response['failure'], response['holding_nav_failure']), (1, 0, 1))
+                self.assertEqual(response['failed_codes'], [])
+                self.assertEqual(response['holding_nav_failed_codes'], ['009860'])
+                self.assertIn('持仓更新异常 1 只', response['message'])
+                runs = {run['job_type']: run for run in self.storage.get_latest_data_source_runs()}
+                self.assertEqual(runs['fund_market_snapshot']['status'], 'success')
+                self.assertEqual(runs['holding_nav_update']['status'], 'failed')
                 row = client.get('/api/holdings').json()['rows'][0]
                 self.assertIsNone(row['daily_profit'])
                 self.assertEqual(row['nav_tracking']['reason'], 'history_fetch_failed')
+                self.assertNotEqual(row['nav_update_status'], 'source_failed')
 
     def test_zero_return_is_recorded_and_missing_intermediate_nav_blocks(self):
         self.apply([FRIDAY, nav('2026-11-02', '2', '0')])
@@ -265,11 +309,12 @@ class HoldingNavTest(unittest.TestCase):
 
 class UnitNavProviderTest(unittest.TestCase):
     def test_pagination_keeps_unit_nav_and_raw_distribution(self):
-        batches = [{'ErrCode': 0, 'TotalCount': 2, 'Data': {'LSJZList': [MONDAY]}},
+        missing_rate = dict(MONDAY, JZZZL='')
+        batches = [{'ErrCode': 0, 'TotalCount': 2, 'Data': {'LSJZList': [missing_rate]}},
                    {'ErrCode': 0, 'TotalCount': 2, 'Data': {'LSJZList': [FRIDAY]}}]
         provider = EastmoneyFundDataProvider(json_getter=lambda url, params: batches[int(params['pageIndex']) - 1])
         rows = provider.fetch_unit_nav_history('009860', '2026-10-30', '2026-11-03')
-        self.assertEqual(rows, [FRIDAY, MONDAY])
+        self.assertEqual(rows, [FRIDAY, missing_rate])
 
     def test_incomplete_or_out_of_range_history_is_rejected(self):
         for batch in ({'ErrCode': 0, 'TotalCount': 1, 'Data': {'LSJZList': []}},

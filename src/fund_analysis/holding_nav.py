@@ -24,6 +24,10 @@ def money(value: Decimal) -> str:
     return str(value.quantize(CENT, rounding=ROUND_HALF_UP))
 
 
+def nav_return_pct(value: Any) -> Decimal | None:
+    return None if value in (None, "", "--") else number(value)
+
+
 def validate_nav_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """保留官方原始行；拒绝重复日期、非法单位净值和非有限涨幅。"""
     result = []
@@ -33,7 +37,7 @@ def validate_nav_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
         day = date.fromisoformat(str(row["FSRQ"])).isoformat()
         if day in seen or number(row.get("DWJZ")) <= 0:
             raise ValueError(f"{day}: 重复日期或无效单位净值")
-        number(row.get("JZZZL"))
+        nav_return_pct(row.get("JZZZL"))
         if row.get("LJJZ") not in (None, "", "--"):
             number(row["LJJZ"])
         seen.add(day)
@@ -64,7 +68,8 @@ def calculate_nav_updates(
         if all(value not in (None, "", "--") for value in accumulated):
             if abs((number(accumulated[1]) - nav) - (number(accumulated[0]) - prev_nav)) > Decimal("0.0002"):
                 return updates, "distribution_or_split"
-        if abs((nav / prev_nav - 1) * 100 - number(row["JZZZL"])) > Decimal("0.05"):
+        rate = nav_return_pct(row.get("JZZZL"))
+        if rate is not None and abs((nav / prev_nav - 1) * 100 - rate) > Decimal("0.05"):
             return updates, "nav_return_mismatch"
         current = amount * nav / base_nav
         updates.append({
@@ -73,6 +78,6 @@ def calculate_nav_updates(
             "amount": money(current),
             "daily_profit": money(amount * (nav - prev_nav) / base_nav),
             "holding_profit": money(profit + current - amount) if profit is not None else None,
-            "return_pct": str(number(row["JZZZL"])),
+            "return_pct": str(rate) if rate is not None else None,
         })
     return updates, None

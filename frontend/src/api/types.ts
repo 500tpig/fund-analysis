@@ -16,7 +16,7 @@ export interface NavDailyRecord {
   amount: string
   daily_profit: string
   holding_profit: string | null
-  return_pct: string
+  return_pct: string | null
 }
 
 export interface NavTracking {
@@ -443,6 +443,9 @@ export interface FundsRefreshResponse {
   failure: number
   failed_codes: string[]
   failures: Array<{ code: string; error: string }>
+  holding_nav_failure: number
+  holding_nav_failed_codes: string[]
+  holding_nav_failures: Array<{ code: string; error: string }>
   estimate_success: number
   estimate_failure: number
   estimate_failed_codes: string[]

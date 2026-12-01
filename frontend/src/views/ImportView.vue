@@ -708,7 +708,7 @@ onUnmounted(() => {
           v-if="result.refresh.has_failure"
           class="status-warning"
         >
-          持仓已保存，部分估值刷新失败。
+          持仓已保存，部分数据更新异常。
         </p>
       </div>
       <div class="flex flex-wrap gap-3">

@@ -19,7 +19,7 @@ from ..fund_data import (
     FundMarketData,
     parse_estimate_datetime,
 )
-from ..holding_nav import calculate_nav_updates, money, number, validate_nav_rows
+from ..holding_nav import calculate_nav_updates, money, nav_return_pct, number, validate_nav_rows
 from ..fund_metadata import INITIAL_FUND_METADATA, RULE_CN_SAME_DAY_NIGHT, FundMetadata
 from ..market_quotes import MarketQuote
 from ..models import PortfolioHolding
@@ -370,11 +370,33 @@ class LocalStorage:
 
     @staticmethod
     def _create_holding_nav_tables(conn: sqlite3.Connection) -> None:
-        conn.execute("""CREATE TABLE IF NOT EXISTS fund_unit_nav_observations (
-            code TEXT NOT NULL, nav_date TEXT NOT NULL, nav TEXT NOT NULL,
-            return_pct TEXT NOT NULL, evidence_json TEXT NOT NULL, updated_at TEXT NOT NULL,
-            PRIMARY KEY (code, nav_date)
-        )""")
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        tables = (
+            ("fund_unit_nav_observations", """
+                code TEXT NOT NULL, nav_date TEXT NOT NULL, nav TEXT NOT NULL,
+                return_pct TEXT, evidence_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+                PRIMARY KEY (code, nav_date)
+            """),
+            ("holding_nav_daily", """
+                baseline_id INTEGER NOT NULL, nav_date TEXT NOT NULL,
+                nav TEXT NOT NULL, previous_nav_date TEXT NOT NULL, previous_nav TEXT NOT NULL,
+                amount TEXT NOT NULL, daily_profit TEXT NOT NULL, holding_profit TEXT,
+                return_pct TEXT, evidence_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+                PRIMARY KEY (baseline_id, nav_date)
+            """),
+        )
+        for table, columns in tables:
+            conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({columns})")
+            required_rate = conn.execute(
+                """SELECT "notnull" FROM pragma_table_info(?) WHERE name = 'return_pct'""", (table,)
+            ).fetchone()[0]
+            if required_rate:
+                # 两个表仅放宽涨幅为空的约束，列顺序和主键保持一致。
+                conn.execute(f"ALTER TABLE {table} RENAME TO {table}_legacy")
+                conn.execute(f"CREATE TABLE {table} ({columns})")
+                conn.execute(f"INSERT INTO {table} SELECT * FROM {table}_legacy")
+                conn.execute(f"DROP TABLE {table}_legacy")
         conn.execute("""CREATE TABLE IF NOT EXISTS holding_nav_baselines (
             id INTEGER PRIMARY KEY AUTOINCREMENT, holding_id INTEGER NOT NULL,
             code TEXT NOT NULL, amount TEXT NOT NULL, nav_date TEXT, nav TEXT,
@@ -384,23 +406,18 @@ class LocalStorage:
         )""")
         conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_holding_nav_active
             ON holding_nav_baselines(holding_id) WHERE invalidated_at IS NULL""")
-        conn.execute("""CREATE TABLE IF NOT EXISTS holding_nav_daily (
-            baseline_id INTEGER NOT NULL, nav_date TEXT NOT NULL,
-            nav TEXT NOT NULL, previous_nav_date TEXT NOT NULL, previous_nav TEXT NOT NULL,
-            amount TEXT NOT NULL, daily_profit TEXT NOT NULL, holding_profit TEXT,
-            return_pct TEXT NOT NULL, evidence_json TEXT NOT NULL, updated_at TEXT NOT NULL,
-            PRIMARY KEY (baseline_id, nav_date)
-        )""")
 
     @staticmethod
     def _record_unit_nav(conn: sqlite3.Connection, code: str, day: str, nav: Any,
                          rate: Any, evidence: Any, now: str) -> None:
+        return_pct = nav_return_pct(rate)
         conn.execute("""INSERT INTO fund_unit_nav_observations
             (code, nav_date, nav, return_pct, evidence_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(code, nav_date) DO UPDATE SET nav = excluded.nav,
             return_pct = excluded.return_pct, evidence_json = excluded.evidence_json,
             updated_at = excluded.updated_at""",
-            (code, day, str(number(nav)), str(number(rate)), json.dumps(evidence, ensure_ascii=False), now))
+            (code, day, str(number(nav)), str(return_pct) if return_pct is not None else None,
+             json.dumps(evidence, ensure_ascii=False), now))
 
     @staticmethod
     def _invalidate_nav_baseline(conn: sqlite3.Connection, holding_id: int) -> None:
@@ -507,7 +524,7 @@ class LocalStorage:
                 return "older_history_ignored"
             evidence = json.dumps(list(rows), ensure_ascii=False)
             for row in validate_nav_rows(rows):
-                self._record_unit_nav(conn, baseline["code"], row["FSRQ"], row["DWJZ"], row["JZZZL"], row, now)
+                self._record_unit_nav(conn, baseline["code"], row["FSRQ"], row["DWJZ"], row.get("JZZZL"), row, now)
             if reason:
                 updates = []
             by_date = {row["FSRQ"]: row for row in rows}
@@ -1252,8 +1269,14 @@ class LocalStorage:
                              )})
             if official_nav_date and official_nav is not None and official_return_pct is not None:
                 official[official_nav_date] = (official_nav, official_return_pct)
-            official.update({row["nav_date"]: (row["nav"], row["return_pct"])
-                for row in conn.execute("SELECT nav_date, nav, return_pct FROM fund_unit_nav_observations WHERE code = ?", (code,))})
+            for row in conn.execute(
+                "SELECT nav_date, nav, return_pct FROM fund_unit_nav_observations WHERE code = ?", (code,)
+            ):
+                observed_date, nav, rate = row
+                existing = official.get(observed_date)
+                if rate is None and existing and _decimal_or_none(existing[0]) == _decimal_or_none(nav):
+                    rate = existing[1]
+                official[observed_date] = (nav, rate)
             groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
             revisions: dict[tuple[str, datetime], list[dict[str, Any]]] = {}
             for row in conn.execute(

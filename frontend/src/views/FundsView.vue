@@ -385,7 +385,10 @@ async function runRefresh(options: { auto?: boolean } = {}): Promise<void> {
       { text: `${nowClock()} ${result.coalesced ? '已合并进行中的刷新' : '已刷新'}`, tone: 'neutral' },
       { text: describeSourceUpdates(updates), tone: 'neutral' },
     ]
-    if (result.has_failure) noteParts.push({ text: '部分来源失败', tone: 'warning' })
+    if (result.failure || result.estimate_failure || result.quote_failure) {
+      noteParts.push({ text: '部分来源失败', tone: 'warning' })
+    }
+    if (result.holding_nav_failure) noteParts.push({ text: '持仓更新异常', tone: 'warning' })
     refreshNoteParts.value = noteParts
     if (!options.auto) {
       if (result.has_failure) message.warning(result.message)

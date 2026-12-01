@@ -159,6 +159,18 @@ class EstimateCandidatesTest(unittest.TestCase):
         self.assertEqual(row['official_return_pct'], 1.0)
         self.assertAlmostEqual(row['error_pct_points'], -0.1667)
 
+    def test_missing_return_preserves_existing_official_rate_only_for_same_nav(self):
+        official(self.storage)
+        self.save()
+        for nav, expected_rate in [('1.2090', 0.75), ('1.2080', None)]:
+            with contextlib.closing(sqlite3.connect(self.path)) as conn, conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO fund_unit_nav_observations VALUES (?, ?, ?, NULL, '{}', '')",
+                    ('009860', '2026-09-02', nav),
+                )
+            self.reconcile()
+            self.assertEqual(self.rows()[0]['official_return_pct'], expected_rate)
+
     def test_duplicate_ignores_unrelated_fields_and_keeps_first_and_last_fetch(self):
         self.save()
         self.save(quote(

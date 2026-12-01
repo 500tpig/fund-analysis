@@ -15,6 +15,7 @@ from ..today_profit import (
     build_session_profit,
     build_today_summary,
     cny_money,
+    decimal_or_none,
     holding_profit_quality,
     official_history_quality,
     parse_iso_date,
@@ -396,8 +397,12 @@ def build_holdings_api_payload(
         tracking = holding.get("nav_tracking")
         confirmed = tracking.get("latest") if tracking else None
         if confirmed and confirmed["nav_date"] >= str((snapshot or {}).get("nav_date") or ""):
+            rate = confirmed["return_pct"]
+            if (rate is None and snapshot and confirmed["nav_date"] == snapshot["nav_date"]
+                    and decimal_or_none(confirmed["nav"]) == decimal_or_none(snapshot.get("latest_nav"))):
+                rate = snapshot.get("daily_return_pct")
             snapshot = {**(snapshot or {}), "nav_date": confirmed["nav_date"],
-                "latest_nav": confirmed["nav"], "daily_return_pct": confirmed["return_pct"],
+                "latest_nav": confirmed["nav"], "daily_return_pct": rate,
                 "source": "eastmoney_lsjz_confirmed_basis", "fetched_at": confirmed["updated_at"]}
         snapshot_err = snapshot_failures_by_code.get(code)
         nav_status_result = resolve_nav_status(

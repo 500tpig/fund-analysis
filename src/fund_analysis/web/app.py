@@ -215,6 +215,8 @@ def _refresh_funds(
     success_codes: list[str] = []
     estimate_success_codes: list[str] = []
     failures: list[dict[str, str]] = []
+    holding_nav_failures: list[dict[str, str]] = []
+    holding_nav_checks = 0
     estimate_failures: list[dict[str, str]] = []
     nav_dates: list[str] = []
     estimate_dates: list[str] = []
@@ -242,10 +244,22 @@ def _refresh_funds(
         try:
             market_data = market_provider.fetch_without_quarterly_holdings(code)
             storage.save_fund_market_snapshot(market_data)
-            baseline = baselines.get(code)
+        except Exception as exc:
+            failures.append({"code": code, "error": str(exc)})
+            continue
+        market_data_by_code[code] = market_data
+        success_codes.append(code)
+        if market_data.nav_date:
+            nav_dates.append(str(market_data.nav_date)[:10])
+
+        baseline = baselines.get(code)
+        if baseline is not None and not baseline["nav_date"]:
+            continue
+        holding_nav_checks += 1
+        try:
             if baseline is None:
                 storage.record_official_daily_profit(market_data, holding_amount_by_code.get(code))
-            elif baseline["nav_date"]:
+            else:
                 try:
                     history = market_provider.fetch_unit_nav_history(code, baseline["nav_date"], today_date)
                 except Exception as exc:
@@ -257,13 +271,9 @@ def _refresh_funds(
                     storage.record_nav_failure(baseline["id"], str(exc), reason="nav_update_failed")
                     raise
                 if reason and reason not in {"baseline_invalidated", "older_history_ignored"}:
-                    failures.append({"code": code, "error": f"持仓净值更新阻断: {reason}"})
-            market_data_by_code[code] = market_data
-            success_codes.append(code)
-            if market_data.nav_date:
-                nav_dates.append(str(market_data.nav_date)[:10])
+                    holding_nav_failures.append({"code": code, "error": f"持仓净值更新阻断: {reason}"})
         except Exception as exc:
-            failures.append({"code": code, "error": str(exc)})
+            holding_nav_failures.append({"code": code, "error": str(exc)})
 
     try:
         batch = estimate_provider.fetch_many(codes)
@@ -323,6 +333,17 @@ def _refresh_funds(
             "failures": failures,
         },
     )
+    holding_nav_success = holding_nav_checks - len(holding_nav_failures)
+    storage.record_data_source_run(
+        source_key="holding_nav",
+        job_type="holding_nav_update",
+        status=_run_status(holding_nav_success, len(holding_nav_failures)),
+        started_at=started_at,
+        completed_at=completed_at,
+        row_count=holding_nav_success,
+        error_message=_summarize_failures(holding_nav_failures),
+        evidence={"failures": holding_nav_failures},
+    )
     estimate_evidence = dict(batch_evidence)
     estimate_evidence["failures"] = {
         str(row["code"]): str(row["error"]) for row in estimate_failures
@@ -345,6 +366,9 @@ def _refresh_funds(
         "failure": len(failures),
         "failed_codes": [row["code"] for row in failures],
         "failures": failures,
+        "holding_nav_failure": len(holding_nav_failures),
+        "holding_nav_failed_codes": [row["code"] for row in holding_nav_failures],
+        "holding_nav_failures": holding_nav_failures,
         "estimate_success": len(estimate_success_codes),
         "estimate_failure": len(estimate_failures),
         "estimate_failed_codes": [row["code"] for row in estimate_failures],
@@ -594,10 +618,12 @@ def _run_refresh(request: Request) -> dict[str, Any]:
         )
     )
     result["has_failure"] = bool(
-        result["failure"] or result["estimate_failure"] or result["quote_failure"]
+        result["failure"] or result["holding_nav_failure"] or result["estimate_failure"] or result["quote_failure"]
     )
+    holding_nav_message = f"持仓更新异常 {result['holding_nav_failure']} 只；" if result["holding_nav_failure"] else ""
     result["message"] = (
         f"官方净值成功 {result['success']} 只、失败 {result['failure']} 只；"
+        f"{holding_nav_message}"
         f"盘中估算成功 {result['estimate_success']} 只、失败 {result['estimate_failure']} 只；"
         f"市场行情成功 {result['quote_success']} 项、失败 {result['quote_failure']} 项。"
     )
