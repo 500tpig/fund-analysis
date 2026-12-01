@@ -200,6 +200,7 @@ export interface OverseasRecentEstimate {
 
 export interface HoldingRow {
   nav_tracking?: NavTracking | null
+  holding_updated_at?: string | null
   daily_profit_date?: string | null
   session_profit?: SessionProfit | null
   monitoring_profit: ProfitMeasurement
@@ -286,6 +287,10 @@ export interface HoldingPayload {
   asset_class: string | null
   theme: string | null
   amount_nav_date?: string | null
+}
+
+export type HoldingUpdatePayload = Partial<HoldingPayload> & {
+  expected_updated_at?: string | null
 }
 
 export interface FundSearchHit {

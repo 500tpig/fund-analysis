@@ -35,6 +35,10 @@ from .holdings_entry import ENTRY_OPTIONAL_FIELDS, entry_differs, validate_profi
 CNY_QUANT = Decimal("0.01")
 
 
+class HoldingConflictError(RuntimeError):
+    """持仓财务字段在编辑期间已在后台更新时抛出。"""
+
+
 def _beijing_quote_time(value: Any) -> datetime | None:
     """仅用于已确认北京时间的境内报价，不推断海外报价时区。"""
     stamp = parse_estimate_datetime(value)
@@ -517,17 +521,31 @@ class LocalStorage:
             if baseline is None:
                 return "baseline_invalidated"
             baseline = dict(baseline)
-            updates, reason = calculate_nav_updates(baseline, rows)
+            validated_rows = validate_nav_rows(rows)
+            updates, reason = calculate_nav_updates(baseline, validated_rows)
             current_date = conn.execute("SELECT amount_nav_date FROM holdings WHERE id = ?",
                 (baseline["holding_id"],)).fetchone()[0]
-            if not reason and current_date and (not rows or max(row["FSRQ"] for row in rows) < current_date):
+            if not reason and current_date and (not validated_rows or max(row["FSRQ"] for row in validated_rows) < current_date):
                 return "older_history_ignored"
+            if not reason and validated_rows:
+                incoming_dates = {row["FSRQ"] for row in validated_rows}
+                max_incoming_date = max(incoming_dates)
+                start_date = str(baseline["nav_date"])
+                existing_dates = {
+                    str(r[0])
+                    for r in conn.execute(
+                        "SELECT nav_date FROM holding_nav_daily WHERE baseline_id = ?",
+                        (baseline_id,),
+                    ).fetchall()
+                }
+                if any(start_date < day <= max_incoming_date and day not in incoming_dates for day in existing_dates):
+                    reason = "history_gap_detected"
             evidence = json.dumps(list(rows), ensure_ascii=False)
-            for row in validate_nav_rows(rows):
+            for row in validated_rows:
                 self._record_unit_nav(conn, baseline["code"], row["FSRQ"], row["DWJZ"], row.get("JZZZL"), row, now)
             if reason:
                 updates = []
-            by_date = {row["FSRQ"]: row for row in rows}
+            by_date = {row["FSRQ"]: row for row in validated_rows}
             for row in updates:
                 day_evidence = json.dumps([by_date[row["previous_nav_date"]], by_date[row["nav_date"]]], ensure_ascii=False)
                 conn.execute("""INSERT INTO holding_nav_daily
@@ -547,9 +565,15 @@ class LocalStorage:
             # 异常后不发布部分结果，避免把旧日期当成当前；保留上次持仓与全部证据。
             if not reason and updates:
                 latest = updates[-1]
-                conn.execute("""UPDATE holdings SET amount = ?, amount_nav_date = ?,
-                    amount_basis_source = 'official_nav_ratio', updated_at = ? WHERE id = ?""",
-                    (latest["amount"], latest["nav_date"], now, baseline["holding_id"]))
+                # 重采相同净值时保留持仓版本，避免误报编辑冲突。
+                conn.execute("""UPDATE holdings SET amount = :amount, amount_nav_date = :nav_date,
+                    amount_basis_source = 'official_nav_ratio', updated_at = :now
+                    WHERE id = :holding_id AND (
+                        amount IS NOT :amount OR amount_nav_date IS NOT :nav_date
+                        OR amount_basis_source IS NOT 'official_nav_ratio'
+                    )""",
+                    {"amount": latest["amount"], "nav_date": latest["nav_date"],
+                     "now": now, "holding_id": baseline["holding_id"]})
             return reason
 
     def record_nav_failure(self, baseline_id: int, error: str, *, reason: str = "history_fetch_failed") -> None:
@@ -741,7 +765,13 @@ class LocalStorage:
             self._ensure_holding_code_available(conn, data.get("code"))
             return self._insert_holding(conn, data, now)
 
-    def update_holding(self, holding_id: int, data: Mapping[str, Any]) -> None:
+    def update_holding(
+        self,
+        holding_id: int,
+        data: Mapping[str, Any],
+        *,
+        expected_updated_at: str | None = None,
+    ) -> None:
         row = {name: data[name] for name in HOLDING_COLUMNS if name in data}
         if not row:
             raise ValueError("holding update is empty")
@@ -759,6 +789,12 @@ class LocalStorage:
                     else str(existing[key] or "") != str(data[key] or "")
                 ) for key in ("amount", "shares", "code", "cost", "amount_nav_date", "imported_holding_profit")
             )
+            if (
+                financial_changed
+                and expected_updated_at is not None
+                and str(existing["updated_at"] or "") != str(expected_updated_at)
+            ):
+                raise HoldingConflictError("持仓金额或净值日已在后台更新，请刷新后重试")
             if financial_changed:
                 self._invalidate_nav_baseline(conn, holding_id)
             row = self._apply_amount_basis_fields(row, existing=dict(existing), incoming=data)

@@ -53,7 +53,7 @@ from .holdings_entry import (
     validate_entry_request,
 )
 from .legacy_redirects import register_legacy_redirects
-from .storage import LocalStorage
+from .storage import HoldingConflictError, LocalStorage
 
 
 WEB_DIR = Path(__file__).parent
@@ -73,6 +73,7 @@ HOLDING_INPUT_FIELDS = frozenset(
         "amount_nav_date",
     }
 )
+HOLDING_UPDATE_INPUT_FIELDS = HOLDING_INPUT_FIELDS | {"expected_updated_at"}
 
 
 def _optional_text(value: Any) -> str | None:
@@ -103,31 +104,39 @@ def _optional_float(value: Any, field_name: str) -> float | None:
     return number
 
 
-def _holding_data_from_mapping(payload: Mapping[str, Any]) -> dict[str, Any]:
-    unexpected = sorted(set(payload) - HOLDING_INPUT_FIELDS)
+def _holding_data_from_mapping(
+    payload: Mapping[str, Any],
+    *,
+    partial: bool = False,
+) -> dict[str, Any]:
+    allowed_fields = HOLDING_UPDATE_INPUT_FIELDS if partial else HOLDING_INPUT_FIELDS
+    unexpected = sorted(set(payload) - allowed_fields)
     if unexpected:
         raise ValueError(f"unsupported holding fields: {', '.join(unexpected)}")
-    data: dict[str, Any] = {
-        "code": _required_text(payload.get("code"), "code"),
-        "name": _required_text(payload.get("name"), "name"),
-    }
+    data: dict[str, Any] = {}
+    if not partial or "code" in payload:
+        data["code"] = _required_text(payload.get("code"), "code")
+    if not partial or "name" in payload:
+        data["name"] = _required_text(payload.get("name"), "name")
     for field_name in (
         "amount",
         "weight_pct",
         "cost",
     ):
-        data[field_name] = _optional_float(payload.get(field_name), field_name)
+        if not partial or field_name in payload:
+            data[field_name] = _optional_float(payload.get(field_name), field_name)
     for field_name in ("amount", "weight_pct", "cost"):
-        if data[field_name] is not None and data[field_name] < 0:
+        if field_name in data and data[field_name] is not None and data[field_name] < 0:
             raise ValueError(f"{field_name} must be greater than or equal to 0")
-    if data["weight_pct"] is not None and data["weight_pct"] > 100:
+    if "weight_pct" in data and data["weight_pct"] is not None and data["weight_pct"] > 100:
         raise ValueError("weight_pct must be less than or equal to 100")
     for field_name in (
         "asset_type",
         "asset_class",
         "theme",
     ):
-        data[field_name] = _optional_text(payload.get(field_name))
+        if not partial or field_name in payload:
+            data[field_name] = _optional_text(payload.get(field_name))
     if "amount_nav_date" in payload:
         date_text = _optional_text(payload.get("amount_nav_date"))
         if date_text is None:
@@ -137,6 +146,8 @@ def _holding_data_from_mapping(payload: Mapping[str, Any]) -> dict[str, Any]:
                 data["amount_nav_date"] = date.fromisoformat(date_text[:10]).isoformat()
             except ValueError as exc:
                 raise ValueError("amount_nav_date must be YYYY-MM-DD") from exc
+    if partial and not data:
+        raise ValueError("holding update is empty")
     return data
 
 
@@ -440,10 +451,14 @@ async def api_create_holding(request: Request) -> dict[str, Any]:
 async def api_update_holding(request: Request, holding_id: int) -> dict[str, Any]:
     storage = _get_storage(request)
     try:
-        data = _holding_data_from_mapping(await _json_payload(request))
-        storage.update_holding(holding_id, data)
+        payload = await _json_payload(request)
+        expected_updated_at = _optional_text(payload.get("expected_updated_at"))
+        data = _holding_data_from_mapping(payload, partial=True)
+        storage.update_holding(holding_id, data, expected_updated_at=expected_updated_at)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HoldingConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Holding not found") from exc
     return {"id": holding_id}

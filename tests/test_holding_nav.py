@@ -190,10 +190,23 @@ class HoldingNavTest(unittest.TestCase):
         doc['expected_holdings_sha256'] = self.storage.holdings_fingerprint(self.storage.get_all_holdings())
         doc['items'][0].update(nav=None, nav_date=None)
         self.storage.import_nav_baselines(doc, apply=True)
-        row = self.payload()['rows'][0]
-        self.assertIsNone(row['daily_profit'])
+        result = self.payload()
+        row = result['rows'][0]
+        # 基准待确认仍排除在可核对收益之外，不自动改动持仓金额与截图持有收益
+        self.assertIsNone(row['today_profit']['amount'])
+        self.assertFalse(row['today_profit']['included'])
+        self.assertEqual(result['summary']['today']['verifiable']['count'], 0)
+        self.assertIsNone(result['summary']['today']['verifiable']['profit'])
+        self.assertEqual(row['amount'], 1000)
         self.assertEqual(row['holding_profit'], -100)
         self.assertEqual(row['nav_tracking']['reason'], 'basis_unconfirmed')
+        # 按文档口径保留官方情景测算供主指标展示，不再漏算
+        self.assertEqual(row['official_scenario']['amount'], 9.9)
+        self.assertFalse(row['official_scenario']['included'])
+        self.assertEqual(row['daily_profit'], 9.9)
+        self.assertEqual(result['summary']['today']['display_session']['profit'], 9.9)
+        self.assertEqual(result['summary']['today']['display_session']['count'], 1)
+        self.assertEqual(result['summary']['today']['display_session']['total'], 1)
 
     def test_preview_stale_import_and_batch_rollback(self):
         doc = json.loads(json.dumps(self.doc))
@@ -287,13 +300,87 @@ class HoldingNavTest(unittest.TestCase):
         self.assertEqual(self.rows()[0]['daily_profit'], '0.00')
         self.assertEqual(self.apply([FRIDAY, TUESDAY]), 'nav_return_mismatch')
 
+    def test_missing_intermediate_nav_with_blank_return_rejects_and_keeps_daily_sum(self):
+        self.assertIsNone(self.apply([FRIDAY, MONDAY, TUESDAY]))
+        before_rows = self.rows()
+        self.assertEqual([(r['nav_date'], r['daily_profit']) for r in before_rows],
+                         [('2026-11-02', '10.00'), ('2026-11-03', '10.00')])
+        # 历史源漏掉周一且周二涨幅为空，必须拒绝覆盖，防止周一+10 与周二+20 叠加成+30
+        gap_tuesday = dict(TUESDAY, JZZZL='')
+        self.assertEqual(self.apply([FRIDAY, gap_tuesday]), 'history_gap_detected')
+        after_rows = self.rows()
+        # 基准标为 blocked 后 get_nav_daily_records 不返回，直接查库验证原日记录未被污染
+        with contextlib.closing(sqlite3.connect(self.path)) as conn:
+            db_rows = conn.execute(
+                'SELECT nav_date, daily_profit, previous_nav_date FROM holding_nav_daily ORDER BY nav_date'
+            ).fetchall()
+        self.assertEqual(db_rows, [('2026-11-02', '10.00', '2026-10-30'), ('2026-11-03', '10.00', '2026-11-02')])
+        self.assertEqual(self.storage.get_valuation_holdings()[0]['nav_tracking']['reason'], 'history_gap_detected')
+        self.assertEqual(after_rows, [])
+        # 后续历史恢复完整后自动恢复 ready，原日记录一致
+        self.assertIsNone(self.apply([FRIDAY, MONDAY, TUESDAY]))
+        self.assertEqual([(r['nav_date'], r['daily_profit']) for r in self.rows()],
+                         [('2026-11-02', '10.00'), ('2026-11-03', '10.00')])
+
+    def test_partial_theme_edit_preserves_background_nav_update_and_detects_financial_conflict(self):
+        with patch.dict(os.environ, {'FUND_ANALYSIS_WRITE_HOSTS': 'testserver'}):
+            app = create_app(db_path=self.path)
+            with TestClient(app) as client:
+                initial_row = client.get('/api/holdings').json()['rows'][0]
+                stale_updated_at = initial_row['holding_updated_at']
+                self.assertEqual(initial_row['amount'], 1000)
+                # 模拟抽屉打开期间定时采集把金额从 1000 推进到 1020
+                self.assertIsNone(self.apply([FRIDAY, MONDAY, TUESDAY]))
+                # 1) 只改主题：仅提交变动字段，不应把金额覆盖回 1000 或作废基准
+                resp = client.put(f'/api/holdings/{self.id}', json={'theme': '银行'})
+                self.assertEqual(resp.status_code, 200)
+                after_theme = client.get('/api/holdings').json()['rows'][0]
+                self.assertEqual(after_theme['theme'], '银行')
+                self.assertEqual(after_theme['amount'], 1020)
+                self.assertEqual(after_theme['amount_nav_date'], '2026-11-03')
+                self.assertEqual(after_theme['nav_tracking']['status'], 'ready')
+                # 2) 显式改金额但携带旧版本时间戳：应返回 409 冲突且不覆盖新净值
+                conflict = client.put(
+                    f'/api/holdings/{self.id}',
+                    json={'amount': 1500, 'amount_nav_date': None, 'expected_updated_at': stale_updated_at},
+                )
+                self.assertEqual(conflict.status_code, 409)
+                after_conflict = client.get('/api/holdings').json()['rows'][0]
+                self.assertEqual(after_conflict['amount'], 1020)
+                self.assertEqual(after_conflict['nav_tracking']['status'], 'ready')
+                # 3) 携带最新时间戳显式改金额：成功写入并按契约作废活跃基准
+                ok = client.put(
+                    f'/api/holdings/{self.id}',
+                    json={'amount': 1500, 'amount_nav_date': None, 'expected_updated_at': after_conflict['holding_updated_at']},
+                )
+                self.assertEqual(ok.status_code, 200)
+                after_ok = client.get('/api/holdings').json()['rows'][0]
+                self.assertEqual(after_ok['amount'], 1500)
+                self.assertIsNone(after_ok['nav_tracking'])
+
+    def test_repeated_nav_history_preserves_version_for_financial_edit(self):
+        self.assertIsNone(self.apply())
+        app = create_app(storage=self.storage, write_origin_hosts=['testserver'])
+        with TestClient(app) as client:
+            initial = client.get('/api/holdings').json()['rows'][0]
+            self.assertIsNone(self.apply())
+            collected = client.get('/api/holdings').json()['rows'][0]
+            self.assertEqual(collected['holding_updated_at'], initial['holding_updated_at'])
+
+            response = client.put(
+                f'/api/holdings/{self.id}',
+                json={'cost': 1111, 'expected_updated_at': initial['holding_updated_at']},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(self.storage.get_holding(self.id)['cost'], 1111)
+
     def test_failed_revision_preserves_previous_daily_records(self):
         self.apply()
         before = self.rows()
         with contextlib.closing(sqlite3.connect(self.path)) as conn, conn:
             conn.execute("CREATE TRIGGER reject_revision BEFORE UPDATE OF amount ON holdings BEGIN SELECT RAISE(ABORT, 'revision failed'); END")
         with self.assertRaises(sqlite3.IntegrityError):
-            self.apply([FRIDAY, nav('2026-11-02', '2.03', '1.5'), nav('2026-11-03', '2.04', '0.49')])
+            self.apply([FRIDAY, nav('2026-11-02', '2.03', '1.5'), nav('2026-11-03', '2.05', '0.99')])
         self.assertEqual(self.rows(), before)
         self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 1020)
 

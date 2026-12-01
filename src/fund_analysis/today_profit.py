@@ -428,24 +428,48 @@ def build_row_profit_fields(
     tracking = holding.get("nav_tracking")
     if tracking:
         latest = tracking.get("latest")
-        official_scenario = None
-        today_profit = empty_profit(reason_codes=[tracking.get("reason") or "official_nav_missing"])
-        if latest and latest["nav_date"] == today.isoformat():
-            official_scenario = measured_profit(
-                amount=decimal_or_none(latest["daily_profit"]), kind=KIND_OFFICIAL,
-                return_date=latest["nav_date"], source="eastmoney_lsjz_confirmed_basis",
-                basis_amount=float(Decimal(latest["amount"]) - Decimal(latest["daily_profit"])),
-                basis_status=BASIS_CONFIRMED, included=True, reason_codes=[],
-                return_pct=decimal_or_none(latest["return_pct"]),
+        tracking_reason = tracking.get("reason")
+        if tracking["status"] != "ready" and tracking_reason == "basis_unconfirmed":
+            # 基准待确认时继续排除在可核对收益之外，但按文档口径保留官方/估值情景测算供主指标展示。
+            if official_scenario is not None:
+                official_scenario = {
+                    **official_scenario,
+                    "included": False,
+                    "basis_status": BASIS_UNKNOWN,
+                    "reason_codes": list(dict.fromkeys([*official_scenario["reason_codes"], "basis_unconfirmed"])),
+                }
+            if estimate_scenario is not None:
+                estimate_scenario = {
+                    **estimate_scenario,
+                    "included": False,
+                    "basis_status": BASIS_UNKNOWN,
+                    "reason_codes": list(dict.fromkeys([*estimate_scenario["reason_codes"], "basis_unconfirmed"])),
+                }
+            today_profit = empty_profit(
+                basis_amount=basis_amount,
+                basis_status=BASIS_UNKNOWN,
+                reason_codes=["basis_unconfirmed"],
             )
-            today_profit = dict(official_scenario)
-        elif tracking["status"] == "ready" and estimate_scenario and estimate_scenario["included"]:
-            today_profit = dict(estimate_scenario)
-        if tracking["status"] != "ready":
-            estimate_scenario = None
             amount_basis_status = BASIS_UNKNOWN
         else:
-            amount_basis_status = BASIS_CONFIRMED
+            official_scenario = None
+            today_profit = empty_profit(reason_codes=[tracking_reason or "official_nav_missing"])
+            if latest and latest["nav_date"] == today.isoformat():
+                official_scenario = measured_profit(
+                    amount=decimal_or_none(latest["daily_profit"]), kind=KIND_OFFICIAL,
+                    return_date=latest["nav_date"], source="eastmoney_lsjz_confirmed_basis",
+                    basis_amount=float(Decimal(latest["amount"]) - Decimal(latest["daily_profit"])),
+                    basis_status=BASIS_CONFIRMED, included=True, reason_codes=[],
+                    return_pct=decimal_or_none(latest["return_pct"]),
+                )
+                today_profit = dict(official_scenario)
+            elif tracking["status"] == "ready" and estimate_scenario and estimate_scenario["included"]:
+                today_profit = dict(estimate_scenario)
+            if tracking["status"] != "ready":
+                estimate_scenario = None
+                amount_basis_status = BASIS_UNKNOWN
+            else:
+                amount_basis_status = BASIS_CONFIRMED
 
     return _row_profit_payload(
         today_profit=today_profit,
@@ -619,7 +643,8 @@ def _resolve_official_row_profit(
         latest = tracking.get("latest")
         if latest:
             return cny_money(latest["daily_profit"]), percent_money(decimal_or_none(latest["return_pct"])), latest["nav_date"]
-        return None, None, None
+        if tracking.get("reason") != "basis_unconfirmed":
+            return None, None, None
     record = official_profit_records.get((code, date_str)) if official_profit_records else None
     profit_amount = None
     if record is not None and record.get("profit_amount") is not None:

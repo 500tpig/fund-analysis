@@ -493,6 +493,7 @@ def build_holdings_api_payload(
                     "id", "code", "name", "shares", "asset_type", "asset_class", "theme",
                 )},
                 "nav_tracking": holding.get("nav_tracking"),
+                "holding_updated_at": holding.get("updated_at"),
                 "amount": _cny_money(amount),
                 "weight_pct": _percent(weight_pct),
                 "cost": _cny_money(_float_or_none(holding.get("cost"))),

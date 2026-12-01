@@ -4,6 +4,7 @@ import type {
   FundPerformanceResponse,
   FundSearchResponse,
   HoldingPayload,
+  HoldingUpdatePayload,
   HoldingsResponse,
   HoldingsEntryConfirmResponse,
   HoldingsEntryItem,
@@ -54,7 +55,7 @@ export function createHolding(payload: HoldingPayload): Promise<{ id: number }> 
   })
 }
 
-export function updateHolding(id: number, payload: HoldingPayload): Promise<{ id: number }> {
+export function updateHolding(id: number, payload: HoldingUpdatePayload): Promise<{ id: number }> {
   return requestJson(`/api/holdings/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },

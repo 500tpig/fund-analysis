@@ -2,7 +2,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 import { createHolding, searchFunds, updateHolding } from '@/api/client'
-import type { HoldingPayload, HoldingRow } from '@/api/types'
+import type { HoldingPayload, HoldingRow, HoldingUpdatePayload } from '@/api/types'
 import Button from '@/components/ui/Button.vue'
 import Drawer from '@/components/ui/Drawer.vue'
 import Input from '@/components/ui/Input.vue'
@@ -36,6 +36,8 @@ const nameLookupMessage = ref('')
 const lastLookedUpCode = ref('')
 const lastOfficialName = ref('')
 const originalCode = ref('')
+const initialSnapshot = ref<HoldingPayload | null>(null)
+const initialUpdatedAt = ref<string | null>(null)
 let ignoreCodeWatch = false
 let nameLookupTimer: ReturnType<typeof setTimeout> | null = null
 let nameLookupSeq = 0
@@ -141,9 +143,46 @@ function scheduleNameLookup(code: string): void {
   }, 250)
 }
 
+function normalizeDraft(source: HoldingDraft): HoldingPayload {
+  return {
+    code: source.code.trim(),
+    name: source.name.trim(),
+    amount: toNullableNumber(source.amount, '持仓金额'),
+    cost: toNullableNumber(source.cost, '建仓成本'),
+    weight_pct: toNullableNumber(source.weight_pct, '持仓占比'),
+    theme: source.theme?.trim() || null,
+    asset_type: source.asset_type?.trim() || null,
+    asset_class: source.asset_class?.trim() || null,
+    amount_nav_date: source.amount_nav_date?.trim() || null,
+  }
+}
+
+function buildUpdatePatch(current: HoldingPayload, initial: HoldingPayload): HoldingUpdatePayload {
+  const patch: HoldingUpdatePayload = {}
+  const keys: Array<keyof HoldingPayload> = [
+    'code',
+    'name',
+    'amount',
+    'weight_pct',
+    'cost',
+    'asset_type',
+    'asset_class',
+    'theme',
+    'amount_nav_date',
+  ]
+  for (const key of keys) {
+    if (current[key] !== initial[key]) {
+      ;(patch as Record<string, unknown>)[key] = current[key]
+    }
+  }
+  return patch
+}
+
 function initializeEditor(): void {
   ignoreCodeWatch = true
   draft.value = props.holding ? rowToDraft(props.holding) : emptyDraft()
+  initialSnapshot.value = props.holding ? normalizeDraft(draft.value) : null
+  initialUpdatedAt.value = props.holding?.holding_updated_at ?? null
   originalCode.value = props.holding?.code ?? ''
   resetNameLookup()
   if (props.holding?.is_cash_asset || isCashDraft()) nameLookupStatus.value = 'skipped'
@@ -197,24 +236,27 @@ async function save(): Promise<void> {
 
   saving.value = true
   try {
-    const payload: HoldingPayload = {
-      ...draft.value,
-      code,
-      name: draft.value.name.trim(),
-      amount: toNullableNumber(draft.value.amount, '持仓金额'),
-      cost: toNullableNumber(draft.value.cost, '建仓成本'),
-      weight_pct: toNullableNumber(draft.value.weight_pct, '持仓占比'),
-      theme: draft.value.theme?.trim() || null,
-      asset_type: draft.value.asset_type?.trim() || null,
-      asset_class: draft.value.asset_class?.trim() || null,
-      amount_nav_date: draft.value.amount_nav_date?.trim() || null,
-    }
+    const payload = normalizeDraft({ ...draft.value, code })
 
     if (editingId === null) {
       await createHolding(payload)
       message.success('持仓已新增')
     } else {
-      await updateHolding(editingId, payload)
+      const patch: HoldingUpdatePayload = initialSnapshot.value
+        ? buildUpdatePatch(payload, initialSnapshot.value)
+        : { ...payload }
+      const changedKeys = Object.keys(patch)
+      if (!changedKeys.length) {
+        close()
+        return
+      }
+      const financialChanged = changedKeys.some((key) =>
+        key === 'amount' || key === 'amount_nav_date' || key === 'cost' || key === 'code',
+      )
+      if (financialChanged && initialUpdatedAt.value) {
+        patch.expected_updated_at = initialUpdatedAt.value
+      }
+      await updateHolding(editingId, patch)
       message.success('持仓已更新')
     }
     close()

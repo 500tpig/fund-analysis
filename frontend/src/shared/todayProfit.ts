@@ -48,6 +48,7 @@ const REASON_LABELS: Record<string, string> = {
   baseline_nav_revised: '基准净值已修订，需重新确认',
   distribution_or_split: '发现分红或拆分，需重新确认基准',
   nav_return_mismatch: '净值与官方涨幅不一致',
+  history_gap_detected: '历史净值缺少已确认的中间净值日',
   history_fetch_failed: '官方历史净值读取失败',
   nav_update_failed: '净值更新失败',
 
