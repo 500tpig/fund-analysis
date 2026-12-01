@@ -1,0 +1,23 @@
+{
+  "main_db": {
+    "holdings": false,
+    "transactions": true
+  },
+  "simulation_db": {
+    "accounts": true,
+    "orders": true,
+    "runs": true,
+    "run_items": true,
+    "lots": true,
+    "ledger_events": true,
+    "order_events": true,
+    "account_operations": true,
+    "idempotency_keys": true,
+    "rule_versions": true,
+    "strategy_versions": true
+  },
+  "release_unchanged": true,
+  "tunnel_config_unchanged": true,
+  "services_unchanged": true,
+  "after_checked_at_utc": "2026-11-05T10:53:23.328612+00:00"
+}

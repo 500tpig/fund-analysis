@@ -1,0 +1,154 @@
+{
+  "checked_at_utc": "2026-11-05T09:53:46.575178+00:00",
+  "current_release": "/opt/fund-analysis/releases/20261103-nav-profit-1",
+  "main_db": {
+    "integrity_check": "ok",
+    "inode": 2621584,
+    "tables": {
+      "holdings": {
+        "count": 23,
+        "sha256": "cf6dccba08f0706f39763e042d648cce821fc59ed0cab562e5bd45fd9dbb5deb"
+      },
+      "transactions": {
+        "count": 11,
+        "sha256": "4ae6539ca12b2607a567543825ffeaa54b75e9dc32dab42ff69658ada2f6c3f4"
+      }
+    }
+  },
+  "simulation_db": {
+    "integrity_check": "ok",
+    "inode": 2636876,
+    "tables": {
+      "accounts": {
+        "count": 1,
+        "sha256": "05c08965c296b932f3869ebfbe55f41071ea60efd4212ef7da963a5df2e87fe8"
+      },
+      "orders": {
+        "count": 3,
+        "sha256": "da39a5a6cd5fd17dc70b63621e5d68769ad8a34f205d01aa752ffc4b70f1d0dd"
+      },
+      "runs": {
+        "count": 3,
+        "sha256": "61127595aac5bdad5253952d111e5d98e9547a154099f6b2c227adb9e7c221a4"
+      },
+      "run_items": {
+        "count": 3,
+        "sha256": "15996b94ed2845e61d7435280d88015ecb920f123154003e24d9d5758250c8ad"
+      },
+      "lots": {
+        "count": 2,
+        "sha256": "1ca5a3cbfee18d09ee783541271ad62a39abd5368b9b68035171fee213afdde0"
+      },
+      "ledger_events": {
+        "count": 6,
+        "sha256": "919b8d833a384c37fc6abf79b4ee4b7a80838869ab213514370e1672f305dc81"
+      },
+      "order_events": {
+        "count": 10,
+        "sha256": "9a67946caf839dafde396e2a6015ac026dd08450e4ec215f33c81ab0ca7e75c9"
+      },
+      "account_operations": {
+        "count": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "idempotency_keys": {
+        "count": 3,
+        "sha256": "ff78fc63429c633a0e402171aed0ec7a647c4251d4909f791ae21d48d3111662"
+      },
+      "rule_versions": {
+        "count": 1,
+        "sha256": "cd6bef9023abbbf03627b4ec6db73e5080978176cc6c75a49dc1f3f915efc173"
+      },
+      "strategy_versions": {
+        "count": 1,
+        "sha256": "89c78fc2f9e72857592e9ef83921fdd7b0da4c7613a086e87a1ce1272b32828f"
+      }
+    },
+    "accounts": [
+      {
+        "id": "acct_57e3deb6871f420c9e98",
+        "status": "active",
+        "pause_reason": null,
+        "version": 3,
+        "initial_cash": "200000.00"
+      }
+    ],
+    "orders": [
+      {
+        "id": "ord_3560958e6c7349cdb6e8",
+        "code": "016665",
+        "status": "settled",
+        "accepted_amount": "500.00",
+        "nav_date": "2026-10-21",
+        "nav_value": "2.2722",
+        "confirmed_shares": "220.05",
+        "fee": "0.00"
+      },
+      {
+        "id": "ord_6f34daea96394a7e905d",
+        "code": "016665",
+        "status": "settled",
+        "accepted_amount": "500.00",
+        "nav_date": "2026-10-28",
+        "nav_value": "2.2509",
+        "confirmed_shares": "222.13",
+        "fee": "0.00"
+      },
+      {
+        "id": "ord_e64a685bf57743ee8f9c",
+        "code": "016665",
+        "status": "awaiting_nav",
+        "accepted_amount": "500.00",
+        "nav_date": "2026-11-04",
+        "nav_value": null,
+        "confirmed_shares": null,
+        "fee": null
+      }
+    ],
+    "ledger_balances": {
+      "cash_available_delta": "198500.00",
+      "cash_frozen_delta": "500.00",
+      "receivable_delta": "0.00",
+      "dividend_delta": "0.00",
+      "shares_delta": "442.18",
+      "fee": "0.00"
+    },
+    "lots": [
+      {
+        "code": "016665",
+        "remaining_shares": "220.05",
+        "frozen_shares": "0.00"
+      },
+      {
+        "code": "016665",
+        "remaining_shares": "222.13",
+        "frozen_shares": "0.00"
+      }
+    ]
+  },
+  "services": {
+    "fund-analysis.service": [
+      "Result=success",
+      "ExecMainStatus=0",
+      "ActiveState=active",
+      "UnitFileState=enabled"
+    ],
+    "fund-analysis-collect.timer": [
+      "Result=success",
+      "ActiveState=active",
+      "UnitFileState=enabled"
+    ],
+    "fund-analysis-simulation.timer": [
+      "Result=success",
+      "ActiveState=active",
+      "UnitFileState=enabled"
+    ],
+    "cloudflared.service": [
+      "Result=success",
+      "ExecMainStatus=0",
+      "ActiveState=active",
+      "UnitFileState=enabled"
+    ]
+  },
+  "tunnel_config_sha256": "3307f967c526c7af28673212c6e180d5fa8a5d85d0aa5013ccc56094e31ca09a"
+}

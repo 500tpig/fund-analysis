@@ -1,0 +1,21 @@
+{
+  "cookie_attributes": {
+    "domain": "fund.55770517.xyz",
+    "expires": 1793958578.575798,
+    "httpOnly": false,
+    "name": "CF_Authorization",
+    "path": "/",
+    "sameSite": "None",
+    "secure": true,
+    "session": false,
+    "size": 1025
+  },
+  "token_sha256": "c2409a504f077c9dfc999876a501184a286380ea3585f245aac3aba1ba709597",
+  "request": {
+    "checked_at_utc": "2026-11-05T09:54:35.470Z",
+    "content_type": "application/json",
+    "redirected": false,
+    "status": 200
+  },
+  "method": "browser_same_origin_fetch"
+}

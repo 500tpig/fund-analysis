@@ -1,0 +1,16 @@
+======================================================================
+ERROR: test_collection (unittest.loader._FailedTest.test_collection)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_collection
+Traceback (most recent call last):
+  File "/Users/johnsmith/.local/share/uv/python/cpython-3.13-macos-aarch64-none/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/Users/johnsmith/Project/Study/fund-analysis/tests/test_collection.py", line 21, in <module>
+    from test_web_api import FakeEstimateProvider, FakeMarketProvider, FakeMarketQuoteProvider
+ModuleNotFoundError: No module named 'test_web_api'
+
+
+----------------------------------------------------------------------
+Ran 96 tests in 1.001s
+
+FAILED (errors=1)

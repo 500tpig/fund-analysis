@@ -1,0 +1,511 @@
+{
+  "audited_at": "2026-12-01T14:59:06.287159+08:00",
+  "release_id": "20261201-nav-status-1",
+  "previous_release_id": "20261103-nav-profit-1",
+  "integrity_check": {
+    "main": "ok",
+    "sim": "ok",
+    "pre_release_backup": "ok",
+    "pre_027138_backup": "ok",
+    "post_verified_backup": "ok"
+  },
+  "migrated_schemas": {
+    "fund_unit_nav_observations": "CREATE TABLE fund_unit_nav_observations (\n                code TEXT NOT NULL, nav_date TEXT NOT NULL, nav TEXT NOT NULL,\n                return_pct TEXT, evidence_json TEXT NOT NULL, updated_at TEXT NOT NULL,\n                PRIMARY KEY (code, nav_date)\n            )",
+    "holding_nav_daily": "CREATE TABLE holding_nav_daily (\n                baseline_id INTEGER NOT NULL, nav_date TEXT NOT NULL,\n                nav TEXT NOT NULL, previous_nav_date TEXT NOT NULL, previous_nav TEXT NOT NULL,\n                amount TEXT NOT NULL, daily_profit TEXT NOT NULL, holding_profit TEXT,\n                return_pct TEXT, evidence_json TEXT NOT NULL, updated_at TEXT NOT NULL,\n                PRIMARY KEY (baseline_id, nav_date)\n            )"
+  },
+  "table_counts": {
+    "holdings": 23,
+    "holding_nav_baselines": 28,
+    "holding_nav_daily": 311,
+    "fund_unit_nav_observations": 471,
+    "fund_official_daily_profit": 500,
+    "fund_estimate_daily_accuracy": 21644,
+    "transactions": 11
+  },
+  "active_baseline_status_summary": {
+    "ready": 16,
+    "blocked:basis_unconfirmed": 7
+  },
+  "daily_rows_total": 311,
+  "daily_recalc_mismatches": [],
+  "null_return_pct_rows": [
+    {
+      "code": "016702",
+      "nav_date": "2026-11-27",
+      "nav": "1.7437",
+      "amount": "12423.37",
+      "daily_profit": "303.51"
+    }
+  ],
+  "targets_db": {
+    "016702": {
+      "holding": {
+        "id": 43,
+        "code": "016702",
+        "name": "银华海外数字经济量化选股混合发起式(QDII)C",
+        "amount": 12423.37,
+        "cost": 15000.0,
+        "shares": null,
+        "amount_nav_date": "2026-11-27",
+        "amount_basis_source": "official_nav_ratio",
+        "imported_holding_profit": "-1781.51",
+        "profit_snapshot_date": "2026-11-03",
+        "updated_at": "2026-12-01T14:56:35.743237+08:00"
+      },
+      "baselines": [
+        {
+          "id": 12,
+          "amount": "13218.49",
+          "nav_date": null,
+          "nav": null,
+          "holding_profit": "-1781.51",
+          "snapshot_date": "2026-11-03",
+          "status": "invalidated",
+          "reason": "manual_edit",
+          "invalidated_at": "2026-11-05T03:12:49.223610+00:00",
+          "last_checked_at": null
+        },
+        {
+          "id": 25,
+          "amount": "13218.49",
+          "nav_date": "2026-11-02",
+          "nav": "1.8553",
+          "holding_profit": "-1781.51",
+          "snapshot_date": "2026-11-03",
+          "status": "ready",
+          "reason": null,
+          "invalidated_at": null,
+          "last_checked_at": "2026-12-01T14:56:35.743237+08:00"
+        }
+      ],
+      "total_daily_rows_for_code": 18,
+      "active_daily_last2": [
+        {
+          "nav_date": "2026-11-27",
+          "nav": "1.7437",
+          "previous_nav_date": "2026-11-25",
+          "previous_nav": "1.7011",
+          "amount": "12423.37",
+          "daily_profit": "303.51",
+          "holding_profit": "-2576.63",
+          "return_pct": null
+        },
+        {
+          "nav_date": "2026-11-25",
+          "nav": "1.7011",
+          "previous_nav_date": "2026-11-24",
+          "previous_nav": "1.7204",
+          "amount": "12119.86",
+          "daily_profit": "-137.51",
+          "holding_profit": "-2880.14",
+          "return_pct": "-1.12"
+        }
+      ],
+      "obs_last2": [
+        {
+          "nav_date": "2026-11-27",
+          "nav": "1.7437",
+          "return_pct": null
+        },
+        {
+          "nav_date": "2026-11-25",
+          "nav": "1.7011",
+          "return_pct": "-1.12"
+        }
+      ]
+    },
+    "027138": {
+      "holding": {
+        "id": 41,
+        "code": "027138",
+        "name": "广发红利低波指数C",
+        "amount": 3703.13,
+        "cost": 8000.0,
+        "shares": null,
+        "amount_nav_date": "2026-11-30",
+        "amount_basis_source": "confirmed_snapshot",
+        "imported_holding_profit": "84.81",
+        "profit_snapshot_date": "2026-12-01",
+        "updated_at": "2026-12-01T06:55:45.073413+00:00"
+      },
+      "baselines": [
+        {
+          "id": 16,
+          "amount": "9234.98",
+          "nav_date": "2026-11-02",
+          "nav": "1.0624",
+          "holding_profit": "234.98",
+          "snapshot_date": "2026-11-03",
+          "status": "invalidated",
+          "reason": "manual_edit",
+          "invalidated_at": "2026-12-01T06:55:45.075244+00:00",
+          "last_checked_at": "2026-12-01T14:52:10.296203+08:00"
+        },
+        {
+          "id": 28,
+          "amount": "3703.13",
+          "nav_date": "2026-11-30",
+          "nav": "1.0654",
+          "holding_profit": "84.81",
+          "snapshot_date": "2026-12-01",
+          "status": "ready",
+          "reason": null,
+          "invalidated_at": null,
+          "last_checked_at": "2026-12-01T14:56:32.820062+08:00"
+        }
+      ],
+      "total_daily_rows_for_code": 13,
+      "active_daily_last2": [],
+      "obs_last2": [
+        {
+          "nav_date": "2026-11-30",
+          "nav": "1.0654",
+          "return_pct": "-0.39"
+        },
+        {
+          "nav_date": "2026-11-27",
+          "nav": "1.0696",
+          "return_pct": "-0.91"
+        }
+      ]
+    }
+  },
+  "targets_api": {
+    "016702": {
+      "list_row": {
+        "code": "016702",
+        "amount": 12423.37,
+        "amount_nav_date": "2026-11-27",
+        "amount_basis_source": "official_nav_ratio",
+        "amount_basis_status": "confirmed",
+        "holding_profit": -2576.63,
+        "holding_profit_amount_source": "confirmed_nav_ratio",
+        "holding_profit_conflict": false
+      },
+      "official_profit_confirmed_nav_keys": [
+        "baseline",
+        "items"
+      ],
+      "official_profit_confirmed_nav": {
+        "status": null,
+        "reason": null,
+        "baseline": {
+          "id": 25,
+          "amount": "13218.49",
+          "nav_date": "2026-11-02",
+          "nav": "1.8553",
+          "holding_profit": "-1781.51",
+          "snapshot_date": "2026-11-03",
+          "source": "支付宝",
+          "status": "ready",
+          "reason": null,
+          "last_checked_at": "2026-12-01T14:56:35.743237+08:00",
+          "current_holding_profit": "-2576.63",
+          "latest": {
+            "baseline_id": 25,
+            "nav_date": "2026-11-27",
+            "nav": "1.7437",
+            "previous_nav_date": "2026-11-25",
+            "previous_nav": "1.7011",
+            "amount": "12423.37",
+            "daily_profit": "303.51",
+            "holding_profit": "-2576.63",
+            "return_pct": null,
+            "evidence_json": "[{\"FSRQ\": \"2026-11-25\", \"DWJZ\": \"1.7011\", \"LJJZ\": \"1.7011\", \"SDATE\": null, \"ACTUALSYI\": \"\", \"NAVTYPE\": \"1\", \"JZZZL\": \"-1.12\", \"SGZT\": \"限制大额申购\", \"SHZT\": \"开放赎回\", \"FHFCZ\": \"\", \"FHFCZ10\": \"\", \"FHFCBZ\": \"\", \"DTYPE\": null, \"FHSP\": \"\"}, {\"FSRQ\": \"2026-11-27\", \"DWJZ\": \"1.7437\", \"LJJZ\": \"1.7437\", \"SDATE\": null, \"ACTUALSYI\": \"\", \"NAVTYPE\": \"1\", \"JZZZL\": \"\", \"SGZT\": \"限制大额申购\", \"SHZT\": \"开放赎回\", \"FHFCZ\": \"\", \"FHFCZ10\": \"\", \"FHFCBZ\": \"\", \"DTYPE\": null, \"FHSP\": \"\"}]",
+            "updated_at": "2026-12-01T14:56:35.743237+08:00"
+          }
+        },
+        "latest": null,
+        "record_count": 18,
+        "latest_2_records": [
+          {
+            "baseline_id": 25,
+            "nav_date": "2026-11-03",
+            "nav": "1.8797",
+            "previous_nav_date": "2026-11-02",
+            "previous_nav": "1.8553",
+            "amount": "13392.33",
+            "daily_profit": "173.84",
+            "holding_profit": "-1607.67",
+            "return_pct": "1.32",
+            "evidence_json": "[{\"FSRQ\": \"2026-11-02\", \"DWJZ\": \"1.8553\", \"LJJZ\": \"1.8553\", \"SDATE\": null, \"ACTUALSYI\": \"\", \"NAVTYPE\": \"1\", \"JZZZL\": \"-2.85\", \"SGZT\": \"限制大额申购\", \"SHZT\": \"开放赎回\", \"FHFCZ\": \"\", \"FHFCZ10\": \"\", \"FHFCBZ\": \"\", \"DTYPE\": null, \"FHSP\": \"\"}, {\"FSRQ\": \"2026-11-03\", \"DWJZ\": \"1.8797\", \"LJJZ\": \"1.8797\", \"SDATE\": null, \"ACTUALSYI\": \"\", \"NAVTYPE\": \"1\", \"JZZZL\": \"1.32\", \"SGZT\": \"限制大额申购\", \"SHZT\": \"开放赎回\", \"FHFCZ\": \"\", \"FHFCZ10\": \"\", \"FHFCBZ\": \"\", \"DTYPE\": null, \"FHSP\": \"\"}]",
+            "updated_at": "2026-12-01T14:56:35.743237+08:00",
+            "code": "016702"
+          },
+          {
+            "baseline_id": 25,
+            "nav_date": "2026-11-04",
+            "nav": "1.8846",
+            "previous_nav_date": "2026-11-03",
+            "previous_nav": "1.8797",
+            "amount": "13427.24",
+            "daily_profit": "34.91",
+            "holding_profit": "-1572.76",
+            "return_pct": "0.26",
+            "evidence_json": "[{\"FSRQ\": \"2026-11-03\", \"DWJZ\": \"1.8797\", \"LJJZ\": \"1.8797\", \"SDATE\": null, \"ACTUALSYI\": \"\", \"NAVTYPE\": \"1\", \"JZZZL\": \"1.32\", \"SGZT\": \"限制大额申购\", \"SHZT\": \"开放赎回\", \"FHFCZ\": \"\", \"FHFCZ10\": \"\", \"FHFCBZ\": \"\", \"DTYPE\": null, \"FHSP\": \"\"}, {\"FSRQ\": \"2026-11-04\", \"DWJZ\": \"1.8846\", \"LJJZ\": \"1.8846\", \"SDATE\": null, \"ACTUALSYI\": \"\", \"NAVTYPE\": \"1\", \"JZZZL\": \"0.26\", \"SGZT\": \"限制大额申购\", \"SHZT\": \"开放赎回\", \"FHFCZ\": \"\", \"FHFCZ10\": \"\", \"FHFCBZ\": \"\", \"DTYPE\": null, \"FHSP\": \"\"}]",
+            "updated_at": "2026-12-01T14:56:35.743237+08:00",
+            "code": "016702"
+          }
+        ]
+      }
+    },
+    "027138": {
+      "list_row": {
+        "code": "027138",
+        "amount": 3703.13,
+        "amount_nav_date": "2026-11-30",
+        "amount_basis_source": "confirmed_snapshot",
+        "amount_basis_status": "confirmed",
+        "holding_profit": 84.81,
+        "holding_profit_amount_source": "imported_snapshot",
+        "holding_profit_conflict": false
+      },
+      "official_profit_confirmed_nav_keys": [
+        "baseline",
+        "items"
+      ],
+      "official_profit_confirmed_nav": {
+        "status": null,
+        "reason": null,
+        "baseline": {
+          "id": 28,
+          "amount": "3703.13",
+          "nav_date": "2026-11-30",
+          "nav": "1.0654",
+          "holding_profit": "84.81",
+          "snapshot_date": "2026-12-01",
+          "source": "支付宝",
+          "status": "ready",
+          "reason": null,
+          "last_checked_at": "2026-12-01T14:56:32.820062+08:00",
+          "current_holding_profit": "84.81",
+          "latest": null
+        },
+        "latest": null,
+        "record_count": 0,
+        "latest_2_records": []
+      }
+    }
+  },
+  "latest_runs": [
+    {
+      "id": 12453,
+      "source_key": "eastmoney_market_quote",
+      "job_type": "market_quote",
+      "status": "success",
+      "row_count": 3,
+      "min_data_date": "2026-11-30",
+      "max_data_date": "2026-12-01",
+      "error_message": null,
+      "started_at": "2026-12-01T14:57:14.704796+08:00",
+      "completed_at": "2026-12-01T14:57:22.627741+08:00"
+    },
+    {
+      "id": 12452,
+      "source_key": "fund_intraday_composite",
+      "job_type": "fund_intraday_estimate",
+      "status": "success",
+      "row_count": 23,
+      "min_data_date": "2026-12-01",
+      "max_data_date": "2026-12-01",
+      "error_message": null,
+      "started_at": "2026-12-01T14:56:18.739504+08:00",
+      "completed_at": "2026-12-01T14:57:14.684114+08:00"
+    },
+    {
+      "id": 12451,
+      "source_key": "holding_nav",
+      "job_type": "holding_nav_update",
+      "status": "success",
+      "row_count": 16,
+      "min_data_date": null,
+      "max_data_date": null,
+      "error_message": null,
+      "started_at": "2026-12-01T14:56:18.739504+08:00",
+      "completed_at": "2026-12-01T14:57:14.684114+08:00"
+    },
+    {
+      "id": 12450,
+      "source_key": "eastmoney_fundmobapi",
+      "job_type": "fund_market_snapshot",
+      "status": "success",
+      "row_count": 23,
+      "min_data_date": "2026-11-27",
+      "max_data_date": "2026-11-30",
+      "error_message": null,
+      "started_at": "2026-12-01T14:56:18.739504+08:00",
+      "completed_at": "2026-12-01T14:57:14.684114+08:00"
+    }
+  ],
+  "api_summary": {
+    "holding_count": 23,
+    "total_amount": 120905.43,
+    "total_holding_profit": -34027.16,
+    "amount_basis_coverage": {
+      "count": 16,
+      "total": 23,
+      "amount": 96732.67,
+      "amount_pct": 80.0069
+    },
+    "verifiable_coverage": {
+      "count": 10,
+      "total": 23,
+      "amount": 62431.17,
+      "amount_pct": 51.6364
+    },
+    "excluded_count": 13,
+    "excluded": [
+      {
+        "code": "016702",
+        "amount": 12423.37,
+        "reason_codes": [
+          "official_nav_missing"
+        ]
+      },
+      {
+        "code": "021842",
+        "amount": 9498.68,
+        "reason_codes": [
+          "basis_unconfirmed"
+        ]
+      },
+      {
+        "code": "017731",
+        "amount": 2366.55,
+        "reason_codes": [
+          "official_nav_missing"
+        ]
+      },
+      {
+        "code": "018036",
+        "amount": 8278.99,
+        "reason_codes": [
+          "official_nav_missing"
+        ]
+      },
+      {
+        "code": "012922",
+        "amount": 2926.19,
+        "reason_codes": [
+          "basis_unconfirmed"
+        ]
+      },
+      {
+        "code": "021277",
+        "amount": 4962.44,
+        "reason_codes": [
+          "official_nav_missing"
+        ]
+      },
+      {
+        "code": "016665",
+        "amount": 1896.88,
+        "reason_codes": [
+          "official_nav_missing"
+        ]
+      },
+      {
+        "code": "014002",
+        "amount": 4373.27,
+        "reason_codes": [
+          "official_nav_missing"
+        ]
+      },
+      {
+        "code": "018147",
+        "amount": 581.86,
+        "reason_codes": [
+          "basis_unconfirmed"
+        ]
+      },
+      {
+        "code": "008254",
+        "amount": 1857.28,
+        "reason_codes": [
+          "basis_unconfirmed"
+        ]
+      },
+      {
+        "code": "007195",
+        "amount": 1997.31,
+        "reason_codes": [
+          "basis_unconfirmed"
+        ]
+      },
+      {
+        "code": "008401",
+        "amount": 299.97,
+        "reason_codes": [
+          "basis_unconfirmed"
+        ]
+      },
+      {
+        "code": "021011",
+        "amount": 7011.47,
+        "reason_codes": [
+          "basis_unconfirmed"
+        ]
+      }
+    ]
+  },
+  "simulation_db_counts": {
+    "account_operations": 0,
+    "accounts": 1,
+    "dividends": 0,
+    "idempotency_keys": 3,
+    "ledger_events": 13,
+    "lots": 6,
+    "order_events": 24,
+    "orders": 6,
+    "rule_versions": 1,
+    "run_items": 6,
+    "runs": 6,
+    "sell_allocations": 0,
+    "sim_meta": 3,
+    "snapshots": 42,
+    "sqlite_sequence": 2,
+    "strategy_versions": 1,
+    "valuations": 930
+  },
+  "release_archive_sha256": "a14fa228baf1f350ccf26e4ec85efc202d6de21f975c70e459519f875018f6c2",
+  "backups": [
+    "/var/lib/fund-analysis/backups/pre-20261201-nav-status-1.db",
+    "/var/lib/fund-analysis/backups/pre-20261201-027138-baseline.db",
+    "/var/lib/fund-analysis/backups/post-20261201-nav-status-1-verified.db"
+  ],
+  "baseline_027138_apply": {
+    "expected_holdings_sha256": "199dab8bccfd7024d3d6741fabfdc41444131f6b87c43e491a4a2b4749c3cc38",
+    "changed_holding_codes": [
+      "027138"
+    ],
+    "old_amount": 9445.34,
+    "new_amount": "3703.13",
+    "new_holding_profit": "84.81",
+    "nav_date": "2026-11-30",
+    "nav": "1.0654",
+    "cost_preserved": 8000.0,
+    "shares_preserved": null
+  },
+  "scheduled_timer_1500_verification": {
+    "triggered_at_utc": "2026-12-01T07:00:00Z",
+    "completed_at_utc": "2026-12-01T07:00:53Z",
+    "exit_status": "success",
+    "summary_line": "官方净值成功 23 只、失败 0 只；盘中估算成功 23 只、失败 0 只；市场行情成功 3 项、失败 0 项。",
+    "data_source_run_ids": [
+      12454,
+      12455,
+      12456,
+      12457
+    ],
+    "post_timer_holding_nav_daily_count": 311,
+    "post_timer_unit_nav_observations_count": 471,
+    "post_timer_016702_amount": 12423.37,
+    "post_timer_027138_amount": 3703.13,
+    "idempotent_no_accumulation": true
+  },
+  "remaining_boundaries": [
+    "本批手机真机验收未执行",
+    "027138 新基准（2026-11-30）在下一个官方净值日自动推进待晚间净值披露后自然验证",
+    "用户 2026-12-01 截图显示其余持仓已有较多调仓与新买债基/混基，待下一项全账户持仓核对另行处理"
+  ]
+}

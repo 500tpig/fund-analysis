@@ -1,0 +1,386 @@
+{
+  "acceptance_date": "2026-11-07",
+  "captured_at_beijing": "2026-11-07T00:15:52.282156+08:00",
+  "method": "retrospective_read_only_journal_database_and_get_api_audit",
+  "result": "passed_for_three_new_baselines_evening_nav_updates_with_retained_source_outages",
+  "scope_codes": [
+    "017731",
+    "016702",
+    "018036"
+  ],
+  "release": "20261103-nav-profit-1",
+  "windows": [
+    {
+      "day_beijing": "2026-11-05",
+      "window": [
+        "19:00",
+        "23:50"
+      ],
+      "official_complete_cycles": 30,
+      "official_partial_cycles": 0,
+      "target_official_success_cycles_per_fund": 30,
+      "estimate_complete_cycles": 24,
+      "estimate_partial_cycles": 6,
+      "quote_complete_cycles": 30,
+      "journal_cycles": 30,
+      "same_slot_skips": 30,
+      "systemd_failed_cycles": 6,
+      "retained_anomalies": [
+        {
+          "run_id": 7047,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-05T21:30",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-05T22:30"
+        },
+        {
+          "run_id": 7050,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-05T21:40",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-05T22:30"
+        },
+        {
+          "run_id": 7053,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-05T21:50",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-05T22:30"
+        },
+        {
+          "run_id": 7056,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-05T22:00",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-05T22:30"
+        },
+        {
+          "run_id": 7059,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-05T22:10",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-05T22:30"
+        },
+        {
+          "run_id": 7062,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-05T22:20",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-05T22:30"
+        }
+      ]
+    },
+    {
+      "day_beijing": "2026-11-06",
+      "window": [
+        "19:00",
+        "23:50"
+      ],
+      "official_complete_cycles": 27,
+      "official_partial_cycles": 3,
+      "target_official_success_cycles_per_fund": 30,
+      "estimate_complete_cycles": 24,
+      "estimate_partial_cycles": 6,
+      "quote_complete_cycles": 30,
+      "journal_cycles": 30,
+      "same_slot_skips": 30,
+      "systemd_failed_cycles": 8,
+      "retained_anomalies": [
+        {
+          "run_id": 7353,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-06T21:30",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-06T22:30"
+        },
+        {
+          "run_id": 7356,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-06T21:40",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-06T22:30"
+        },
+        {
+          "run_id": 7358,
+          "source_key": "eastmoney_fundmobapi",
+          "slot": "2026-11-06T21:50",
+          "row_count": 21,
+          "failed_codes": [
+            "006503",
+            "015060"
+          ],
+          "error": "006503: failed to fetch https://fundmobapi.eastmoney.com/FundMNewApi/FundMNNBasicInformation: The read operation timed out; 015060: failed to fetch https://fundmobapi.eastmoney.com/FundMNewApi/FundMNNBasicInformation: <urlopen error _ssl.c:983: The handshake operation timed out>",
+          "first_subsequent_complete_slot": "2026-11-06T22:00"
+        },
+        {
+          "run_id": 7359,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-06T21:50",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-06T22:30"
+        },
+        {
+          "run_id": 7362,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-06T22:00",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-06T22:30"
+        },
+        {
+          "run_id": 7365,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-06T22:10",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-06T22:30"
+        },
+        {
+          "run_id": 7368,
+          "source_key": "fund_intraday_composite",
+          "slot": "2026-11-06T22:20",
+          "row_count": 22,
+          "failed_codes": [
+            "017731"
+          ],
+          "error": "017731: eastmoney_fund_core_diy 缺少完整估值字段; 新浪估值失败：017731: no complete Sina estimate point",
+          "first_subsequent_complete_slot": "2026-11-06T22:30"
+        },
+        {
+          "run_id": 7382,
+          "source_key": "eastmoney_fundmobapi",
+          "slot": "2026-11-06T23:10",
+          "row_count": 22,
+          "failed_codes": [
+            "024481"
+          ],
+          "error": "024481: failed to fetch https://fundmobapi.eastmoney.com/FundMNewApi/FundMNNBasicInformation: <urlopen error _ssl.c:983: The handshake operation timed out>",
+          "first_subsequent_complete_slot": "2026-11-06T23:20"
+        },
+        {
+          "run_id": 7391,
+          "source_key": "eastmoney_fundmobapi",
+          "slot": "2026-11-06T23:40",
+          "row_count": 22,
+          "failed_codes": [
+            "018147"
+          ],
+          "error": "018147: failed to fetch https://fundmobapi.eastmoney.com/FundMNewApi/FundMNNBasicInformation: <urlopen error _ssl.c:983: The handshake operation timed out>",
+          "first_subsequent_complete_slot": "2026-11-06T23:50"
+        }
+      ]
+    }
+  ],
+  "midnight_official_followup_slots": [
+    "2026-11-06T00:00:01.002329+08:00",
+    "2026-11-06T00:10:01.001146+08:00",
+    "2026-11-07T00:00:01.005458+08:00",
+    "2026-11-07T00:10:01.007285+08:00"
+  ],
+  "formula": {
+    "amount": "ROUND_HALF_UP(A0 * NAV / NAV0, 0.01)",
+    "daily_profit": "ROUND_HALF_UP(A0 * (NAV - previous_NAV) / NAV0, 0.01)",
+    "holding_profit": "ROUND_HALF_UP(P0 + A0 * NAV / NAV0 - A0, 0.01)"
+  },
+  "formula_records_checked": 9,
+  "formula_records": [
+    {
+      "code": "017731",
+      "baseline_id": 24,
+      "nav_date": "2026-11-03",
+      "nav": "2.9782",
+      "amount": "2376.69",
+      "daily_profit": "-52.19",
+      "holding_profit": "-1023.31"
+    },
+    {
+      "code": "017731",
+      "baseline_id": 24,
+      "nav_date": "2026-11-04",
+      "nav": "3.0889",
+      "amount": "2465.03",
+      "daily_profit": "88.34",
+      "holding_profit": "-934.97"
+    },
+    {
+      "code": "017731",
+      "baseline_id": 24,
+      "nav_date": "2026-11-05",
+      "nav": "2.9592",
+      "amount": "2361.53",
+      "daily_profit": "-103.50",
+      "holding_profit": "-1038.47"
+    },
+    {
+      "code": "016702",
+      "baseline_id": 25,
+      "nav_date": "2026-11-03",
+      "nav": "1.8797",
+      "amount": "13392.33",
+      "daily_profit": "173.84",
+      "holding_profit": "-1607.67"
+    },
+    {
+      "code": "016702",
+      "baseline_id": 25,
+      "nav_date": "2026-11-04",
+      "nav": "1.8846",
+      "amount": "13427.24",
+      "daily_profit": "34.91",
+      "holding_profit": "-1572.76"
+    },
+    {
+      "code": "016702",
+      "baseline_id": 25,
+      "nav_date": "2026-11-05",
+      "nav": "1.7674",
+      "amount": "12592.23",
+      "daily_profit": "-835.02",
+      "holding_profit": "-2407.77"
+    },
+    {
+      "code": "018036",
+      "baseline_id": 26,
+      "nav_date": "2026-11-03",
+      "nav": "2.2778",
+      "amount": "9084.64",
+      "daily_profit": "120.05",
+      "holding_profit": "-1165.36"
+    },
+    {
+      "code": "018036",
+      "baseline_id": 26,
+      "nav_date": "2026-11-04",
+      "nav": "2.2798",
+      "amount": "9092.62",
+      "daily_profit": "7.98",
+      "holding_profit": "-1157.38"
+    },
+    {
+      "code": "018036",
+      "baseline_id": 26,
+      "nav_date": "2026-11-05",
+      "nav": "2.1564",
+      "amount": "8600.45",
+      "daily_profit": "-492.16",
+      "holding_profit": "-1649.55"
+    }
+  ],
+  "latest_records": [
+    {
+      "code": "017731",
+      "baseline_id": 24,
+      "nav_date": "2026-11-05",
+      "nav": "2.9592",
+      "amount": "2361.53",
+      "daily_profit": "-103.50",
+      "holding_profit": "-1038.47"
+    },
+    {
+      "code": "016702",
+      "baseline_id": 25,
+      "nav_date": "2026-11-05",
+      "nav": "1.7674",
+      "amount": "12592.23",
+      "daily_profit": "-835.02",
+      "holding_profit": "-2407.77"
+    },
+    {
+      "code": "018036",
+      "baseline_id": 26,
+      "nav_date": "2026-11-05",
+      "nav": "2.1564",
+      "amount": "8600.45",
+      "daily_profit": "-492.16",
+      "holding_profit": "-1649.55"
+    }
+  ],
+  "idempotency": {
+    "same_slot_skips": 60,
+    "duplicate_date_keys": 0,
+    "unchanged_20261103_financial_records": 3,
+    "new_distinct_date_records_after_20261105_snapshot": 6,
+    "latest_amounts_match_fixed_baseline_after_recollection": true,
+    "per_cycle_amount_snapshots_available": false
+  },
+  "active_baselines": 23,
+  "ready_baselines": 16,
+  "blocked_baselines": 7,
+  "blocked_codes": [
+    "007195",
+    "008254",
+    "008401",
+    "012922",
+    "018147",
+    "021011",
+    "021842"
+  ],
+  "all_daily_records": 63,
+  "active_daily_records": 61,
+  "api_total_amount": "129421.44",
+  "api_total_holding_profit": "-30892.83",
+  "integrity_check": "ok",
+  "checks_passed": 431,
+  "all_assertions_passed": true,
+  "input_sha256": {
+    "evening-evidence.json": "4901504836865d2a4cc6576458eb624dc82b01dd6d5d36ec59fbf7e974aacfb0",
+    "../holding-nav-20261105/evening-evidence.json": "d6310f4a12005e7489363eb25ad2583fdb36d34e3300cf332ea571fcbc9417e1",
+    "../holding-nav-20261105/baselines-4.json": "eaaf73ade38357847b3a0da22fe375bbaa028ec4027a9ef7d57694d52a46f9dc"
+  },
+  "market_source_note": "行情主源东财仍返回 502；两晚 60 轮均由既有腾讯／新浪备用源完成 3/3，原错误保留。",
+  "minimum_repair_scope": [
+    "未发现这 3 只持仓的净值金额计算或重复累加缺陷，无需修改基准、金额计算、生产数据或部署。",
+    "017731 盘中估值源反复缺少完整字段；若另行处理，只核查现有东财／新浪响应与解析，不用旧值冒充本轮成功。",
+    "其他基金的官方接口超时已在下一槽恢复；本次不修改代码，不增加备用净值源。"
+  ],
+  "limitations": [
+    "依据已有 journal、当前只读数据库和 11-05 已保存快照回溯；未在两晚逐轮保存金额快照，不能还原逐只首次落库时刻。",
+    "重复采集结论基于同槽跳过日志、日期唯一性、旧记录不变及固定基准独立复算；未主动触发生产重复采集。",
+    "快照已过午夜；表中官方日收益属于 11-05，不标成 11-07 当日收益，亦不与境内 11-06 日收益混加。",
+    "7 只待确认基准继续阻断；手机真机和本轮浏览器验收未执行；不代表阶段 7 整体完成。",
+    "本次没有独立联网查询官方净值，以生产保存的官方历史响应为证据。"
+  ],
+  "production_mutations": []
+}

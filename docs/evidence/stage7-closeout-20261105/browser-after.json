@@ -1,0 +1,17 @@
+{
+  "checked_on": "2026-11-05",
+  "recorded_at_utc": "2026-11-05T10:45:36Z",
+  "verification_method": "读取用户现有 Chrome 模拟标签的 DevTools Application Cookie 表格",
+  "cookie_attributes": {
+    "name": "CF_Authorization",
+    "domain": "fund.55770517.xyz",
+    "path": "/",
+    "sameSite": "Lax",
+    "httpOnly": true,
+    "secure": true,
+    "expires_at_utc": "2026-11-06T10:37:56.973Z"
+  },
+  "logged_in_page": "/simulation",
+  "page_loaded": true,
+  "cookie_value_recorded": false
+}

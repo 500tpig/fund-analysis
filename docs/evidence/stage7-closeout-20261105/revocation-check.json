@@ -1,0 +1,39 @@
+{
+  "checked_on": "2026-11-05",
+  "recorded_at_utc": "2026-11-05T10:53:22Z",
+  "application": "fund-analysis",
+  "scope": "选定用户在该 Cloudflare 账户下的全部 Access 应用；当时应用列表仅 fund-analysis",
+  "operator": "用户在现有控制台执行吊销，本方经界面检查现有 Chrome 模拟标签",
+  "first_attempt": {
+    "revocation_executed": true,
+    "old_tab_closed": true,
+    "old_session_result": "未实测，不作为通过证据",
+    "reauthentication": "随后用户重新收码登录，模拟页正常，新 Cookie 属性已实测"
+  },
+  "second_attempt": {
+    "revocation_executed": true,
+    "same_simulation_tab_kept_open": true,
+    "request_action": "点击模拟页的重新读取模拟账户按钮",
+    "request_result": "Failed to fetch",
+    "cached_account_values_retained": true,
+    "http_status_observed": null,
+    "reload_action": "重载原模拟标签",
+    "reload_result": "进入 Cloudflare Access 登录流程",
+    "reload_window_title": "Sign in ・ Cloudflare Access",
+    "reload_host": "500tpig.cloudflareaccess.com",
+    "result": "通过原方案第 7 节 C3 标准：旧页接口读取失败，重载进入登录流程",
+    "reauthentication": {
+      "user_confirmed": true,
+      "ui_window_title": "模拟账户 · FundPilot",
+      "ui_path": "/simulation",
+      "ui_account_status": "运行中",
+      "ui_account_values_visible": true,
+      "ui_fetch_error_present": false
+    }
+  },
+  "limits": [
+    "未保存 Cookie、JWT 或验证码值；未记录登录跳转 URL 的查询参数。",
+    "未捕获本轮具体 HTTP 状态码；结论依据原页面错误和重载后的目标界面。",
+    "C4 的默认 24 小时到期观察仍未覆盖，按原方案属于非阻塞项。"
+  ]
+}

@@ -1,0 +1,159 @@
+{
+  "changed_window_holdings": [
+    {
+      "code": "024481",
+      "updated_at": "2026-11-05T18:00:02.433834+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:02.433834+08:00"
+    },
+    {
+      "code": "021528",
+      "updated_at": "2026-11-05T18:00:04.295761+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:04.295761+08:00"
+    },
+    {
+      "code": "006503",
+      "updated_at": "2026-11-05T18:00:05.789646+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:05.789646+08:00"
+    },
+    {
+      "code": "015060",
+      "updated_at": "2026-11-05T18:00:07.679704+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:07.679704+08:00"
+    },
+    {
+      "code": "027138",
+      "updated_at": "2026-11-05T18:00:08.853039+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:08.853039+08:00"
+    },
+    {
+      "code": "014674",
+      "updated_at": "2026-11-05T18:00:10.407359+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:10.407359+08:00"
+    },
+    {
+      "code": "016702",
+      "updated_at": "2026-11-05T18:00:11.553158+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:11.553158+08:00"
+    },
+    {
+      "code": "017731",
+      "updated_at": "2026-11-05T18:00:13.734503+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:13.734503+08:00"
+    },
+    {
+      "code": "002207",
+      "updated_at": "2026-11-05T18:00:15.945127+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:15.945127+08:00"
+    },
+    {
+      "code": "021740",
+      "updated_at": "2026-11-05T18:00:17.326370+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:17.326370+08:00"
+    },
+    {
+      "code": "018036",
+      "updated_at": "2026-11-05T18:00:18.441079+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:18.441079+08:00"
+    },
+    {
+      "code": "021277",
+      "updated_at": "2026-11-05T18:00:20.408139+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-03",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:20.408139+08:00"
+    },
+    {
+      "code": "016665",
+      "updated_at": "2026-11-05T18:00:21.528541+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-03",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:21.528541+08:00"
+    },
+    {
+      "code": "009860",
+      "updated_at": "2026-11-05T18:00:23.704848+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:23.704848+08:00"
+    },
+    {
+      "code": "014002",
+      "updated_at": "2026-11-05T18:00:24.875323+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-03",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:24.875323+08:00"
+    },
+    {
+      "code": "540010",
+      "updated_at": "2026-11-05T18:00:26.170799+08:00",
+      "amount_basis_source": "official_nav_ratio",
+      "nav_date": "2026-11-04",
+      "amount_matches_latest_nav_daily": true,
+      "daily_record_updated_at": "2026-11-05T18:00:26.170799+08:00"
+    }
+  ],
+  "data_source_runs_in_window": [
+    {
+      "source_key": "eastmoney_market_quote",
+      "job_type": "market_quote",
+      "status": "success",
+      "started_at": "2026-11-05T18:00:34.046068+08:00",
+      "completed_at": "2026-11-05T18:00:37.575602+08:00",
+      "row_count": 3
+    },
+    {
+      "source_key": "fund_intraday_composite",
+      "job_type": "fund_intraday_estimate",
+      "status": "success",
+      "started_at": "2026-11-05T18:00:01.008090+08:00",
+      "completed_at": "2026-11-05T18:00:34.034261+08:00",
+      "row_count": 23
+    },
+    {
+      "source_key": "eastmoney_fundmobapi",
+      "job_type": "fund_market_snapshot",
+      "status": "success",
+      "started_at": "2026-11-05T18:00:01.008090+08:00",
+      "completed_at": "2026-11-05T18:00:34.034261+08:00",
+      "row_count": 23
+    }
+  ],
+  "limitation": "验收前只留全行指纹，不能用此记录独立证明前后仅 updated_at 改变。"
+}

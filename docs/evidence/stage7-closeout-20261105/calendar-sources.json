@@ -1,0 +1,98 @@
+{
+  "checked_on": "2026-11-05",
+  "retrieval_tool": "SourceMux",
+  "supported_years_unchanged": [
+    2025,
+    2026
+  ],
+  "sources": [
+    {
+      "id": "us_calendar",
+      "title": "NYSE Group 2025, 2026 and 2027 Holiday and Early Closings Calendar",
+      "url": "https://ir.theice.com/press/news-details/2024/NYSE-Group-Announces-2025-2026-and-2027-Holiday-and-Early-Closings-Calendar/default.aspx",
+      "published_at": "2024-11-08",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "fa800c6c87e24933c8d32ae2f580df6322cd52370380183ad1947d8d57aad181"
+    },
+    {
+      "id": "hk_notice",
+      "title": "HKEX CT/077/26 Hong Kong Securities Market Holiday Schedule for Year 2027",
+      "url": "https://www.hkex.com.hk/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2026/SEHK_CT_077_2026Jun01162846?sc_lang=en",
+      "published_at": "2026-06-01",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "9b092d18f19034ec51d4980764edb9b62e15afac6e00a252d7d3035a1287beee"
+    },
+    {
+      "id": "cn_notice",
+      "title": "上交所 2026 年休市安排",
+      "url": "https://www.sse.com.cn/disclosure/dealinstruc/closed/c/c_20251222_10802510.shtml",
+      "published_at": "2025-12-22",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "b34c0b0941160f67e7b1576d02bbf6fd2b3977405be49b9208714814c095a50b"
+    },
+    {
+      "id": "cn_index",
+      "title": "上交所休市安排相关公告列表",
+      "url": "https://www.sse.com.cn/disclosure/dealinstruc/closed/list",
+      "published_at": null,
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "1d80a421597dc7fd10900bdd711143c1d09a180d94306cd0839ec6194f29986e"
+    }
+  ],
+  "US_STOCK": {
+    "source": "us_calendar",
+    "weekday_full_day_closures": [
+      "2027-01-01",
+      "2027-01-18",
+      "2027-02-15",
+      "2027-03-26",
+      "2027-05-31",
+      "2027-06-18",
+      "2027-07-05",
+      "2027-09-06",
+      "2027-11-25",
+      "2027-12-24"
+    ],
+    "early_close_dates": [
+      "2027-11-26"
+    ],
+    "early_close_local_time": "13:00 America/New_York (cash equities)"
+  },
+  "HK_STOCK": {
+    "source": "hk_notice",
+    "weekday_full_day_closures": [
+      "2027-01-01",
+      "2027-02-08",
+      "2027-02-09",
+      "2027-03-26",
+      "2027-03-29",
+      "2027-04-05",
+      "2027-05-13",
+      "2027-06-09",
+      "2027-07-01",
+      "2027-09-16",
+      "2027-10-01",
+      "2027-10-08",
+      "2027-12-27"
+    ],
+    "half_day_dates": [
+      "2027-02-05",
+      "2027-12-24",
+      "2027-12-31"
+    ]
+  },
+  "CN_STOCK": {
+    "sources": [
+      "cn_notice",
+      "cn_index"
+    ],
+    "status": "no_2027_official_schedule_obtained",
+    "latest_full_year_obtained": 2026,
+    "latest_listed_notice_date": "2026-09-17"
+  },
+  "limitations": [
+    "未取得 A 股 2027 年正式安排，不声称公告渠道已穷尽。",
+    "深交所检索返回弱匹配，未作为 2027 年日历证据。",
+    "未修改整日开闭市模型或启用半日市支持，未放开 2027 年运行覆盖。"
+  ]
+}
