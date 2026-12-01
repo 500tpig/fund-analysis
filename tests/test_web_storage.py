@@ -527,6 +527,16 @@ class EstimateAccuracyTest(unittest.TestCase):
             self.assertEqual(meta_all["007195"]["benchmark_name"], "中债综合财富(1年以下)指数收益率")
             self.assertEqual(meta_all["018147"]["market"], "GLOBAL")
             self.assertEqual(meta_all["008254"]["nav_disclosure_rule"], "unknown_rule")
+            self.assertEqual(meta_all["004103"]["fund_type"], "domestic_bond")
+            self.assertEqual(meta_all["004103"]["market"], "CN")
+            self.assertEqual(meta_all["004103"]["nav_disclosure_rule"], "cn_same_day_night")
+            self.assertEqual(meta_all["004103"]["benchmark_name"], "中证综合债指数收益率")
+            self.assertEqual(meta_all["025422"]["fund_type"], "domestic_hybrid")
+            self.assertEqual(meta_all["025422"]["market"], "CN")
+            self.assertEqual(meta_all["025422"]["nav_disclosure_rule"], "cn_same_day_night")
+            self.assertEqual(meta_all["008702"]["fund_type"], "domestic_commodity")
+            self.assertEqual(meta_all["008702"]["market"], "CN")
+            self.assertEqual(meta_all["008702"]["nav_disclosure_rule"], "cn_same_day_night")
 
     def test_metadata_profiles_do_not_replace_legacy_metadata_table(self) -> None:
         with tempfile.TemporaryDirectory() as root:
