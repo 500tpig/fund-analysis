@@ -272,6 +272,22 @@ class StrategyImportTest(SimulationStage7TestCase):
 class CycleExecutionTest(SimulationStage7TestCase):
     """周期受理、窗口边界与幂等。"""
 
+    def test_year_end_confirmation_without_next_calendar_freezes_no_cash(self) -> None:
+        service = self.service()
+        account_id = self.strategy_account(
+            service, effective_from=datetime.date(2026, 12, 30), seen=at(2026, 12, 30, 13)
+        )
+        self.seed_nav(service, day=datetime.date(2026, 12, 29))
+
+        result = service.run_cycle(account_id, now=at(2026, 12, 30, 14))
+
+        assert result is not None
+        run, = result["runs"]
+        item = self.item(service, run["id"])
+        self.assertEqual(item["reason_code"], "calendar_unknown")
+        self.assertEqual(run["accepted_count"], 0)
+        self.assertEqual(service.account_view(account_id)["balances"]["frozen"], "0.00")
+
     def test_cycle_accepts_order_within_window(self) -> None:
         service = self.service()
         account_id = self.strategy_account(service)

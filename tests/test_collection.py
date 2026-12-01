@@ -69,6 +69,8 @@ class CollectionTest(unittest.TestCase):
             "2026-10-01T21:35:00+08:00": "2026-10-01T21:30:00+08:00",  # US trades during CN holiday
             "2026-11-26T23:10:00+08:00": "2026-11-26T23:10:00+08:00",  # CN disclosure, US Thanksgiving
             "2026-11-28T00:35:00+08:00": "2026-11-28T00:30:00+08:00",  # winter US Friday
+            "2026-12-31T14:00:00+08:00": "2026-12-31T14:00:00+08:00",
+            "2026-12-31T23:52:00+08:00": "2026-12-31T23:50:00+08:00",
         }
         for stamp, expected in cases.items():
             with self.subTest(stamp=stamp):
@@ -76,8 +78,9 @@ class CollectionTest(unittest.TestCase):
                 slot = collection_slot(moment)
                 self.assertEqual(slot.isoformat() if slot else None, expected)
                 self.assertEqual(collection_slot(moment.astimezone(timezone.utc)), slot)
-        with self.assertRaisesRegex(ValueError, "not covered"):
-            collection_slot(datetime.fromisoformat("2027-01-04T10:00:00+08:00"))
+        for stamp in ("2027-01-01T00:10:00+08:00", "2027-01-04T10:00:00+08:00"):
+            with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "not covered: 2027"):
+                collection_slot(datetime.fromisoformat(stamp))
         with self.assertRaisesRegex(ValueError, "timezone"):
             collection_slot(datetime(2026, 9, 30))
 

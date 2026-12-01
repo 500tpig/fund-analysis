@@ -63,8 +63,11 @@ class TestTradingCalendar(unittest.TestCase):
     def test_rejects_unknown_calendar_and_uncovered_year(self) -> None:
         with self.assertRaisesRegex(ValueError, "unsupported trading calendar"):
             is_trading_day("UNKNOWN", date(2026, 9, 2))
-        with self.assertRaisesRegex(ValueError, "year is not covered"):
-            is_trading_day(CALENDAR_US_STOCK, date(2027, 1, 1))
+        for calendar in (CALENDAR_CN_STOCK, CALENDAR_HK_STOCK, CALENDAR_US_STOCK):
+            with self.subTest(calendar=calendar):
+                self.assertTrue(is_trading_day(calendar, date(2026, 12, 31)))
+                with self.assertRaisesRegex(ValueError, "year is not covered: 2027"):
+                    get_next_trading_day(calendar, date(2026, 12, 31))
 
 
 if __name__ == "__main__":
