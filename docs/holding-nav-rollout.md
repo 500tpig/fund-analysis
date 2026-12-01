@@ -1,9 +1,23 @@
 # 估值对账与持仓净值更新：发布与待确认项
 
-截至 2026-12-01，`ocvps` 已升级至 `20261201-holdings-sync-1`，`previous` 为 `20261201-nav-status-1`。
-12 月 1 日上午发布空涨幅与采集状态修复并单只对齐 `027138` 后，同日 16:15 经用户核对支付宝全部持有与近一周交易记录并确认，
-发布三只新增基金估值档案（`004103`、`025422`、`008702`）并完成全账户持仓同步（23 → 19 只：11 只正常更新、8 只在途／定投待确认、0 只异常受阻）。
+截至 2026-12-01，`ocvps` 已升级至 `20261201-holdings-entry-fix-1`，`previous` 为 `20261201-holdings-sync-1`。
+12 月 1 日 16:15 发布三只新增基金估值档案并完成全账户持仓同步（23 → 19 只：11 只正常更新、8 只在途／定投待确认、0 只异常受阻）后，
+同日 17:24 经用户授权发布持仓编辑冲突保护、重复采集校验、截图录入预览告警及 `basis_unconfirmed` 收益展示修复（`e0b68ff`、`e22f927`）。
 手机真机仍待验收，新确认基准的下一净值日自动推进待晚间官方披露后自然验证。
+
+## 2026-12-01 持仓与录入修复发布验收（`20261201-holdings-entry-fix-1`）
+
+2026-12-01 用户核对候选版本与包校验值后明确授权发布 `20261201-holdings-entry-fix-1` 到 `ocvps`，生产验收通过：
+
+- **发布基线与包核对**：严格基于 `20261201-holdings-sync-1` 仅叠加 `e0b68ff` 与 `e22f927` 范围（仅变更 `today_profit.py`、`api_payloads.py`、`app.py`、`holdings_entry.py`、`storage.py` 5 个后端文件、对应 2 个测试文件及 `frontend/dist/*`，无 SQLite schema 变更；包 SHA-256 `19534141e96915a00f7ff1b36375f3ec210c11835ccc081b738a0e6a36b44cea`）。发布前自动生成一致性备份 `pre-20261201-holdings-entry-fix-1.db`，`current` 切至 `20261201-holdings-entry-fix-1`、`previous` 保留 `20261201-holdings-sync-1`。
+- **修复口径与接口验收**：
+  - `GET /api/holdings` 19 行均已携带 `holding_updated_at`。
+  - `GET /api/funds` 中 `008702`（`blocked:basis_unconfirmed`、`4,000.00`）继续排除于 `verifiable`（维持 `7/19`、`43,104.66`、`-254.90`），同时保留有效 `estimate_scenario` 并在行内 `daily_profit`（`-25.20`）与 `display_session`（`8/19`、`47,104.66`、`-280.10`）正确展示。
+  - 只读 `POST /api/holdings/entry/preview` 验证重录活跃基准持仓 `009860` 标为 `action=update`、`invalidates_nav_baseline=true`（`keep_count=0`）并返回基准作废告警。
+- **采集幂等、自然推进与服务验收**：连续执行两次手动完整采集，两次退出码均为 0（官方净值 19/19、持仓更新 11/11、盘中估算 19/19、市场行情 3/3，失败 0）。首次采集适逢 `017731` 披露 `2026-11-30` 官方净值 `3.0717`，自然推进至 `2,451.30` 元（日收益 `+84.75`，总金额由 `112,478.25` 元更新为 `112,563.00` 元、持有盈亏 `-14,066.21` 元）；第二次采集日记录保持 313 条未累加，其余 18 只未变净值持仓 `updated_at` 保持不变。313 条 `holding_nav_daily` 全量 Decimal 复算 0 误差。生产 ARM Python 3.12 全量 416 项测试通过；经 SSH 隧道验证四页（390px 视口）无横向溢出与浏览器错误；`fund-analysis.service`、`fund-analysis-collect.timer`、`fund-analysis-simulation.timer` 均为 `active`；`simulation.db` 前后 SHA-256 完全一致（`591044ae00fea478ae1c237fffa2d6ffe82623c4408a665d4d2417693b64034f`）；主库、模拟库及 `pre-20261201-holdings-entry-fix-1.db`、`post-20261201-holdings-entry-fix-1-verified.db` `integrity_check` 均为 `ok`。
+- **回滚方案与验收边界**：无 schema 变更，可按 [README 回滚说明](../README.md#备份与回滚) 将 `current` 切回 `previous`（`20261201-holdings-sync-1`），或先保留现场快照再从 `pre-20261201-holdings-entry-fix-1.db` 恢复（模拟库不动）。手机真机验收及 `2026-11-30` 新基准下一净值日自然推进待晚间披露与真机操作后确认；线上未配置 OCR 环境变量，识图上传预期返回 `503`。
+
+[持仓与录入修复验收证据](evidence/holding-nav-20261201-entry-fix/production-acceptance.json)
 
 ## 2026-12-01 全账户持仓同步与档案补齐验收
 

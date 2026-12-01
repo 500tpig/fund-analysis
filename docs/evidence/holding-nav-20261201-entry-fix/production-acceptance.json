@@ -1,0 +1,175 @@
+{
+  "audited_at": "2026-12-01T17:28:04.129457+08:00",
+  "release_id": "20261201-holdings-entry-fix-1",
+  "previous_release_id": "20261201-holdings-sync-1",
+  "package_sha256": "19534141e96915a00f7ff1b36375f3ec210c11835ccc081b738a0e6a36b44cea",
+  "source_commits": [
+    "e0b68ff",
+    "e22f927"
+  ],
+  "simulation_db_sha256_before_and_after": "591044ae00fea478ae1c237fffa2d6ffe82623c4408a665d4d2417693b64034f",
+  "integrity_check": {
+    "main": "ok",
+    "sim": "ok",
+    "pre_release_backup": "ok",
+    "post_verified_backup": "ok"
+  },
+  "arm_tests": {
+    "passed": 416,
+    "status": "ok"
+  },
+  "table_counts": {
+    "holdings": 19,
+    "holding_nav_baselines": 42,
+    "holding_nav_daily": 313,
+    "fund_unit_nav_observations": 477,
+    "fund_official_daily_profit": 500,
+    "fund_estimate_daily_accuracy": 21686,
+    "transactions": 11,
+    "fund_valuation_profiles": 29
+  },
+  "active_baseline_status_summary": {
+    "blocked:basis_unconfirmed": 8,
+    "ready": 11
+  },
+  "daily_rows_total": 313,
+  "daily_recalc_mismatches": [],
+  "api_summary": {
+    "holding_count": 19,
+    "total_amount": 112563.0,
+    "total_holding_profit": -14066.21,
+    "verifiable": {
+      "profit": -254.9,
+      "rate_pct": -0.5914,
+      "count": 7,
+      "amount": 43104.66,
+      "amount_coverage_pct": 38.2938
+    },
+    "display_session": {
+      "date": "2026-12-01",
+      "is_today": true,
+      "mode": "today",
+      "profit": -280.1,
+      "rate_pct": -0.5946,
+      "count": 8,
+      "total": 19,
+      "amount": 47104.66,
+      "official_count": 0,
+      "estimate_count": 8,
+      "updated_at": "2026-12-01 15:30"
+    },
+    "quote_coverage": {
+      "count": 19,
+      "total": 19,
+      "amount": 112563.0,
+      "amount_pct": 100.0
+    },
+    "amount_basis_coverage": {
+      "count": 11,
+      "total": 19,
+      "amount": 64442.56,
+      "amount_pct": 57.2502
+    },
+    "verifiable_coverage": {
+      "count": 7,
+      "total": 19,
+      "amount": 43104.66,
+      "amount_pct": 38.2938
+    }
+  },
+  "spot_checks": {
+    "008702_basis_unconfirmed_display": {
+      "daily_profit": -25.2,
+      "today_profit_included": false,
+      "estimate_scenario": {
+        "amount": -25.2,
+        "kind": "estimate",
+        "return_date": "2026-12-01",
+        "source": "eastmoney_fund_core_diy",
+        "basis_amount": 4000.0,
+        "basis_status": "unknown",
+        "included": false,
+        "reason_codes": [
+          "amount_basis_unknown",
+          "basis_unconfirmed"
+        ],
+        "return_pct": -0.63
+      },
+      "nav_tracking_reason": "basis_unconfirmed"
+    },
+    "017731_natural_advance_during_collect": {
+      "amount": 2451.3,
+      "amount_nav_date": "2026-11-30",
+      "daily_profit": 84.75,
+      "holding_profit": -948.7
+    },
+    "all_holdings_have_updated_at": true,
+    "unchanged_holdings_updated_at_preserved_across_collects": 18
+  },
+  "recent_data_source_runs": [
+    {
+      "job_type": "market_quote",
+      "status": "success",
+      "row_count": 3,
+      "error_message": null,
+      "started_at": "2026-12-01T17:27:06.756715+08:00",
+      "completed_at": "2026-12-01T17:27:08.801343+08:00"
+    },
+    {
+      "job_type": "fund_intraday_estimate",
+      "status": "success",
+      "row_count": 19,
+      "error_message": null,
+      "started_at": "2026-12-01T17:26:32.139018+08:00",
+      "completed_at": "2026-12-01T17:27:06.740049+08:00"
+    },
+    {
+      "job_type": "holding_nav_update",
+      "status": "success",
+      "row_count": 11,
+      "error_message": null,
+      "started_at": "2026-12-01T17:26:32.139018+08:00",
+      "completed_at": "2026-12-01T17:27:06.740049+08:00"
+    },
+    {
+      "job_type": "fund_market_snapshot",
+      "status": "success",
+      "row_count": 19,
+      "error_message": null,
+      "started_at": "2026-12-01T17:26:32.139018+08:00",
+      "completed_at": "2026-12-01T17:27:06.740049+08:00"
+    },
+    {
+      "job_type": "market_quote",
+      "status": "success",
+      "row_count": 3,
+      "error_message": null,
+      "started_at": "2026-12-01T17:26:01.637669+08:00",
+      "completed_at": "2026-12-01T17:26:05.770984+08:00"
+    },
+    {
+      "job_type": "fund_intraday_estimate",
+      "status": "success",
+      "row_count": 19,
+      "error_message": null,
+      "started_at": "2026-12-01T17:25:31.940679+08:00",
+      "completed_at": "2026-12-01T17:26:01.614627+08:00"
+    },
+    {
+      "job_type": "holding_nav_update",
+      "status": "success",
+      "row_count": 11,
+      "error_message": null,
+      "started_at": "2026-12-01T17:25:31.940679+08:00",
+      "completed_at": "2026-12-01T17:26:01.614627+08:00"
+    },
+    {
+      "job_type": "fund_market_snapshot",
+      "status": "success",
+      "row_count": 19,
+      "error_message": null,
+      "started_at": "2026-12-01T17:25:31.940679+08:00",
+      "completed_at": "2026-12-01T17:26:01.614627+08:00"
+    }
+  ]
+}
