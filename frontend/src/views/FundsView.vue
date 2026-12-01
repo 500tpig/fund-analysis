@@ -26,6 +26,7 @@ import FundDetailDrawer from '@/components/FundDetailDrawer.vue'
 import FundDetailPanel from '@/components/FundDetailPanel.vue'
 import FundIdentityHeader from '@/components/FundIdentityHeader.vue'
 import HeroMetrics, { type HeroMetric } from '@/components/HeroMetrics.vue'
+import MarketLinkageDrawer from '@/components/MarketLinkageDrawer.vue'
 import MarketQuoteStrip from '@/components/MarketQuoteStrip.vue'
 import PortfolioAnalysisPanel from '@/components/PortfolioAnalysisPanel.vue'
 import MarketValue from '@/components/MarketValue.vue'
@@ -97,6 +98,8 @@ let checkTimer: ReturnType<typeof setInterval> | null = null
 
 const searchQuery = ref('')
 const statusFilter = ref<IntradayFilter>('all')
+const marketFilterSymbol = ref<string | null>(null)
+const marketDrawerOpen = ref(false)
 const mobileSearchOpen = ref(false)
 
 const selectedFund = ref<HoldingRow | null>(null)
@@ -219,8 +222,13 @@ function toggleSort(field: SortField) {
 
 const displayRows = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
+  const activeSymbol = marketFilterSymbol.value
   const rows = (funds.value?.rows ?? []).filter((row) => {
     if (!matchesIntradayFilter(row, statusFilter.value)) return false
+    if (activeSymbol) {
+      const symbols = row.market_linkage?.filter_symbols ?? []
+      if (!symbols.includes(activeSymbol)) return false
+    }
     if (!query) return true
     return (
       row.name.toLowerCase().includes(query)
@@ -639,15 +647,32 @@ const sortLabel = computed(() => {
   return `${labels[sortField.value]} · ${sortOrder.value === 'asc' ? '升序' : '降序'}`
 })
 
+const activeMarketFilterLabel = computed(() => {
+  const sym = marketFilterSymbol.value
+  if (!sym) return null
+  const item = funds.value?.market_quotes?.items?.find((q) => q.symbol === sym)
+  return item?.short_name || item?.name || sym
+})
+
+function toggleMarketFilter(symbol: string): void {
+  marketFilterSymbol.value = marketFilterSymbol.value === symbol ? null : symbol
+}
+
+function clearMarketFilter(): void {
+  marketFilterSymbol.value = null
+}
+
 const hasActiveFilterOrSort = computed(() => (
   Boolean(searchQuery.value.trim())
   || statusFilter.value !== 'all'
+  || marketFilterSymbol.value !== null
   || sortField.value !== null
 ))
 
 function resetFiltersAndSort() {
   searchQuery.value = ''
   statusFilter.value = 'all'
+  marketFilterSymbol.value = null
   sortField.value = null
   sortOrder.value = null
   mobileSearchOpen.value = false
@@ -746,7 +771,13 @@ function closeMobileSearch() {
 
     <HeroMetrics :items="heroItems" />
 
-    <MarketQuoteStrip :quotes="funds?.market_quotes" />
+    <MarketQuoteStrip
+      :quotes="funds?.market_quotes"
+      :linkage="funds?.market_linkage"
+      :active-symbol="marketFilterSymbol"
+      @select-symbol="toggleMarketFilter"
+      @open-drawer="marketDrawerOpen = true"
+    />
 
     <div class="funds-split">
       <section
@@ -858,6 +889,19 @@ function closeMobileSearch() {
           </template>
 
           <template #meta>
+            <button
+              v-if="activeMarketFilterLabel"
+              type="button"
+              class="market-filter-pill ui-press"
+              :aria-label="`清除行情关联筛选：${activeMarketFilterLabel}`"
+              @click="clearMarketFilter"
+            >
+              <span>关联：{{ activeMarketFilterLabel }} · {{ displayRows.length }} 只</span>
+              <X
+                class="h-3.5 w-3.5 shrink-0"
+                :stroke-width="1.75"
+              />
+            </button>
             <span class="valuation-desktop-only">{{ inventoryLabel(funds?.rows ?? [], displayRows) }}</span>
             <div
               v-if="sortField"
@@ -1238,7 +1282,16 @@ function closeMobileSearch() {
     <PortfolioAnalysisPanel
       v-if="funds?.portfolio_analysis"
       :analysis="funds.portfolio_analysis"
+      :market-linkage="funds.market_linkage"
       :has-fund-holdings="(funds.summary.fund_holding_count ?? 0) > 0"
+    />
+
+    <MarketLinkageDrawer
+      v-model:show="marketDrawerOpen"
+      :quotes="funds?.market_quotes"
+      :linkage="funds?.market_linkage"
+      :active-symbol="marketFilterSymbol"
+      @select-symbol="toggleMarketFilter"
     />
 
     <FundDetailDrawer
@@ -1251,6 +1304,27 @@ function closeMobileSearch() {
 </template>
 
 <style scoped>
+.market-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.market-filter-pill:hover {
+  background: var(--bg-elevated-hover);
+}
+
 @media (max-width: 768px) {
   .valuation-desktop-only {
     display: none !important;

@@ -26,6 +26,7 @@ import {
   formatNav,
   formatPercent,
   signedMoney,
+  signedState,
   valueStateClass,
 } from '@/shared/formatters'
 import { accuracyReason, navTrackingReason, kindLabel, measurementReasons, rowEstimateView, rowTodayDisplay } from '@/shared/todayProfit'
@@ -264,11 +265,70 @@ function formatDisclosureRule(rule?: string | null): string {
 }
 
 function defaultBenchmarkForRow(row: HoldingRow): SelectedBenchmarkCode {
+  const linkageCode = row.market_linkage?.default_perf_benchmark?.trim() || ''
+  if (linkageCode && PERFORMANCE_BENCHMARKS.some((item) => item.code === linkageCode)) {
+    return linkageCode as SelectedBenchmarkCode
+  }
   const mapped = row.benchmark_code?.trim() || ''
   if (PERFORMANCE_BENCHMARKS.some((item) => item.code === mapped)) {
     return mapped as SelectedBenchmarkCode
   }
   return ''
+}
+
+const performanceRelativeSummary = computed(() => {
+  const perf = performance.value
+  const linkage = props.fund?.market_linkage
+  if (!perf?.benchmark || perf.benchmark.code !== selectedBenchmark.value) return null
+  const benchmarkByDate = new Map(perf.benchmark.points.map((point) => [point.date, point.raw_value]))
+  const commonPoints = perf.points.filter((point) => benchmarkByDate.has(point.date))
+  if (commonPoints.length < 2) return null
+  const first = commonPoints[0]!
+  const last = commonPoints[commonPoints.length - 1]!
+  const bmStart = benchmarkByDate.get(first.date)
+  const bmEnd = benchmarkByDate.get(last.date)
+  if (first.raw_value <= 0 || bmStart == null || bmStart <= 0 || bmEnd == null) return null
+  const fundReturn = (last.raw_value / first.raw_value - 1) * 100
+  const bmReturn = (bmEnd / bmStart - 1) * 100
+  const isDefaultMatched = perf.benchmark.code === linkage?.default_perf_benchmark
+  const eligible = Boolean(linkage?.excess_return_eligible && isDefaultMatched)
+  const diff = eligible ? Number((fundReturn - bmReturn).toFixed(2)) : null
+  return {
+    startDate: first.date,
+    endDate: last.date,
+    fundReturn,
+    bmReturn,
+    bmName: perf.benchmark.name,
+    eligible,
+    diff,
+    note: isDefaultMatched
+      ? (linkage?.excess_return_note ?? null)
+      : '自选对比基准仅供参考，未按汇率或复合权重折算',
+  }
+})
+
+function formatLinkagePrice(value: number | null, decimals = 2): string {
+  if (value == null) return '—'
+  return value.toLocaleString('zh-CN', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })
+}
+
+function linkageDotClass(item: { status: string; session_status: string }): string {
+  if (item.status === 'failed' || item.status === 'stale' || item.status === 'missing') {
+    return 'is-warning'
+  }
+  if (item.session_status === 'trading') return 'is-live'
+  return 'is-muted'
+}
+
+function linkageRoleLabel(role: string, trackingKind: string, weightPct: number | null): string {
+  const weight = weightPct != null ? ` ${weightPct}%` : ''
+  if (role === 'eod_reference') return `日终基准${weight}`
+  const prefix = trackingKind === 'passive_track' ? '被动跟踪' : '主动基准'
+  if (role === 'secondary') return `次基准${weight}`
+  return `${prefix}${weight}`
 }
 
 function resetDetail(): void {
@@ -574,8 +634,157 @@ function selectCurveTab(value: string): void {
             <span>{{ formatMonthDay(performance.start_date) }} 至 {{ formatMonthDay(performance.end_date) }}</span>
             <span>{{ sourceDisplayName(performance.source) }}</span>
           </p>
+          <div
+            v-if="performanceRelativeSummary"
+            class="linkage-relative-bar"
+          >
+            <div class="linkage-relative-bar__row font-numeric">
+              <span>{{ formatMonthDay(performanceRelativeSummary.startDate) }} 至 {{ formatMonthDay(performanceRelativeSummary.endDate) }} · 本基金 {{ formatPercent(performanceRelativeSummary.fundReturn) }} · {{ performanceRelativeSummary.bmName }} {{ formatPercent(performanceRelativeSummary.bmReturn) }}</span>
+              <span
+                v-if="performanceRelativeSummary.eligible && performanceRelativeSummary.diff != null"
+                :class="valueStateClass(signedState(performanceRelativeSummary.diff))"
+              >
+                相对基准 {{ performanceRelativeSummary.diff > 0 ? '+' : '' }}{{ performanceRelativeSummary.diff.toFixed(2) }} 百分点
+              </span>
+            </div>
+            <p
+              v-if="performanceRelativeSummary.note"
+              class="linkage-relative-bar__note"
+            >
+              {{ performanceRelativeSummary.note }}
+            </p>
+          </div>
         </div>
       </section>
+    </section>
+
+    <section
+      v-if="fund.is_fund_asset && fund.market_linkage"
+      class="detail-linkage-section"
+      aria-label="关联行情与日期对照"
+    >
+      <div class="detail-linkage-section__header">
+        <h3 class="detail-linkage-section__title">
+          关联行情与日期对照
+        </h3>
+        <span class="detail-linkage-section__badge">
+          {{
+            fund.market_linkage.status === 'linked'
+              ? '已核验实时关联'
+              : fund.market_linkage.status === 'eod_only'
+                ? '仅日终收盘（非盘中）'
+                : '实时指数未知'
+          }}
+        </span>
+      </div>
+
+      <div
+        v-if="fund.market_linkage.components.length"
+        class="detail-linkage-list"
+      >
+        <article
+          v-for="comp in fund.market_linkage.components"
+          :key="comp.symbol"
+          class="detail-linkage-item"
+        >
+          <div class="detail-linkage-item__top">
+            <div class="detail-linkage-item__title">
+              <span
+                class="detail-linkage-dot"
+                :class="linkageDotClass(comp)"
+              />
+              <span class="detail-linkage-item__name">{{ comp.name }}</span>
+              <span class="detail-linkage-item__role font-numeric">
+                {{ linkageRoleLabel(comp.role, comp.tracking_kind, comp.weight_pct) }}
+              </span>
+            </div>
+            <div class="detail-linkage-item__nums font-numeric">
+              <span class="detail-linkage-item__price">{{ formatLinkagePrice(comp.last_price, comp.decimals) }}</span>
+              <span
+                class="detail-linkage-item__pct"
+                :class="valueStateClass(comp.status === 'missing' ? 'muted' : signedState(comp.change_pct))"
+              >{{ formatPercent(comp.change_pct) }}</span>
+            </div>
+          </div>
+          <div class="detail-linkage-item__meta font-numeric">
+            <span>{{ comp.date_alignment.label }}</span>
+            <span>
+              {{ comp.session_label }}
+              <template v-if="comp.quote_cadence !== 'eod' && comp.quoted_at"> · {{ formatDateTime(comp.quoted_at, '—') }}</template>
+              · {{ sourceDisplayName(comp.source, true) }}
+            </span>
+          </div>
+          <p class="detail-linkage-item__note">
+            {{ comp.note }}
+          </p>
+          <p
+            v-if="comp.warning"
+            class="detail-linkage-item__warn"
+          >
+            {{ comp.warning }}
+          </p>
+        </article>
+      </div>
+
+      <p
+        v-else
+        class="detail-linkage-unknown"
+      >
+        {{ fund.market_linkage.unknown_reason || '暂无公开免费行情源，保留未知' }}
+      </p>
+
+      <div
+        v-if="fund.market_linkage.fx_references.length"
+        class="detail-linkage-fx-wrap"
+      >
+        <div
+          v-for="fx in fund.market_linkage.fx_references"
+          :key="fx.currency"
+          class="detail-linkage-fx"
+        >
+          <div class="detail-linkage-fx__head">
+            <span class="detail-linkage-fx__pair">{{ fx.pair }} 必要汇率参考</span>
+            <span class="detail-linkage-fx__role">{{ fx.role === 'primary' ? '主要折算' : '次要折算' }}</span>
+          </div>
+          <div class="detail-linkage-fx__grid font-numeric">
+            <div class="detail-linkage-fx__cell">
+              <span class="detail-linkage-fx__label">09:15 中间价</span>
+              <span class="detail-linkage-fx__val">
+                {{ formatLinkagePrice(fx.parity.last_price, fx.parity.decimals) }}
+                <em :class="valueStateClass(fx.parity.status === 'missing' ? 'muted' : signedState(fx.parity.change_pct))">
+                  {{ formatPercent(fx.parity.change_pct) }}
+                </em>
+              </span>
+              <span class="detail-linkage-fx__time">
+                {{ fx.parity.quoted_at ? formatDateTime(fx.parity.quoted_at, '—') : '未记录' }} · {{ sourceDisplayName(fx.parity.source, true) }}
+              </span>
+              <span
+                v-if="fx.parity.warning"
+                class="detail-linkage-item__warn"
+              >{{ fx.parity.warning }}</span>
+            </div>
+            <div class="detail-linkage-fx__cell">
+              <span class="detail-linkage-fx__label">离岸参考</span>
+              <span class="detail-linkage-fx__val">
+                {{ formatLinkagePrice(fx.spot.last_price, fx.spot.decimals) }}
+                <em :class="valueStateClass(fx.spot.status === 'missing' ? 'muted' : signedState(fx.spot.change_pct))">
+                  {{ formatPercent(fx.spot.change_pct) }}
+                </em>
+              </span>
+              <span class="detail-linkage-fx__time">
+                {{ fx.spot.quoted_at ? formatDateTime(fx.spot.quoted_at, '—') : '未记录' }} · {{ sourceDisplayName(fx.spot.source, true) }}
+              </span>
+              <span
+                v-if="fx.spot.warning"
+                class="detail-linkage-item__warn"
+              >{{ fx.spot.warning }}</span>
+            </div>
+          </div>
+          <p class="detail-linkage-item__note">
+            {{ fx.note }}
+          </p>
+        </div>
+      </div>
     </section>
 
     <section class="compare-sheet">
@@ -922,6 +1131,200 @@ function selectCurveTab(value: string): void {
 </template>
 
 <style scoped>
+.linkage-relative-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.linkage-relative-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--text-primary);
+}
+
+.linkage-relative-bar__note {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.detail-linkage-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.detail-linkage-section__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.detail-linkage-section__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.detail-linkage-section__badge {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.detail-linkage-list,
+.detail-linkage-fx-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.detail-linkage-item,
+.detail-linkage-fx {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+}
+
+.detail-linkage-item__top,
+.detail-linkage-fx__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.detail-linkage-item__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.detail-linkage-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.detail-linkage-dot.is-live {
+  color: var(--status-live);
+}
+
+.detail-linkage-dot.is-warning {
+  color: var(--status-warning);
+}
+
+.detail-linkage-dot.is-muted {
+  color: var(--text-tertiary);
+}
+
+.detail-linkage-item__name,
+.detail-linkage-fx__pair {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.detail-linkage-item__role,
+.detail-linkage-fx__role {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.detail-linkage-item__nums {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.detail-linkage-item__price {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.detail-linkage-item__pct {
+  font-weight: 500;
+}
+
+.detail-linkage-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+.detail-linkage-item__note,
+.detail-linkage-unknown {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+.detail-linkage-item__warn {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--status-warning);
+}
+
+.detail-linkage-fx__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.detail-linkage-fx__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+}
+
+.detail-linkage-fx__label,
+.detail-linkage-fx__time {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.detail-linkage-fx__val {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.detail-linkage-fx__val em {
+  font-style: normal;
+  font-size: 12px;
+}
+
 .curve-touch-hint {
   display: none;
 }
@@ -930,7 +1333,27 @@ function selectCurveTab(value: string): void {
   display: none;
 }
 
+@media (prefers-color-scheme: light) {
+  .linkage-relative-bar,
+  .detail-linkage-item,
+  .detail-linkage-fx {
+    background: var(--bg-canvas);
+  }
+
+  .detail-linkage-fx__cell {
+    background: var(--bg-surface);
+  }
+}
+
 @media (max-width: 768px) {
+  .detail-linkage-section {
+    padding-top: 20px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .detail-linkage-fx__grid {
+    grid-template-columns: 1fr;
+  }
   .fund-detail-panel {
     gap: 20px;
     min-width: 0;

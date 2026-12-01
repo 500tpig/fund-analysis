@@ -5,6 +5,7 @@ import { fetchPortfolioRisk } from '@/api/client'
 import type {
   PortfolioAnalysis,
   PortfolioBreakdown,
+  PortfolioMarketLinkage,
   PortfolioRiskResponse,
 } from '@/api/types'
 import MarketValue from '@/components/MarketValue.vue'
@@ -14,6 +15,7 @@ import { formatPercent } from '@/shared/formatters'
 
 const props = defineProps<{
   analysis: PortfolioAnalysis
+  marketLinkage?: PortfolioMarketLinkage | null
   hasFundHoldings: boolean
 }>()
 
@@ -187,6 +189,47 @@ function formatCorr(value: number | null): string {
             </p>
           </article>
         </div>
+
+        <article
+          v-if="marketLinkage"
+          class="portfolio-analysis__card"
+        >
+          <header class="portfolio-analysis__card-head">
+            <h3>基准指数集中度（已核验口径）</h3>
+            <p>
+              已实时关联 {{ marketLinkage.coverage.linked_count }}/{{ marketLinkage.coverage.total_count }} 只（{{ formatPercent(marketLinkage.coverage.linked_weight_pct, { signed: false }) }}），其余保留未知；非季度底层持仓穿透
+            </p>
+          </header>
+          <ul
+            v-if="marketLinkage.index_groups.length"
+            class="portfolio-analysis__bars"
+          >
+            <li
+              v-for="group in marketLinkage.index_groups"
+              :key="group.symbol"
+            >
+              <div class="portfolio-analysis__bar-row">
+                <span class="portfolio-analysis__bar-label">{{ group.name }}（{{ group.holding_count }} 只）</span>
+                <span class="font-numeric">{{ formatPercent(group.weight_pct, { signed: false }) }}</span>
+              </div>
+              <div
+                class="weight-bar__track portfolio-analysis__track"
+                :aria-label="`${group.name} ${formatPercent(group.weight_pct, { signed: false })}`"
+              >
+                <div
+                  class="weight-bar__fill"
+                  :style="{ width: barWidth(group.weight_pct) }"
+                />
+              </div>
+            </li>
+          </ul>
+          <p
+            v-else
+            class="portfolio-analysis__empty"
+          >
+            暂无可核验的实时基准关联
+          </p>
+        </article>
 
         <div class="portfolio-analysis__split">
           <article class="portfolio-analysis__card">

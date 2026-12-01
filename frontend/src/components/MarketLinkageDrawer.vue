@@ -1,0 +1,832 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { AlertTriangle, Filter } from '@lucide/vue'
+
+import type {
+  MarketLinkageQuoteSummary,
+  MarketQuoteItem,
+  MarketQuotesResponse,
+  PortfolioMarketLinkage,
+  ValueState,
+} from '@/api/types'
+import Drawer from '@/components/ui/Drawer.vue'
+import { sourceDisplayName } from '@/shared/dataStatus'
+import {
+  formatDateTime,
+  formatMoney,
+  formatMonthDay,
+  formatPercent,
+  signedState,
+  valueStateClass,
+} from '@/shared/formatters'
+
+const props = defineProps<{
+  show: boolean
+  quotes: MarketQuotesResponse | null | undefined
+  linkage: PortfolioMarketLinkage | null | undefined
+  activeSymbol?: string | null
+}>()
+
+const emit = defineEmits<{
+  'update:show': [value: boolean]
+  'select-symbol': [symbol: string]
+  close: []
+}>()
+
+const visible = computed({
+  get: () => props.show,
+  set: (value: boolean) => emit('update:show', value),
+})
+
+const quotesBySymbol = computed(() => {
+  const map = new Map<string, MarketQuoteItem>()
+  for (const item of props.quotes?.items ?? []) {
+    map.set(item.symbol, item)
+  }
+  return map
+})
+
+const linkedCountBySymbol = computed(() => {
+  const map = new Map<string, number>()
+  for (const g of props.linkage?.index_groups ?? []) {
+    map.set(g.symbol, g.holding_count)
+  }
+  for (const fx of props.linkage?.fx_groups ?? []) {
+    map.set(fx.parity_symbol, fx.holding_count)
+    map.set(fx.spot_symbol, fx.holding_count)
+  }
+  return map
+})
+
+const marketSections = computed(() => {
+  const definitions = [
+    {
+      key: 'cn',
+      title: 'A 股与商品',
+      symbols: ['CSI_ALL_SHARE', 'CSI_DIGITAL_ECON', 'AU9999', 'CSI_DIV_LOW_VOL', 'CSI_BANKS'],
+    },
+    {
+      key: 'hk',
+      title: '港股与港股通',
+      symbols: ['CSI_HKC_INTERNET', 'HSI'],
+    },
+    {
+      key: 'us',
+      title: '美股',
+      symbols: ['NDX'],
+    },
+  ]
+  return definitions
+    .map((sec) => ({
+      ...sec,
+      items: sec.symbols
+        .map((sym) => quotesBySymbol.value.get(sym))
+        .filter((item): item is MarketQuoteItem => Boolean(item)),
+    }))
+    .filter((sec) => sec.items.length > 0)
+})
+
+function formatQuotePrice(item: { last_price: number | null; decimals?: number }): string {
+  if (item.last_price == null) return '—'
+  const dec = item.decimals ?? 2
+  return item.last_price.toLocaleString('zh-CN', {
+    minimumFractionDigits: dec,
+    maximumFractionDigits: dec,
+  })
+}
+
+function quoteState(item: { change_pct: number | null; status: string }): ValueState {
+  if (item.status === 'missing') return 'muted'
+  return signedState(item.change_pct)
+}
+
+function sessionDotClass(item: { status: string; session_status: string }): string {
+  if (item.status === 'failed' || item.status === 'stale' || item.status === 'missing') {
+    return 'is-warning'
+  }
+  if (item.session_status === 'trading') return 'is-live'
+  return 'is-muted'
+}
+
+function quoteTimeLabel(item: Pick<MarketLinkageQuoteSummary, 'quoted_at' | 'trade_date' | 'quote_cadence'>): string {
+  if (item.quote_cadence === 'eod') {
+    return item.trade_date ? `${formatMonthDay(item.trade_date)} 日终` : '暂无日期'
+  }
+  if (item.quoted_at) return formatDateTime(item.quoted_at, '时间未知')
+  if (item.trade_date) return formatMonthDay(item.trade_date)
+  return '未记录'
+}
+
+function barWidth(weight: number | null | undefined): string {
+  if (weight == null || weight <= 0) return '0%'
+  return `${Math.min(weight, 100)}%`
+}
+
+function chooseSymbol(symbol: string): void {
+  emit('select-symbol', symbol)
+  emit('update:show', false)
+}
+</script>
+
+<template>
+  <Drawer
+    v-model:show="visible"
+    title="市场与持仓关联"
+    width="clamp(600px, 44vw, 760px)"
+    @close="emit('close')"
+  >
+    <template #header>
+      <div class="min-w-0 pr-4">
+        <h2 class="truncate text-[20px] font-medium leading-7">
+          市场与持仓关联
+        </h2>
+        <p
+          v-if="linkage"
+          class="mt-1 text-[12px] leading-[18px] text-(--text-secondary) font-numeric"
+        >
+          已实时关联 {{ linkage.coverage.linked_count }}/{{ linkage.coverage.total_count }} 只（{{ formatPercent(linkage.coverage.linked_weight_pct, { signed: false }) }}）
+          · 其余 {{ linkage.coverage.unlinked_realtime_count }} 只保留未知或仅日终
+        </p>
+      </div>
+    </template>
+
+    <div class="linkage-drawer">
+      <p
+        v-if="linkage?.basis_note"
+        class="linkage-drawer__note"
+      >
+        {{ linkage.basis_note }}
+      </p>
+
+      <!-- 1. 按基准指数的持仓集中度 -->
+      <section
+        v-if="linkage?.index_groups.length"
+        class="linkage-card"
+      >
+        <header class="linkage-card__head">
+          <h3>已核验基准集中度</h3>
+          <p>按持仓金额归组 · 点击筛选关联持仓</p>
+        </header>
+        <ul class="linkage-index-list">
+          <li
+            v-for="group in linkage.index_groups"
+            :key="group.symbol"
+          >
+            <button
+              type="button"
+              class="linkage-index-btn ui-press"
+              :class="activeSymbol === group.symbol ? 'is-active' : ''"
+              @click="chooseSymbol(group.symbol)"
+            >
+              <div class="linkage-index-btn__top">
+                <div class="linkage-index-btn__title">
+                  <span
+                    class="linkage-dot"
+                    :class="sessionDotClass(group.quote)"
+                  />
+                  <span class="linkage-index-btn__name">{{ group.name }}</span>
+                  <span class="linkage-pill font-numeric">{{ group.holding_count }} 只</span>
+                </div>
+                <div class="linkage-index-btn__nums font-numeric">
+                  <span
+                    class="linkage-index-btn__pct"
+                    :class="valueStateClass(quoteState(group.quote))"
+                  >{{ formatPercent(group.quote.change_pct) }}</span>
+                  <span class="linkage-index-btn__weight">{{ formatPercent(group.weight_pct, { signed: false }) }}</span>
+                </div>
+              </div>
+              <div class="weight-bar__track linkage-track">
+                <div
+                  class="weight-bar__fill"
+                  :style="{ width: barWidth(group.weight_pct) }"
+                />
+              </div>
+              <div class="linkage-index-btn__meta">
+                <span class="font-numeric">¥{{ formatMoney(group.amount) }} · {{ group.note }}</span>
+                <span class="font-numeric">
+                  {{ group.quote.trade_date ? `交易日 ${formatMonthDay(group.quote.trade_date)}` : '待更新' }}
+                  · {{ group.quote.session_label }}
+                </span>
+              </div>
+              <p
+                v-if="group.quote.warning"
+                class="linkage-warn-line"
+              >
+                <AlertTriangle
+                  class="h-3.5 w-3.5 shrink-0"
+                  :stroke-width="1.75"
+                />
+                <span>{{ group.quote.warning }}</span>
+              </p>
+            </button>
+          </li>
+        </ul>
+      </section>
+
+      <!-- 2. 必要汇率 -->
+      <section
+        v-if="linkage?.fx_groups.length"
+        class="linkage-card"
+      >
+        <header class="linkage-card__head">
+          <h3>必要汇率（估值口径 vs 盘中参考）</h3>
+          <p>{{ linkage.fx_boundary_note }}</p>
+        </header>
+        <div class="linkage-fx-list">
+          <article
+            v-for="fx in linkage.fx_groups"
+            :key="fx.currency"
+            class="linkage-fx-item"
+          >
+            <div class="linkage-fx-item__head">
+              <div>
+                <h4 class="linkage-fx-item__pair">
+                  {{ fx.pair }}
+                </h4>
+                <p class="linkage-fx-item__rel">
+                  {{ fx.relevance_note }} ·
+                  <span class="font-numeric">{{ fx.holding_count }} 只 · ¥{{ formatMoney(fx.amount) }}（{{ formatPercent(fx.weight_pct, { signed: false }) }}）</span>
+                </p>
+              </div>
+              <button
+                v-if="fx.holding_count > 0"
+                type="button"
+                class="linkage-filter-chip ui-press"
+                :class="activeSymbol === fx.parity_symbol ? 'is-active' : ''"
+                @click="chooseSymbol(fx.parity_symbol)"
+              >
+                <Filter
+                  class="h-3.5 w-3.5 shrink-0"
+                  :stroke-width="1.75"
+                />
+                <span>筛 {{ fx.holding_count }} 只</span>
+              </button>
+            </div>
+
+            <div class="linkage-fx-grid">
+              <div class="linkage-fx-box">
+                <div class="linkage-fx-box__label">
+                  <span
+                    class="linkage-dot"
+                    :class="sessionDotClass(fx.parity)"
+                  />
+                  <span>09:15 中间价（估值基准）</span>
+                </div>
+                <div class="linkage-fx-box__val font-numeric">
+                  <strong>{{ formatQuotePrice(fx.parity) }}</strong>
+                  <span :class="valueStateClass(quoteState(fx.parity))">{{ formatPercent(fx.parity.change_pct) }}</span>
+                </div>
+                <div class="linkage-fx-box__sub">
+                  {{ quoteTimeLabel(fx.parity) }} · {{ sourceDisplayName(fx.parity.source, true) }}
+                </div>
+                <p
+                  v-if="fx.parity.warning"
+                  class="linkage-warn-line"
+                >
+                  {{ fx.parity.warning }}
+                </p>
+              </div>
+
+              <div class="linkage-fx-box">
+                <div class="linkage-fx-box__label">
+                  <span
+                    class="linkage-dot"
+                    :class="sessionDotClass(fx.spot)"
+                  />
+                  <span>离岸实时（盘中参考）</span>
+                </div>
+                <div class="linkage-fx-box__val font-numeric">
+                  <strong>{{ formatQuotePrice(fx.spot) }}</strong>
+                  <span :class="valueStateClass(quoteState(fx.spot))">{{ formatPercent(fx.spot.change_pct) }}</span>
+                </div>
+                <div class="linkage-fx-box__sub">
+                  {{ quoteTimeLabel(fx.spot) }} · {{ sourceDisplayName(fx.spot.source, true) }}
+                </div>
+                <p
+                  v-if="fx.spot.warning"
+                  class="linkage-warn-line"
+                >
+                  {{ fx.spot.warning }}
+                </p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 3. 分市场行情与报价时点 -->
+      <section
+        v-if="marketSections.length"
+        class="linkage-card"
+      >
+        <header class="linkage-card__head">
+          <h3>分市场行情与交易状态</h3>
+          <p>区分盘中与已收盘 · 仅含盘中可核验指数与现货</p>
+        </header>
+        <div class="linkage-market-groups">
+          <div
+            v-for="section in marketSections"
+            :key="section.key"
+            class="linkage-market-group"
+          >
+            <h4 class="linkage-market-group__title">
+              {{ section.title }}
+            </h4>
+            <ul class="linkage-market-list">
+              <li
+                v-for="item in section.items"
+                :key="item.symbol"
+                class="linkage-market-row"
+              >
+                <div class="linkage-market-row__left">
+                  <div class="linkage-market-row__name-row">
+                    <span
+                      class="linkage-dot"
+                      :class="sessionDotClass(item)"
+                    />
+                    <span class="linkage-market-row__name">{{ item.name }}</span>
+                    <span class="linkage-market-row__session">{{ item.session_label }}</span>
+                  </div>
+                  <div class="linkage-market-row__sub font-numeric">
+                    <span>交易日 {{ item.trade_date ? formatMonthDay(item.trade_date) : '—' }}</span>
+                    <span>· 报价 {{ item.quoted_at ? formatDateTime(item.quoted_at, '—') : '—' }}</span>
+                    <span>· {{ sourceDisplayName(item.source, true) }}</span>
+                  </div>
+                  <p
+                    v-if="item.warning"
+                    class="linkage-warn-line"
+                  >
+                    {{ item.warning }}
+                  </p>
+                </div>
+                <div class="linkage-market-row__right font-numeric">
+                  <div class="linkage-market-row__price">
+                    {{ formatQuotePrice(item) }}
+                  </div>
+                  <div
+                    class="linkage-market-row__pct"
+                    :class="valueStateClass(quoteState(item))"
+                  >
+                    {{ formatPercent(item.change_pct) }}
+                  </div>
+                  <button
+                    v-if="(linkedCountBySymbol.get(item.symbol) ?? 0) > 0"
+                    type="button"
+                    class="linkage-mini-filter ui-press"
+                    @click="chooseSymbol(item.symbol)"
+                  >
+                    看 {{ linkedCountBySymbol.get(item.symbol) }} 只
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. 保留未知与非盘中项 -->
+      <section
+        v-if="linkage?.unknown_breakdown.length"
+        class="linkage-card"
+      >
+        <header class="linkage-card__head">
+          <h3>暂无实时指数关联（保留未知）</h3>
+          <p class="font-numeric">
+            共 {{ linkage.coverage.unlinked_realtime_count }} 只 · ¥{{ formatMoney(linkage.coverage.unlinked_realtime_amount) }}（{{ formatPercent(linkage.coverage.unlinked_realtime_weight_pct, { signed: false }) }}）
+          </p>
+        </header>
+        <ul class="linkage-unknown-list">
+          <li
+            v-for="bucket in linkage.unknown_breakdown"
+            :key="bucket.key"
+            class="linkage-unknown-item"
+          >
+            <div class="linkage-unknown-item__head">
+              <span class="linkage-unknown-item__label">{{ bucket.label }}</span>
+              <span class="font-numeric text-(--text-primary)">
+                {{ bucket.count }} 只 · {{ formatPercent(bucket.weight_pct, { signed: false }) }}
+              </span>
+            </div>
+            <p class="linkage-unknown-item__reason">
+              {{ bucket.reason }}
+            </p>
+            <p class="linkage-unknown-item__codes font-numeric">
+              ¥{{ formatMoney(bucket.amount) }} · {{ bucket.codes.join('、') }}
+            </p>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </Drawer>
+</template>
+
+<style scoped>
+.linkage-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.linkage-drawer__note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+.linkage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-container);
+  background: var(--bg-surface);
+}
+
+.linkage-card__head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.linkage-card__head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+.linkage-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.linkage-dot.is-live {
+  color: var(--status-live);
+}
+
+.linkage-dot.is-warning {
+  color: var(--status-warning);
+}
+
+.linkage-dot.is-muted {
+  color: var(--text-tertiary);
+}
+
+.linkage-index-list,
+.linkage-market-list,
+.linkage-unknown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linkage-index-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  color: inherit;
+}
+
+.linkage-index-btn:hover {
+  background: var(--bg-elevated-hover);
+}
+
+.linkage-index-btn.is-active {
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.linkage-index-btn__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.linkage-index-btn__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.linkage-index-btn__name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.linkage-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.linkage-index-btn__nums {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.linkage-index-btn__pct {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.linkage-index-btn__weight {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.linkage-track {
+  width: 100%;
+}
+
+.linkage-index-btn__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.linkage-warn-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--status-warning);
+}
+
+.linkage-fx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.linkage-fx-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+}
+
+.linkage-fx-item__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.linkage-fx-item__pair {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.linkage-fx-item__rel {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+.linkage-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.linkage-filter-chip:hover {
+  background: var(--bg-surface-hover);
+}
+
+.linkage-fx-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.linkage-fx-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+}
+
+.linkage-fx-box__label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.linkage-fx-box__val {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.linkage-fx-box__val strong {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.linkage-fx-box__sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.linkage-market-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.linkage-market-group__title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.linkage-market-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+}
+
+.linkage-market-row__left {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.linkage-market-row__name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.linkage-market-row__name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.linkage-market-row__session {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.linkage-market-row__sub {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+.linkage-market-row__right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.linkage-market-row__price {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.linkage-market-row__pct {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.linkage-mini-filter {
+  margin-top: 2px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.linkage-mini-filter:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.linkage-unknown-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+}
+
+.linkage-unknown-item__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.linkage-unknown-item__label {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.linkage-unknown-item__reason,
+.linkage-unknown-item__codes {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+@media (prefers-color-scheme: light) {
+  .linkage-card {
+    background: var(--bg-canvas);
+  }
+
+  .linkage-index-btn,
+  .linkage-fx-item,
+  .linkage-market-row,
+  .linkage-unknown-item {
+    background: var(--bg-surface);
+  }
+
+  .linkage-fx-box,
+  .linkage-filter-chip,
+  .linkage-mini-filter,
+  .linkage-pill {
+    background: var(--bg-canvas);
+  }
+}
+
+@media (max-width: 520px) {
+  .linkage-fx-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

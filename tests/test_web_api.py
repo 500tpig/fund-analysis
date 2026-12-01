@@ -21,7 +21,8 @@ from fund_analysis.fund_data import (
     FundIntradayEstimate,
     FundMarketData,
 )
-from fund_analysis.market_quotes import MarketQuote, MarketQuoteBatch
+from fund_analysis.market_quotes import MARKET_QUOTE_ORDER, MarketQuote, MarketQuoteBatch
+from fund_analysis.models import PortfolioHolding
 from fund_analysis.web.app import create_app
 from fund_analysis.web.storage import LocalStorage
 
@@ -169,7 +170,7 @@ class FakeMarketQuoteProvider:
                 previous_close=last_price - 1,
                 change_value=1,
                 change_pct=0.1,
-                trade_date="2026-09-04",
+                trade_date=datetime.now().date().isoformat(),
                 quoted_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 source=self.name,
                 source_url="https://example.test/quote",
@@ -302,19 +303,20 @@ class WebApiTest(unittest.TestCase):
         empty = self.client.get("/api/funds").json()["market_quotes"]
         self.assertEqual(empty["schema_version"], "market_quotes.v1")
         self.assertTrue(empty["refresh_eligible"])
-        self.assertEqual([item["status"] for item in empty["items"]], ["missing"] * 3)
+        self.assertTrue(all(item["status"] == "missing" for item in empty["items"]))
+        self.assertEqual([item["symbol"] for item in empty["items"]], list(MARKET_QUOTE_ORDER))
 
         refresh = self.client.post("/api/funds/refresh").json()
         quotes = refresh["monitor"]["market_quotes"]
+        by_symbol = {item["symbol"]: item for item in quotes["items"]}
 
         self.assertEqual(refresh["quote_success"], 3)
         self.assertEqual(refresh["quote_failure"], 0)
         self.assertEqual(
-            [item["symbol"] for item in quotes["items"]],
-            ["CSI_ALL_SHARE", "AU9999", "NDX"],
+            [by_symbol[s]["status"] for s in ("CSI_ALL_SHARE", "AU9999", "NDX")],
+            ["fresh"] * 3,
         )
-        self.assertEqual([item["status"] for item in quotes["items"]], ["fresh"] * 3)
-        self.assertEqual(quotes["items"][1]["last_price"], 972.3)
+        self.assertEqual(by_symbol["AU9999"]["last_price"], 972.3)
 
     def test_market_quote_failures_keep_latest_snapshot_across_restart(self) -> None:
         success = FakeMarketQuoteProvider().fetch_all()
@@ -349,6 +351,7 @@ class WebApiTest(unittest.TestCase):
                 {
                     item["symbol"]: (item["status"], item["last_price"])
                     for item in partial["monitor"]["market_quotes"]["items"]
+                    if item["symbol"] in {"CSI_ALL_SHARE", "AU9999", "NDX"}
                 },
                 {
                     "CSI_ALL_SHARE": ("fresh", 5867.18),
@@ -369,7 +372,11 @@ class WebApiTest(unittest.TestCase):
         ) as client:
             loaded = client.get("/api/funds").json()["market_quotes"]
             self.assertEqual(
-                {item["symbol"]: item["last_price"] for item in loaded["items"]},
+                {
+                    item["symbol"]: item["last_price"]
+                    for item in loaded["items"]
+                    if item["symbol"] in {"CSI_ALL_SHARE", "AU9999", "NDX"}
+                },
                 {"CSI_ALL_SHARE": 5867.18, "AU9999": 972.3, "NDX": None},
             )
 
@@ -377,11 +384,14 @@ class WebApiTest(unittest.TestCase):
             self.assertEqual(failed["quote_success"], 0)
             self.assertEqual(failed["quote_failure"], 3)
             quotes = failed["monitor"]["market_quotes"]
+            core_items = [
+                item for item in quotes["items"] if item["symbol"] in {"CSI_ALL_SHARE", "AU9999", "NDX"}
+            ]
             self.assertEqual(
-                {item["symbol"]: item["last_price"] for item in quotes["items"]},
+                {item["symbol"]: item["last_price"] for item in core_items},
                 {"CSI_ALL_SHARE": 5867.18, "AU9999": 972.3, "NDX": None},
             )
-            self.assertEqual([item["status"] for item in quotes["items"]], ["failed"] * 3)
+            self.assertEqual([item["status"] for item in core_items], ["failed"] * 3)
             self.assertEqual(
                 {row["symbol"]: row["last_price"] for row in restarted.get_market_quote_snapshots()},
                 {"AU9999": 972.3, "CSI_ALL_SHARE": 5867.18},
@@ -390,6 +400,45 @@ class WebApiTest(unittest.TestCase):
             market_run = next(run for run in runs if run["job_type"] == "market_quote")
             self.assertEqual(market_run["status"], "failed")
             self.assertIn("upstream down", market_run["evidence_json"])
+
+    def test_market_linkage_retains_scope_when_eod_source_is_missing(self) -> None:
+        self.storage.replace_holdings([
+            PortfolioHolding("016702", "纳指主动基金", 100),
+            PortfolioHolding("008401", "等权基金", 50),
+            PortfolioHolding("004103", "债券基金", 25),
+            PortfolioHolding("999999", "名称包含纳指的未核验基金", 10),
+            PortfolioHolding("CASH:CNY", "现金", 5),
+        ])
+        core = FakeMarketQuoteProvider().fetch_all().quotes
+        provider = _ScriptedMarketQuoteProvider([
+            MarketQuoteBatch(quotes=core, failures={"CSI_AGG_BOND": "missing CSIndex EOD data"}),
+        ])
+        with TestClient(create_app(
+            storage=self.storage,
+            market_provider=FakeMarketProvider(),
+            estimate_provider=FakeEstimateProvider(),
+            market_quote_provider=provider,
+        )) as client:
+            result = client.post("/api/funds/refresh").json()
+            self.assertTrue(result["has_failure"])
+            self.assertEqual((result["quote_success"], result["quote_failure"]), (3, 1))
+            payload = client.get("/api/funds").json()
+            self.assertEqual(payload["market_linkage"], result["monitor"]["market_linkage"])
+            self.assertEqual(
+                payload["market_linkage"],
+                client.get("/api/holdings").json()["market_linkage"],
+            )
+        linkage = {row["code"]: row["market_linkage"] for row in payload["rows"]}
+        self.assertIsNone(linkage["CASH:CNY"])
+        self.assertEqual(linkage["999999"]["filter_symbols"], [])
+        self.assertEqual(linkage["008401"]["status"], "unknown")
+        self.assertIn("USDCNY_PARITY", linkage["008401"]["filter_symbols"])
+        eod = linkage["004103"]
+        self.assertEqual(eod["status"], "eod_only")
+        self.assertEqual(eod["filter_symbols"], [])
+        self.assertEqual(eod["components"][0]["status"], "failed")
+        self.assertIsNone(eod["components"][0]["last_price"])
+        self.assertEqual(payload["market_linkage"]["coverage"]["total_amount"], 185)
 
     def test_fund_curve_endpoints_keep_empty_intraday_as_success(self) -> None:
         performance = self.client.get("/api/funds/110011/performance?range=1m")

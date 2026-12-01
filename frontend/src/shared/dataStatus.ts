@@ -339,6 +339,11 @@ export function sourceDisplayName(
 ): string {
   if (!source) return short ? '未记录' : '实时推算'
   if (source === 'eastmoney_lsjz_confirmed_basis') return '官方净值比例更新'
+  if (source === 'cfets_parity_quote') return '中国外汇交易中心'
+  if (source === 'csindex_eod_quote') return '中证指数官网'
+  if (source === 'tencent_market_quote') return '腾讯财经'
+  if (source === 'sina_market_quote') return '新浪财经'
+  if (source === 'eastmoney_market_quote') return '东方财富'
   if (source === 'eastmoney_fund_core_diy' || source.includes('eastmoney')) {
     return short ? '东方财富' : '东方财富推算'
   }

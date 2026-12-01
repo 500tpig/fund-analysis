@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable, Mapping, Sequence
@@ -11,14 +12,82 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
-from .trading_calendar import CALENDAR_CN_STOCK, CALENDAR_US_STOCK, is_trading_day
+from .trading_calendar import (
+    CALENDAR_CN_STOCK,
+    CALENDAR_HK_STOCK,
+    CALENDAR_US_STOCK,
+    get_latest_trading_day,
+    get_next_trading_day,
+    get_previous_trading_day,
+    is_trading_day,
+)
 
 
 EASTMONEY_MARKET_QUOTE_SOURCE = "eastmoney_market_quote"
 EASTMONEY_MARKET_QUOTE_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
+CFETS_PARITY_URL = "https://www.chinamoney.com.cn/r/cms/www/chinamoney/data/fx/ccpr.json"
+CSINDEX_PERF_URL = "https://www.csindex.com.cn/csindex-home/perf/index-perf"
 MARKET_QUOTE_FIELDS = "f12,f14,f2,f1,f18,f124,f4,f3,f13"
-MARKET_QUOTE_ORDER = ("CSI_ALL_SHARE", "AU9999", "NDX")
+CORE_MARKET_QUOTE_ORDER = ("CSI_ALL_SHARE", "AU9999", "NDX")
+MOBILE_STRIP_DEFAULT_ORDER = (
+    "NDX",
+    "CSI_HKC_INTERNET",
+    "AU9999",
+    "CSI_ALL_SHARE",
+    "USDCNY_PARITY",
+)
+MARKET_QUOTE_ORDER = (
+    "CSI_ALL_SHARE",
+    "AU9999",
+    "NDX",
+    "CSI_HKC_INTERNET",
+    "HSI",
+    "CSI_DIGITAL_ECON",
+    "CSI_DIV_LOW_VOL",
+    "CSI_BANKS",
+    "USDCNY_PARITY",
+    "USDCNH",
+    "HKDCNY_PARITY",
+    "HKDCNH",
+    "CSI_AGG_BOND",
+)
 JsonGetter = Callable[[str, Mapping[str, str]], Mapping[str, Any]]
+
+CN_EQUITY_SYMBOLS = frozenset({
+    "CSI_ALL_SHARE",
+    "CSI_DIGITAL_ECON",
+    "CSI_DIV_LOW_VOL",
+    "CSI_BANKS",
+})
+HK_EQUITY_SYMBOLS = frozenset({
+    "CSI_HKC_INTERNET",
+    "HSI",
+})
+FX_PARITY_SYMBOLS = frozenset({
+    "USDCNY_PARITY",
+    "HKDCNY_PARITY",
+})
+FX_OFFSHORE_SYMBOLS = frozenset({
+    "USDCNH",
+    "HKDCNH",
+})
+TENCENT_INDEX_BACKUP: Mapping[str, tuple[str, str, str]] = {
+    # symbol: (qt_code, js_var, expected_field2)
+    "CSI_ALL_SHARE": ("sh000985", "v_sh000985", "000985"),
+    "NDX": ("usNDX", "v_usNDX", ".NDX"),
+    "CSI_HKC_INTERNET": ("cs931637", "v_cs931637", "931637"),
+    "CSI_DIGITAL_ECON": ("cs931582", "v_cs931582", "931582"),
+    "CSI_DIV_LOW_VOL": ("csH30269", "v_csH30269", "H30269"),
+    "CSI_BANKS": ("sz399986", "v_sz399986", "399986"),
+}
+SINA_FX_BACKUP: Mapping[str, tuple[str, str]] = {
+    "USDCNH": ("fx_susdcnh", "hq_str_fx_susdcnh"),
+    "HKDCNH": ("fx_shkdcnh", "hq_str_fx_shkdcnh"),
+}
+CFETS_PARITY_PAIR: Mapping[str, str] = {
+    "USDCNY_PARITY": "USD/CNY",
+    "HKDCNY_PARITY": "HKD/CNY",
+}
 
 
 @dataclass(frozen=True)
@@ -30,6 +99,13 @@ class MarketQuoteSpec:
     market: str
     currency: str
     timezone_name: str
+    short_name: str = ""
+    quote_cadence: str = "intraday"  # intraday | daily_fixing | eod
+    in_intraday_strip: bool = True
+    decimals: int = 2
+
+    def display_short_name(self) -> str:
+        return self.short_name or self.name
 
 
 MARKET_QUOTE_SPECS: dict[str, MarketQuoteSpec] = {
@@ -37,6 +113,7 @@ MARKET_QUOTE_SPECS: dict[str, MarketQuoteSpec] = {
         symbol="CSI_ALL_SHARE",
         secid="1.000985",
         name="中证全指",
+        short_name="中证全指",
         instrument_type="index",
         market="中证指数",
         currency="CNY",
@@ -46,6 +123,7 @@ MARKET_QUOTE_SPECS: dict[str, MarketQuoteSpec] = {
         symbol="AU9999",
         secid="118.AU9999",
         name="黄金 9999",
+        short_name="黄金 9999",
         instrument_type="spot",
         market="上海黄金交易所",
         currency="CNY/g",
@@ -55,10 +133,122 @@ MARKET_QUOTE_SPECS: dict[str, MarketQuoteSpec] = {
         symbol="NDX",
         secid="100.NDX100",
         name="纳斯达克 100",
+        short_name="纳指 100",
         instrument_type="index",
         market="Nasdaq",
         currency="USD",
         timezone_name="America/New_York",
+    ),
+    "CSI_HKC_INTERNET": MarketQuoteSpec(
+        symbol="CSI_HKC_INTERNET",
+        secid="2.931637",
+        name="港股通互联网",
+        short_name="港股互联网",
+        instrument_type="index",
+        market="中证指数（港股通）",
+        currency="HKD",
+        timezone_name="Asia/Shanghai",
+    ),
+    "HSI": MarketQuoteSpec(
+        symbol="HSI",
+        secid="100.HSI",
+        name="恒生指数",
+        short_name="恒生指数",
+        instrument_type="index",
+        market="香港联交所",
+        currency="HKD",
+        timezone_name="Asia/Shanghai",
+    ),
+    "CSI_DIGITAL_ECON": MarketQuoteSpec(
+        symbol="CSI_DIGITAL_ECON",
+        secid="2.931582",
+        name="中证数字经济",
+        short_name="数字经济",
+        instrument_type="index",
+        market="中证指数",
+        currency="CNY",
+        timezone_name="Asia/Shanghai",
+    ),
+    "CSI_DIV_LOW_VOL": MarketQuoteSpec(
+        symbol="CSI_DIV_LOW_VOL",
+        secid="2.H30269",
+        name="中证红利低波",
+        short_name="红利低波",
+        instrument_type="index",
+        market="中证指数",
+        currency="CNY",
+        timezone_name="Asia/Shanghai",
+    ),
+    "CSI_BANKS": MarketQuoteSpec(
+        symbol="CSI_BANKS",
+        secid="0.399986",
+        name="中证银行",
+        short_name="中证银行",
+        instrument_type="index",
+        market="中证指数",
+        currency="CNY",
+        timezone_name="Asia/Shanghai",
+    ),
+    "USDCNY_PARITY": MarketQuoteSpec(
+        symbol="USDCNY_PARITY",
+        secid="120.USDCNYC",
+        name="美元/人民币中间价",
+        short_name="USD/CNY",
+        instrument_type="fx",
+        market="中国外汇交易中心",
+        currency="CNY/USD",
+        timezone_name="Asia/Shanghai",
+        quote_cadence="daily_fixing",
+        decimals=4,
+    ),
+    "USDCNH": MarketQuoteSpec(
+        symbol="USDCNH",
+        secid="133.USDCNH",
+        name="美元/离岸人民币",
+        short_name="USD/CNH",
+        instrument_type="fx",
+        market="离岸外汇",
+        currency="CNY/USD",
+        timezone_name="Asia/Shanghai",
+        quote_cadence="intraday",
+        decimals=4,
+    ),
+    "HKDCNY_PARITY": MarketQuoteSpec(
+        symbol="HKDCNY_PARITY",
+        secid="120.HKDCNYC",
+        name="港币/人民币中间价",
+        short_name="HKD/CNY",
+        instrument_type="fx",
+        market="中国外汇交易中心",
+        currency="CNY/HKD",
+        timezone_name="Asia/Shanghai",
+        quote_cadence="daily_fixing",
+        decimals=4,
+    ),
+    "HKDCNH": MarketQuoteSpec(
+        symbol="HKDCNH",
+        secid="133.HKDCNH",
+        name="港币/离岸人民币",
+        short_name="HKD/CNH",
+        instrument_type="fx",
+        market="离岸外汇",
+        currency="CNY/HKD",
+        timezone_name="Asia/Shanghai",
+        quote_cadence="intraday",
+        decimals=4,
+    ),
+    "CSI_AGG_BOND": MarketQuoteSpec(
+        symbol="CSI_AGG_BOND",
+        secid="",
+        name="中证综合债",
+        short_name="中证综合债",
+        instrument_type="bond_eod",
+        market="中证指数（日终）",
+        currency="CNY",
+        timezone_name="Asia/Shanghai",
+        quote_cadence="eod",
+        in_intraday_strip=False,
+        decimals=2,
     ),
 }
 
@@ -96,30 +286,50 @@ class MarketQuoteBatch:
 class EastmoneyMarketQuoteProvider:
     name = EASTMONEY_MARKET_QUOTE_SOURCE
 
-    def __init__(self, timeout: float = 8.0, json_getter: JsonGetter | None = None) -> None:
+    def __init__(
+        self,
+        timeout: float = 8.0,
+        json_getter: JsonGetter | None = None,
+        symbols: Sequence[str] | None = None,
+    ) -> None:
         self.timeout = timeout
         self._json_getter = json_getter
+        self._symbols = tuple(symbols) if symbols is not None else MARKET_QUOTE_ORDER
 
     def fetch_all(self) -> MarketQuoteBatch:
         quotes: dict[str, MarketQuote] = {}
         failures: dict[str, str] = {}
-        for symbol in MARKET_QUOTE_ORDER:
-            try:
-                quotes[symbol] = self.fetch(symbol)
-            except Exception as exc:
-                try:
-                    quote = self._fetch_backup(symbol)
-                    quote.warnings.append({"code": "primary_source_failed", "message": str(exc)})
-                    quotes[symbol] = quote
-                except Exception as backup_exc:
-                    failures[symbol] = f"{exc}; backup: {backup_exc}"
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = pool.map(self._fetch_with_backup, self._symbols)
+            for symbol, result in zip(self._symbols, results, strict=True):
+                if isinstance(result, MarketQuote):
+                    quotes[symbol] = result
+                else:
+                    failures[symbol] = result
         return MarketQuoteBatch(quotes=quotes, failures=failures)
+
+    def _fetch_with_backup(self, symbol: str) -> MarketQuote | str:
+        try:
+            return self.fetch(symbol)
+        except Exception as exc:
+            if symbol == "CSI_AGG_BOND":
+                return str(exc)
+            try:
+                quote = self._fetch_backup(symbol)
+            except Exception as backup_exc:
+                return f"{exc}; backup: {backup_exc}"
+            quote.warnings.append({"code": "primary_source_failed", "message": str(exc)})
+            return quote
 
     def fetch(self, symbol: str) -> MarketQuote:
         try:
             spec = MARKET_QUOTE_SPECS[symbol]
         except KeyError as exc:
             raise ValueError(f"unsupported market quote symbol: {symbol}") from exc
+
+        if symbol == "CSI_AGG_BOND":
+            return self._fetch_csindex_eod(symbol, "H11009")
+
         params = {"secids": spec.secid, "fields": MARKET_QUOTE_FIELDS}
         payload = self._get_json(EASTMONEY_MARKET_QUOTE_URL, params)
         result = payload.get("data")
@@ -146,9 +356,6 @@ class EastmoneyMarketQuoteProvider:
         quoted = datetime.fromtimestamp(quote_timestamp, timezone.utc).astimezone(
             ZoneInfo(spec.timezone_name)
         )
-        trade_day = quoted.date()
-        if symbol == "AU9999" and quoted.time() >= time(20):
-            trade_day += timedelta(days=1)
         source_url = f"{EASTMONEY_MARKET_QUOTE_URL}?{urlencode(params)}"
         return MarketQuote(
             symbol=spec.symbol,
@@ -160,7 +367,7 @@ class EastmoneyMarketQuoteProvider:
             previous_close=_number(data.get("f18"), "f18") / scale,
             change_value=_number(data.get("f4"), "f4") / scale,
             change_pct=_number(data.get("f3"), "f3") / 100,
-            trade_date=trade_day.isoformat(),
+            trade_date=_quote_trade_day(symbol, quoted).isoformat(),
             quoted_at=quoted.isoformat(timespec="seconds"),
             source=EASTMONEY_MARKET_QUOTE_SOURCE,
             source_url=source_url,
@@ -169,9 +376,39 @@ class EastmoneyMarketQuoteProvider:
             warnings=[],
         )
 
+    def _fetch_csindex_eod(self, symbol: str, index_code: str) -> MarketQuote:
+        end = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+        start = end - timedelta(days=21)
+        params = {
+            "indexCode": index_code,
+            "startDate": start.strftime("%Y%m%d"),
+            "endDate": end.strftime("%Y%m%d"),
+        }
+        payload = self._get_json(
+            CSINDEX_PERF_URL,
+            params,
+            referer="https://www.csindex.com.cn/",
+        )
+        return parse_csindex_eod_quote(
+            symbol,
+            payload,
+            expected_index_code=index_code,
+            source_url=f"{CSINDEX_PERF_URL}?{urlencode(params)}",
+        )
+
     def _fetch_backup(self, symbol: str) -> MarketQuote:
+        if symbol in CFETS_PARITY_PAIR:
+            payload = self._get_json(
+                CFETS_PARITY_URL,
+                {},
+                referer="https://www.chinamoney.com.cn/",
+            )
+            return parse_cfets_parity_quote(symbol, payload)
         url = _backup_quote_url(symbol)
-        request = Request(url, headers={"Referer": "https://finance.sina.com.cn/", "User-Agent": "Mozilla/5.0"})
+        request = Request(
+            url,
+            headers={"Referer": "https://finance.sina.com.cn/", "User-Agent": "Mozilla/5.0"},
+        )
         try:
             with urlopen(request, timeout=self.timeout) as response:
                 text = response.read().decode("gb18030")
@@ -179,14 +416,21 @@ class EastmoneyMarketQuoteProvider:
             raise MarketQuoteFetchError(f"failed to fetch {url}: {exc}") from exc
         return parse_backup_quote(symbol, text)
 
-    def _get_json(self, url: str, params: Mapping[str, str]) -> Mapping[str, Any]:
+    def _get_json(
+        self,
+        url: str,
+        params: Mapping[str, str],
+        *,
+        referer: str = "https://quote.eastmoney.com/",
+    ) -> Mapping[str, Any]:
         if self._json_getter is not None:
             return self._json_getter(url, params)
+        full_url = f"{url}?{urlencode(params)}" if params else url
         request = Request(
-            f"{url}?{urlencode(params)}",
+            full_url,
             headers={
                 "Accept": "application/json",
-                "Referer": "https://quote.eastmoney.com/",
+                "Referer": referer,
                 "User-Agent": "fund-valuation/0.1",
             },
         )
@@ -203,16 +447,147 @@ class EastmoneyMarketQuoteProvider:
 def _backup_quote_url(symbol: str) -> str:
     if symbol == "AU9999":
         return "https://hq.sinajs.cn/list=SGE_AU9999"
-    return "https://qt.gtimg.cn/q=" + {"NDX": "usNDX", "CSI_ALL_SHARE": "sh000985"}[symbol]
+    if symbol == "HSI":
+        return "https://hq.sinajs.cn/list=hkHSI"
+    if symbol in SINA_FX_BACKUP:
+        return f"https://hq.sinajs.cn/list={SINA_FX_BACKUP[symbol][0]}"
+    if symbol in TENCENT_INDEX_BACKUP:
+        return f"https://qt.gtimg.cn/q={TENCENT_INDEX_BACKUP[symbol][0]}"
+    raise MarketQuoteFetchError(f"{symbol}: no backup quote source configured")
+
+
+def parse_cfets_parity_quote(symbol: str, payload: Mapping[str, Any]) -> MarketQuote:
+    spec = MARKET_QUOTE_SPECS[symbol]
+    expected_pair = CFETS_PARITY_PAIR.get(symbol)
+    if not expected_pair:
+        raise MarketQuoteFetchError(f"{symbol}: unsupported CFETS parity symbol")
+    data = payload.get("data")
+    records = payload.get("records")
+    if not isinstance(data, Mapping) or not isinstance(records, list):
+        raise MarketQuoteFetchError(f"{symbol}: invalid CFETS payload")
+    raw_date = str(data.get("lastDate") or "").strip()
+    if not raw_date:
+        raise MarketQuoteFetchError(f"{symbol}: missing CFETS lastDate")
+    try:
+        quoted = datetime.strptime(raw_date, "%Y-%m-%d %H:%M").replace(
+            tzinfo=ZoneInfo("Asia/Shanghai")
+        )
+    except ValueError as exc:
+        raise MarketQuoteFetchError(f"{symbol}: invalid CFETS lastDate {raw_date}") from exc
+    if quoted > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise MarketQuoteFetchError(f"{symbol}: future CFETS timestamp")
+
+    record = next(
+        (item for item in records if isinstance(item, Mapping) and str(item.get("vrtEName") or "").strip() == expected_pair),
+        None,
+    )
+    if record is None:
+        raise MarketQuoteFetchError(f"{symbol}: missing CFETS record {expected_pair}")
+    last = _number(record.get("price"), "price")
+    bp_double = _number(record.get("bpDouble"), "bpDouble")
+    change = round(bp_double / 10000.0, 5)
+    previous = round(last - change, 5)
+    if last <= 0 or previous <= 0:
+        raise MarketQuoteFetchError(f"{symbol}: invalid CFETS price values")
+    pct = round((last / previous - 1) * 100, 4)
+    return MarketQuote(
+        symbol=symbol,
+        name=spec.name,
+        instrument_type=spec.instrument_type,
+        market=spec.market,
+        currency=spec.currency,
+        last_price=last,
+        previous_close=previous,
+        change_value=change,
+        change_pct=pct,
+        trade_date=quoted.date().isoformat(),
+        quoted_at=quoted.isoformat(timespec="seconds"),
+        source="cfets_parity_quote",
+        source_url=CFETS_PARITY_URL,
+        fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        payload={"lastDate": raw_date, "record": dict(record)},
+        warnings=[],
+    )
+
+
+def parse_csindex_eod_quote(
+    symbol: str,
+    payload: Mapping[str, Any],
+    *,
+    expected_index_code: str = "H11009",
+    source_url: str = CSINDEX_PERF_URL,
+) -> MarketQuote:
+    spec = MARKET_QUOTE_SPECS[symbol]
+    rows = payload.get("data")
+    if not isinstance(rows, list) or not rows:
+        raise MarketQuoteFetchError(f"{symbol}: missing CSIndex EOD data")
+    valid_rows = [
+        row
+        for row in rows
+        if isinstance(row, Mapping)
+        and str(row.get("indexCode") or "").strip().upper() == expected_index_code.upper()
+        and str(row.get("tradeDate") or "").strip()
+    ]
+    if not valid_rows:
+        raise MarketQuoteFetchError(f"{symbol}: missing matching indexCode {expected_index_code}")
+    valid_rows.sort(key=lambda item: str(item.get("tradeDate")))
+    latest = valid_rows[-1]
+    raw_date = str(latest.get("tradeDate") or "").strip()
+    try:
+        trade_day = datetime.strptime(raw_date, "%Y%m%d").date()
+    except ValueError as exc:
+        raise MarketQuoteFetchError(f"{symbol}: invalid CSIndex tradeDate {raw_date}") from exc
+    if trade_day > datetime.now(ZoneInfo("Asia/Shanghai")).date() + timedelta(days=1):
+        raise MarketQuoteFetchError(f"{symbol}: future CSIndex tradeDate {raw_date}")
+    last = _number(latest.get("close"), "close")
+    change = _number(latest.get("change"), "change")
+    pct = _number(latest.get("changePct"), "changePct")
+    previous = round(last - change, 4)
+    if last <= 0 or previous <= 0:
+        raise MarketQuoteFetchError(f"{symbol}: invalid CSIndex price values")
+    if abs((last / previous - 1) * 100 - pct) > 0.05:
+        raise MarketQuoteFetchError(f"{symbol}: inconsistent CSIndex close and changePct")
+    return MarketQuote(
+        symbol=symbol,
+        name=spec.name,
+        instrument_type=spec.instrument_type,
+        market=spec.market,
+        currency=spec.currency,
+        last_price=last,
+        previous_close=previous,
+        change_value=change,
+        change_pct=pct,
+        trade_date=trade_day.isoformat(),
+        quoted_at=trade_day.isoformat(),
+        source="csindex_eod_quote",
+        source_url=source_url,
+        fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        payload=dict(latest),
+        warnings=[],
+    )
 
 
 def parse_backup_quote(symbol: str, text: str) -> MarketQuote:
     spec = MARKET_QUOTE_SPECS[symbol]
-    variable = {"AU9999": "hq_str_SGE_AU9999", "NDX": "v_usNDX", "CSI_ALL_SHARE": "v_sh000985"}[symbol]
-    match = re.search(r"(?:var\s+)?" + re.escape(variable) + r'="([^"\n]*)";', text)
-    if not match:
+    if symbol == "AU9999":
+        variable = "hq_str_SGE_AU9999"
+        sep = ","
+    elif symbol == "HSI":
+        variable = "hq_str_hkHSI"
+        sep = ","
+    elif symbol in SINA_FX_BACKUP:
+        variable = SINA_FX_BACKUP[symbol][1]
+        sep = ","
+    elif symbol in TENCENT_INDEX_BACKUP:
+        variable = TENCENT_INDEX_BACKUP[symbol][1]
+        sep = "~"
+    else:
+        raise MarketQuoteFetchError(f"{symbol}: unsupported backup quote symbol")
+
+    match = re.search(r"(?:var\s+)?" + re.escape(variable) + r'="([^"\n]*)";?', text)
+    if not match or not match[1].strip():
         raise MarketQuoteFetchError(f"{symbol}: missing backup quote")
-    fields = match[1].split("," if symbol == "AU9999" else "~")
+    fields = match[1].split(sep)
     try:
         if symbol == "AU9999":
             if fields[0] != "AU9999" or fields[2] != "Au99.99":
@@ -221,35 +596,85 @@ def parse_backup_quote(symbol: str, text: str) -> MarketQuote:
             last, previous = _number(fields[3], "last"), _number(fields[9], "previous")
             pct = _number(fields[17].removesuffix("%"), "change_pct")
             change = round(last - previous, 2)
-            quoted = datetime.strptime(fields[16], "%Y-%m-%d %H:%M:%S").replace(tzinfo=ZoneInfo("Asia/Shanghai"))
+            quoted = datetime.strptime(fields[16], "%Y-%m-%d %H:%M:%S").replace(
+                tzinfo=ZoneInfo("Asia/Shanghai")
+            )
             source = "sina_market_quote"
+            change_tol = 0.02
+            pct_tol = 0.02
+        elif symbol == "HSI":
+            if fields[0].strip().upper() != "HSI":
+                raise ValueError("unexpected HSI instrument")
+            last, previous = _number(fields[6], "last"), _number(fields[3], "previous")
+            change, pct = _number(fields[7], "change"), _number(fields[8], "change_pct")
+            quoted = datetime.strptime(
+                f"{fields[17].strip()} {fields[18].strip()}", "%Y/%m/%d %H:%M"
+            ).replace(tzinfo=ZoneInfo("Asia/Shanghai"))
+            source = "sina_market_quote"
+            change_tol = 0.05
+            pct_tol = 0.03
+        elif symbol in SINA_FX_BACKUP:
+            last = _number(fields[8] or fields[1], "last")
+            previous = _number(fields[3], "previous")
+            pct = _number(fields[10], "change_pct")
+            change = _number(fields[11], "change")
+            quoted = datetime.strptime(
+                f"{fields[17].strip()} {fields[0].strip()}", "%Y-%m-%d %H:%M:%S"
+            ).replace(tzinfo=ZoneInfo("Asia/Shanghai"))
+            source = "sina_market_quote"
+            change_tol = 0.002
+            pct_tol = 0.05
         else:
-            if fields[2] != {"NDX": ".NDX", "CSI_ALL_SHARE": "000985"}[symbol]:
+            expected_code = TENCENT_INDEX_BACKUP[symbol][2]
+            if fields[2].strip().upper() != expected_code.upper():
                 raise ValueError("unexpected index instrument")
             last, previous = _number(fields[3], "last"), _number(fields[4], "previous")
             change, pct = _number(fields[31], "change"), _number(fields[32], "change_pct")
             fmt = "%Y-%m-%d %H:%M:%S" if symbol == "NDX" else "%Y%m%d%H%M%S"
-            quoted = datetime.strptime(fields[30], fmt).replace(tzinfo=ZoneInfo(spec.timezone_name))
+            quoted = datetime.strptime(fields[30].strip(), fmt).replace(
+                tzinfo=ZoneInfo(spec.timezone_name)
+            )
             source = "tencent_market_quote"
-        if last <= 0 or previous <= 0 or abs((last / previous - 1) * 100 - pct) > 0.02:
+            change_tol = 0.02
+            pct_tol = 0.02
+
+        if last <= 0 or previous <= 0 or abs((last / previous - 1) * 100 - pct) > pct_tol:
             raise ValueError("inconsistent quote prices and change")
-        if abs(last - previous - change) > 0.02:
+        if abs(last - previous - change) > change_tol:
             raise ValueError("inconsistent quote change")
         if quoted > datetime.now(timezone.utc) + timedelta(minutes=5):
             raise ValueError("future quote timestamp")
     except (IndexError, ValueError) as exc:
         raise MarketQuoteFetchError(f"{symbol}: invalid backup quote: {exc}") from exc
-    trade_day = quoted.date()
-    if symbol == "AU9999" and quoted.time() >= time(20):
-        trade_day += timedelta(days=1)
+
     return MarketQuote(
-        symbol=symbol, name=spec.name, instrument_type=spec.instrument_type,
-        market=spec.market, currency=spec.currency, last_price=last, previous_close=previous,
-        change_value=change, change_pct=pct, trade_date=trade_day.isoformat(),
-        quoted_at=quoted.isoformat(timespec="seconds"), source=source,
-        source_url=_backup_quote_url(symbol), fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        payload={"fields": fields}, warnings=[],
+        symbol=symbol,
+        name=spec.name,
+        instrument_type=spec.instrument_type,
+        market=spec.market,
+        currency=spec.currency,
+        last_price=last,
+        previous_close=previous,
+        change_value=change,
+        change_pct=pct,
+        trade_date=_quote_trade_day(symbol, quoted).isoformat(),
+        quoted_at=quoted.isoformat(timespec="seconds"),
+        source=source,
+        source_url=_backup_quote_url(symbol),
+        fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        payload={"fields": fields},
+        warnings=[],
     )
+
+
+def _quote_trade_day(symbol: str, quoted: datetime) -> date:
+    day = quoted.date()
+    if symbol == "AU9999":
+        if quoted.time() >= time(20):
+            return get_next_trading_day(CALENDAR_CN_STOCK, day)
+        if quoted.time() < time(2, 30):
+            return get_next_trading_day(CALENDAR_CN_STOCK, day - timedelta(days=1))
+    return day
 
 
 def _number(value: Any, field: str) -> float:
@@ -320,7 +745,7 @@ def market_session(symbol: str, now: datetime | None = None) -> tuple[str, str]:
         return ("trading", "交易中") if time(9, 30) <= local.time() < time(16) else ("closed", "已收盘")
 
     local = current.astimezone(ZoneInfo("Asia/Shanghai"))
-    if symbol == "CSI_ALL_SHARE":
+    if symbol in CN_EQUITY_SYMBOLS:
         open_day = _calendar_open(CALENDAR_CN_STOCK, local.date())
         if open_day is None:
             return "unknown", "日历待更新"
@@ -331,6 +756,39 @@ def market_session(symbol: str, now: datetime | None = None) -> tuple[str, str]:
         if time(11, 30) <= local.time() < time(13):
             return "break", "午间休市"
         return "closed", "已收盘"
+
+    if symbol in HK_EQUITY_SYMBOLS:
+        open_day = _calendar_open(CALENDAR_HK_STOCK, local.date())
+        if open_day is None:
+            return "unknown", "日历待更新"
+        if not open_day:
+            return "closed", "休市"
+        if time(9, 30) <= local.time() < time(12) or time(13) <= local.time() < time(16):
+            return "trading", "交易中"
+        if time(12) <= local.time() < time(13):
+            return "break", "午间休市"
+        return "closed", "已收盘"
+
+    if symbol in FX_PARITY_SYMBOLS:
+        open_day = _calendar_open(CALENDAR_CN_STOCK, local.date())
+        if open_day is None:
+            return "unknown", "日历待更新"
+        if not open_day:
+            return "closed", "休市"
+        return ("closed", "09:15 中间价") if local.time() >= time(9, 15) else ("closed", "待09:15公布")
+
+    if symbol in FX_OFFSHORE_SYMBOLS:
+        wd = local.weekday()
+        clock = local.time()
+        if wd == 6 or (wd == 5 and clock >= time(5)) or (wd == 0 and clock < time(6)):
+            return "closed", "周末休市"
+        return "trading", "离岸交易中"
+
+    if symbol == "CSI_AGG_BOND":
+        open_day = _calendar_open(CALENDAR_CN_STOCK, local.date())
+        if open_day is None:
+            return "unknown", "日历待更新"
+        return "closed", "日终收盘"
 
     if symbol != "AU9999":
         return "unknown", "状态未知"
@@ -348,6 +806,57 @@ def market_session(symbol: str, now: datetime | None = None) -> tuple[str, str]:
     if open_day and time(11, 30) <= local.time() < time(13, 30):
         return "break", "午间休市"
     return "closed", "已收盘" if open_day else "休市"
+
+
+def _stale_reason(
+    spec: MarketQuoteSpec,
+    row: Mapping[str, Any],
+    session_status: str,
+    current: datetime,
+) -> str | None:
+    if spec.quote_cadence == "daily_fixing":
+        local = current.astimezone(ZoneInfo("Asia/Shanghai"))
+        open_day = _calendar_open(CALENDAR_CN_STOCK, local.date())
+        if open_day and local.time() >= time(9, 30):
+            trade_date = str(row.get("trade_date") or "").strip()[:10]
+            if not trade_date or trade_date < local.date().isoformat():
+                return "今日 09:15 中间价尚未更新"
+        return None
+    if spec.quote_cadence == "eod":
+        local = current.astimezone(ZoneInfo("Asia/Shanghai"))
+        try:
+            expected_prev = get_previous_trading_day(CALENDAR_CN_STOCK, local.date())
+        except ValueError:
+            return None
+        trade_date = str(row.get("trade_date") or "").strip()[:10]
+        if not trade_date or trade_date < expected_prev.isoformat():
+            return f"日终收盘数据滞后于 {expected_prev.isoformat()}"
+        return None
+    if session_status == "trading":
+        quoted_at = _datetime_or_none(row.get("quoted_at"))
+        if quoted_at is None or current.astimezone(timezone.utc) - quoted_at.astimezone(timezone.utc) > timedelta(minutes=20):
+            return "行情超过 20 分钟未更新"
+    if session_status in {"closed", "break"}:
+        if spec.symbol in CN_EQUITY_SYMBOLS:
+            calendar, close_at = CALENDAR_CN_STOCK, time(15)
+        elif spec.symbol in HK_EQUITY_SYMBOLS:
+            calendar, close_at = CALENDAR_HK_STOCK, time(16)
+        elif spec.symbol == "NDX":
+            calendar, close_at = CALENDAR_US_STOCK, time(16)
+        else:
+            return None
+        local = current.astimezone(ZoneInfo(spec.timezone_name))
+        try:
+            expected = get_latest_trading_day(
+                calendar, local.date(),
+                include_today=session_status == "break" or local.time() >= close_at,
+            )
+        except ValueError:
+            return None
+        trade_date = str(row.get("trade_date") or "").strip()[:10]
+        if trade_date < expected.isoformat():
+            return f"报价日早于最近交易日 {expected.isoformat()}"
+    return None
 
 
 def build_market_quotes_payload(
@@ -371,26 +880,30 @@ def build_market_quotes_payload(
         row = rows.get(symbol)
         session_status, session_label = market_session(symbol, current)
         failure = failures.get(symbol)
+        stale_msg: str | None = None
         if row is None:
             status = "failed" if failure else "missing"
             if not recent_attempt:
                 refresh_eligible = True
         else:
             status = "failed" if failure else "fresh"
-            quoted_at = _datetime_or_none(row.get("quoted_at"))
-            if not failure and session_status == "trading" and (
-                quoted_at is None or current.astimezone(timezone.utc) - quoted_at.astimezone(timezone.utc) > timedelta(minutes=20)
-            ):
-                status = "stale"
-                if not recent_attempt:
-                    refresh_eligible = True
+            if not failure:
+                stale_msg = _stale_reason(spec, row, session_status, current)
+                if stale_msg is not None:
+                    status = "stale"
+                    if not recent_attempt:
+                        refresh_eligible = True
         items.append(
             {
                 "symbol": symbol,
                 "name": spec.name,
+                "short_name": spec.display_short_name(),
                 "instrument_type": spec.instrument_type,
                 "market": spec.market,
                 "currency": spec.currency,
+                "quote_cadence": spec.quote_cadence,
+                "in_intraday_strip": spec.in_intraday_strip,
+                "decimals": spec.decimals,
                 "last_price": row.get("last_price") if row else None,
                 "previous_close": row.get("previous_close") if row else None,
                 "change_value": row.get("change_value") if row else None,
@@ -403,12 +916,13 @@ def build_market_quotes_payload(
                 "status": status,
                 "session_status": session_status,
                 "session_label": session_label,
-                "warning": failure or ("行情超过 20 分钟未更新" if status == "stale" else None),
+                "warning": failure or stale_msg,
             }
         )
     return {
         "schema_version": "market_quotes.v1",
         "refresh_eligible": refresh_eligible,
+        "strip_symbols": list(MOBILE_STRIP_DEFAULT_ORDER),
         "items": items,
     }
 
@@ -436,8 +950,11 @@ def _recent_attempt(run: Mapping[str, Any] | None, now: datetime) -> bool:
 
 
 def _datetime_or_none(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text or len(text) <= 10:
+        return None
     try:
-        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else parsed.astimezone()

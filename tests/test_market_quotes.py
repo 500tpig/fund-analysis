@@ -7,12 +7,16 @@ from io import BytesIO
 from zoneinfo import ZoneInfo
 
 from fund_analysis.market_quotes import (
+    CORE_MARKET_QUOTE_ORDER,
     EASTMONEY_MARKET_QUOTE_URL,
+    MARKET_QUOTE_ORDER,
     EastmoneyMarketQuoteProvider,
     MarketQuoteFetchError,
     build_market_quotes_payload,
     market_session,
     parse_backup_quote,
+    parse_cfets_parity_quote,
+    parse_csindex_eod_quote,
 )
 
 
@@ -96,7 +100,10 @@ class GoldBackupQuoteTest(unittest.TestCase):
                 raise MarketQuoteFetchError("HTTP Error 502: Bad Gateway")
             return _payload_for_params(url, params)
 
-        provider = EastmoneyMarketQuoteProvider(json_getter=get_json)
+        provider = EastmoneyMarketQuoteProvider(
+            json_getter=get_json,
+            symbols=CORE_MARKET_QUOTE_ORDER,
+        )
         for raw, succeeds in (
             (VERIFIED_SINA_GOLD_QUOTE, True),
             (VERIFIED_SINA_GOLD_QUOTE.replace("0.96%", "1.01%"), False),
@@ -147,7 +154,10 @@ class MarketQuoteProviderTest(unittest.TestCase):
             parse_backup_quote("AU9999", gold.replace("-1.33%", "1.33%"))
         self.backup.side_effect = None
         self.backup.return_value = n
-        provider = EastmoneyMarketQuoteProvider(json_getter=lambda *_: (_ for _ in ()).throw(MarketQuoteFetchError("502")))
+        provider = EastmoneyMarketQuoteProvider(
+            json_getter=lambda *_: (_ for _ in ()).throw(MarketQuoteFetchError("502")),
+            symbols=CORE_MARKET_QUOTE_ORDER,
+        )
         batch = provider.fetch_all()
         self.assertFalse(batch.failures)
         self.assertEqual(batch.quotes["NDX"].warnings[0]["message"], "502")
@@ -159,7 +169,10 @@ class MarketQuoteProviderTest(unittest.TestCase):
             calls.append((url, dict(params)))
             return _payload_for_params(url, params)
 
-        provider = EastmoneyMarketQuoteProvider(json_getter=get_json)
+        provider = EastmoneyMarketQuoteProvider(
+            json_getter=get_json,
+            symbols=CORE_MARKET_QUOTE_ORDER,
+        )
         csi = provider.fetch("CSI_ALL_SHARE")
         gold = provider.fetch("AU9999")
         ndx = provider.fetch("NDX")
@@ -191,19 +204,25 @@ class MarketQuoteProviderTest(unittest.TestCase):
         self.assertEqual(ndx.trade_date, "2026-10-22")
         self.assertEqual(ndx.quoted_at, "2026-10-22T12:38:24-04:00")
 
-    def test_gold_night_session_uses_next_calendar_trade_date(self) -> None:
-        evening = int(datetime(2026, 9, 3, 20, 0, 5, tzinfo=ZoneInfo("Asia/Shanghai")).timestamp())
-
-        def get_json(_url: str, _params: dict[str, str]):
-            payload = {
-                "data": {"diff": [dict(VERIFIED_EASTMONEY_PAYLOADS["118.AU9999"]["data"]["diff"][0])]},
-            }
-            payload["data"]["diff"][0]["f124"] = evening
-            return payload
-
-        quote = EastmoneyMarketQuoteProvider(json_getter=get_json).fetch("AU9999")
-        self.assertEqual(quote.quoted_at, "2026-09-03T20:00:05+08:00")
-        self.assertEqual(quote.trade_date, "2026-09-04")
+    def test_gold_night_session_uses_next_trading_day_for_both_sources(self) -> None:
+        for timestamp, trade_day in (
+            ("2026-09-03T20:00:05+08:00", "2026-09-04"),
+            ("2026-09-04T20:00:05+08:00", "2026-09-07"),
+            ("2026-09-05T00:10:00+08:00", "2026-09-07"),
+        ):
+            with self.subTest(timestamp=timestamp):
+                data = dict(VERIFIED_EASTMONEY_PAYLOADS["118.AU9999"]["data"]["diff"][0])
+                data["f124"] = int(datetime.fromisoformat(timestamp).timestamp())
+                quote = EastmoneyMarketQuoteProvider(
+                    json_getter=lambda _url, _params: {"data": {"diff": [data]}},
+                ).fetch("AU9999")
+                backup = parse_backup_quote(
+                    "AU9999", VERIFIED_SINA_GOLD_QUOTE.replace(
+                        "2026-10-28 15:30:09", timestamp[:19].replace("T", " "),
+                    ),
+                )
+                self.assertEqual((quote.quoted_at, quote.trade_date), (timestamp, trade_day))
+                self.assertEqual((backup.quoted_at, backup.trade_date), (timestamp, trade_day))
 
     def test_rejects_wrong_upstream_symbol(self) -> None:
         provider = EastmoneyMarketQuoteProvider(
@@ -245,7 +264,10 @@ class MarketQuoteProviderTest(unittest.TestCase):
                 raise MarketQuoteFetchError("NDX timeout")
             return _payload_for_params(url, params)
 
-        batch = EastmoneyMarketQuoteProvider(json_getter=get_json).fetch_all()
+        batch = EastmoneyMarketQuoteProvider(
+            json_getter=get_json,
+            symbols=CORE_MARKET_QUOTE_ORDER,
+        ).fetch_all()
         self.assertEqual(set(batch.quotes), {"CSI_ALL_SHARE", "AU9999"})
         self.assertEqual(batch.failures, {"NDX": "NDX timeout; backup: backup down"})
 
@@ -255,8 +277,15 @@ class MarketQuoteProviderTest(unittest.TestCase):
 
         batch = EastmoneyMarketQuoteProvider(json_getter=get_json).fetch_all()
         self.assertEqual(batch.quotes, {})
-        self.assertEqual(set(batch.failures), {"CSI_ALL_SHARE", "AU9999", "NDX"})
-        self.assertTrue(all(error == "upstream down; backup: backup down" for error in batch.failures.values()))
+        self.assertEqual(set(batch.failures), set(MARKET_QUOTE_ORDER))
+        self.assertEqual(batch.failures["CSI_AGG_BOND"], "upstream down")
+        self.assertTrue(
+            all(
+                error == "upstream down; backup: backup down"
+                for symbol, error in batch.failures.items()
+                if symbol != "CSI_AGG_BOND"
+            )
+        )
 
 
 class MarketQuotePayloadTest(unittest.TestCase):
@@ -296,7 +325,7 @@ class MarketQuotePayloadTest(unittest.TestCase):
         now = datetime(2026, 9, 4, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
         empty = build_market_quotes_payload([], [], now=now)
         self.assertTrue(empty["refresh_eligible"])
-        self.assertEqual([item["status"] for item in empty["items"]], ["missing"] * 3)
+        self.assertEqual([item["status"] for item in empty["items"]], ["missing"] * len(MARKET_QUOTE_ORDER))
 
         recent = build_market_quotes_payload(
             [],
@@ -310,7 +339,11 @@ class MarketQuotePayloadTest(unittest.TestCase):
             now=now,
         )
         self.assertFalse(recent["refresh_eligible"])
-        self.assertEqual([item["status"] for item in recent["items"]], ["failed"] * 3)
+        by_symbol = {item["symbol"]: item["status"] for item in recent["items"]}
+        self.assertEqual(
+            [by_symbol[s] for s in CORE_MARKET_QUOTE_ORDER],
+            ["failed"] * 3,
+        )
 
     def test_stale_open_market_quote_is_refresh_eligible_without_recent_attempt(self) -> None:
         now = datetime(2026, 9, 4, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
@@ -348,6 +381,19 @@ class MarketQuotePayloadTest(unittest.TestCase):
         self.assertEqual(market_session("NDX", us_open), ("trading", "交易中"))
         self.assertEqual(market_session("AU9999", gold_night), ("trading", "夜盘交易中"))
 
+    def test_old_hong_kong_close_becomes_stale_after_local_close(self) -> None:
+        snapshots = [{
+            "symbol": "CSI_HKC_INTERNET", "trade_date": "2026-11-30",
+            "quoted_at": "2026-11-30T16:29:55+08:00", "last_price": 597.05,
+        }]
+        for now, expected in (
+            ("2026-12-01T09:00:00+08:00", "fresh"),
+            ("2026-12-01T20:00:00+08:00", "stale"),
+        ):
+            payload = build_market_quotes_payload(snapshots, [], now=datetime.fromisoformat(now))
+            quote = next(item for item in payload["items"] if item["symbol"] == "CSI_HKC_INTERNET")
+            self.assertEqual((quote["status"], quote["last_price"]), (expected, 597.05))
+
     def test_gold_friday_night_session_runs_until_saturday_morning(self) -> None:
         shanghai = ZoneInfo("Asia/Shanghai")
         friday_night = datetime(2026, 9, 4, 23, 4, tzinfo=shanghai)
@@ -381,3 +427,103 @@ class MarketQuotePayloadTest(unittest.TestCase):
         self.assertEqual(market_session("NDX", future), ("unknown", "日历待更新"))
         self.assertEqual(market_session("AU9999", future), ("unknown", "日历待更新"))
         self.assertEqual(market_session("AU9999", gold_year_end), ("unknown", "日历待更新"))
+
+    def test_parses_extended_backups_cfets_parity_and_csindex_eod(self) -> None:
+        # Tencent CSI index backup (931637)
+        fields = ["0"] * 33
+        for idx, val in {
+            1: "港股通互联网",
+            2: "931637",
+            3: "584.33",
+            4: "597.05",
+            30: "20261201161445",
+            31: "-12.72",
+            32: "-2.13",
+        }.items():
+            fields[idx] = val
+        hkc = parse_backup_quote("CSI_HKC_INTERNET", 'v_cs931637="' + "~".join(fields) + '";')
+        self.assertEqual((hkc.last_price, hkc.change_pct, hkc.source), (584.33, -2.13, "tencent_market_quote"))
+        self.assertEqual(hkc.trade_date, "2026-12-01")
+
+        # Sina HSI backup
+        hsi_raw = (
+            'var hq_str_hkHSI="HSI,恒生指数,22640.950,22902.430,22805.430,22596.770,'
+            '22800.889,-101.541,-0.443,0,0,0,0,0,0,0,0,2026/12/01,16:08";'
+        )
+        hsi = parse_backup_quote("HSI", hsi_raw)
+        self.assertEqual((hsi.last_price, hsi.previous_close, hsi.source), (22800.889, 22902.43, "sina_market_quote"))
+        self.assertEqual(hsi.quoted_at, "2026-12-01T16:08:00+08:00")
+
+        # Sina offshore FX backup
+        usdcnh_raw = (
+            'var hq_str_fx_susdcnh="18:28:54,6.662700,6.663300,6.652300,156,6.652200,'
+            '6.665600,6.650000,6.662700,离岸人民币（香港）,0.160000,0.010400,0.002345,,6.995700,6.642700,,2026-12-01";'
+        )
+        usdcnh = parse_backup_quote("USDCNH", usdcnh_raw)
+        self.assertEqual((usdcnh.last_price, usdcnh.previous_close, usdcnh.trade_date), (6.6627, 6.6523, "2026-12-01"))
+
+        # CFETS official parity backup
+        cfets_payload = {
+            "data": {"lastDate": "2026-12-01 9:15"},
+            "records": [
+                {"vrtEName": "USD/CNY", "price": "6.7069", "bpDouble": -11.0},
+                {"vrtEName": "HKD/CNY", "price": "0.85603", "bpDouble": -5.3},
+            ],
+        }
+        usd_parity = parse_cfets_parity_quote("USDCNY_PARITY", cfets_payload)
+        self.assertEqual((usd_parity.last_price, usd_parity.previous_close, usd_parity.source), (6.7069, 6.708, "cfets_parity_quote"))
+        self.assertEqual(usd_parity.quoted_at, "2026-12-01T09:15:00+08:00")
+
+        # CSIndex EOD bond quote
+        eod_payload = {
+            "code": "200",
+            "data": [
+                {"tradeDate": "20261127", "indexCode": "H11009", "close": 250.75, "change": -0.15, "changePct": -0.06},
+                {"tradeDate": "20261130", "indexCode": "H11009", "close": 250.96, "change": 0.21, "changePct": 0.09},
+            ],
+        }
+        bond = parse_csindex_eod_quote("CSI_AGG_BOND", eod_payload)
+        self.assertEqual((bond.last_price, bond.trade_date, bond.quoted_at, bond.source), (250.96, "2026-11-30", "2026-11-30", "csindex_eod_quote"))
+
+    def test_hk_parity_and_eod_sessions_and_staleness(self) -> None:
+        shanghai = ZoneInfo("Asia/Shanghai")
+        # 15:30 CN closed, HK still trading
+        afternoon_hk = datetime(2026, 12, 1, 15, 30, tzinfo=shanghai)
+        self.assertEqual(market_session("CSI_ALL_SHARE", afternoon_hk), ("closed", "已收盘"))
+        self.assertEqual(market_session("CSI_HKC_INTERNET", afternoon_hk), ("trading", "交易中"))
+        self.assertEqual(market_session("USDCNY_PARITY", afternoon_hk), ("closed", "09:15 中间价"))
+        self.assertEqual(market_session("CSI_AGG_BOND", afternoon_hk), ("closed", "日终收盘"))
+
+        # Daily fixing parity is stale after 09:30 when trade_date is previous day, fresh when today
+        stale_payload = build_market_quotes_payload(
+            [
+                {
+                    "symbol": "USDCNY_PARITY",
+                    "last_price": 6.708,
+                    "previous_close": 6.707,
+                    "change_value": 0.001,
+                    "change_pct": 0.01,
+                    "trade_date": "2026-11-30",
+                    "quoted_at": "2026-11-30T09:15:10+08:00",
+                    "source": "eastmoney_market_quote",
+                },
+                {
+                    "symbol": "CSI_AGG_BOND",
+                    "last_price": 250.96,
+                    "previous_close": 250.75,
+                    "change_value": 0.21,
+                    "change_pct": 0.09,
+                    "trade_date": "2026-11-30",
+                    "quoted_at": "2026-11-30",
+                    "source": "csindex_eod_quote",
+                },
+            ],
+            [],
+            now=afternoon_hk,
+        )
+        by_sym = {item["symbol"]: item for item in stale_payload["items"]}
+        self.assertEqual(by_sym["USDCNY_PARITY"]["status"], "stale")
+        self.assertIn("09:15 中间价", by_sym["USDCNY_PARITY"]["warning"])
+        # EOD bond at previous CN trading day (11-30) is fresh during 12-01 afternoon
+        self.assertEqual(by_sym["CSI_AGG_BOND"]["status"], "fresh")
+        self.assertFalse(by_sym["CSI_AGG_BOND"]["in_intraday_strip"])

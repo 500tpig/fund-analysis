@@ -1,0 +1,172 @@
+{
+  "reviewed_at": "2026-12-01",
+  "production_baseline": "20261201-holdings-entry-fix-1",
+  "mapping": {
+    "fund_count": 19,
+    "fund_amount": 112563.0,
+    "linked_codes": [
+      "016702",
+      "014674",
+      "008254",
+      "025422",
+      "008702",
+      "027138",
+      "009860",
+      "016665"
+    ],
+    "linked_amount": 45227.75,
+    "eod_only_codes": [
+      "004103"
+    ],
+    "unknown_count": 10,
+    "unknown_index_with_usd_reference": [
+      "008401"
+    ],
+    "relative_return_codes": [
+      "008702",
+      "027138",
+      "009860"
+    ]
+  },
+  "collection": {
+    "entrypoint": "fund-analysis collect --scheduled → 本机 Web → 隔离库",
+    "live_direct_quote_round_seconds": [
+      1.822,
+      0.865,
+      1.942
+    ],
+    "before_fix": {
+      "live_full_seconds": 8.792,
+      "live_market_quote_seconds": 5.098,
+      "all_new_sources_timeout_quote_seconds": 1.965
+    },
+    "injected_delay_seconds_per_request": 0.1,
+    "cases": [
+      {
+        "case": "live",
+        "exit_code": 0,
+        "whole_seconds": 4.206,
+        "market_quote_seconds": 1.126,
+        "run_status": "success",
+        "quote_count": 13,
+        "summary": "官方净值成功 19 只、失败 0 只；盘中估算成功 19 只、失败 0 只；市场行情成功 13 项、失败 0 项。",
+        "failures": {},
+        "eod_status": "fresh",
+        "eod_prior_close_retained": false
+      },
+      {
+        "case": "timeouts",
+        "exit_code": 1,
+        "whole_seconds": 0.839,
+        "market_quote_seconds": 0.626,
+        "run_status": "partial",
+        "quote_count": 3,
+        "summary": "官方净值成功 19 只、失败 0 只；盘中估算成功 19 只、失败 0 只；市场行情成功 3 项、失败 10 项。",
+        "failures": {
+          "CSI_AGG_BOND": "injected primary timeout",
+          "CSI_BANKS": "injected primary timeout; backup: injected backup timeout",
+          "CSI_DIGITAL_ECON": "injected primary timeout; backup: injected backup timeout",
+          "CSI_DIV_LOW_VOL": "injected primary timeout; backup: injected backup timeout",
+          "CSI_HKC_INTERNET": "injected primary timeout; backup: injected backup timeout",
+          "HKDCNH": "injected primary timeout; backup: injected backup timeout",
+          "HKDCNY_PARITY": "injected primary timeout; backup: injected backup timeout",
+          "HSI": "injected primary timeout; backup: injected backup timeout",
+          "USDCNH": "injected primary timeout; backup: injected backup timeout",
+          "USDCNY_PARITY": "injected primary timeout; backup: injected backup timeout"
+        },
+        "eod_status": "failed",
+        "eod_prior_close_retained": false
+      },
+      {
+        "case": "missing-eod",
+        "exit_code": 1,
+        "whole_seconds": 0.21,
+        "market_quote_seconds": 0.008,
+        "run_status": "partial",
+        "quote_count": 12,
+        "summary": "官方净值成功 19 只、失败 0 只；盘中估算成功 19 只、失败 0 只；市场行情成功 12 项、失败 1 项。",
+        "failures": {
+          "CSI_AGG_BOND": "CSI_AGG_BOND: missing CSIndex EOD data"
+        },
+        "eod_status": "failed",
+        "eod_prior_close_retained": false
+      },
+      {
+        "case": "cached-eod",
+        "exit_code": 1,
+        "whole_seconds": 0.211,
+        "market_quote_seconds": 0.007,
+        "run_status": "partial",
+        "quote_count": 12,
+        "summary": "官方净值成功 19 只、失败 0 只；盘中估算成功 19 只、失败 0 只；市场行情成功 12 项、失败 1 项。",
+        "failures": {
+          "CSI_AGG_BOND": "CSI_AGG_BOND: missing CSIndex EOD data"
+        },
+        "eod_status": "failed",
+        "eod_prior_close_retained": true
+      },
+      {
+        "case": "fallback",
+        "exit_code": 0,
+        "whole_seconds": 0.312,
+        "market_quote_seconds": 0.111,
+        "run_status": "success",
+        "quote_count": 13,
+        "summary": "官方净值成功 19 只、失败 0 只；盘中估算成功 19 只、失败 0 只；市场行情成功 13 项、失败 0 项。",
+        "failures": {},
+        "eod_status": "fresh",
+        "eod_prior_close_retained": false
+      }
+    ]
+  },
+  "browser": {
+    "viewports": [
+      "390×844",
+      "430×932"
+    ],
+    "horizontal_page_overflow": false,
+    "quote_button_height_px": 44,
+    "ndx_codes": [
+      "008254",
+      "016665",
+      "016702"
+    ],
+    "usd_cny_codes": [
+      "008254",
+      "008401",
+      "016665",
+      "016702"
+    ],
+    "hong_kong_internet_codes": [
+      "014674"
+    ],
+    "verified_interactions": [
+      "清除筛选",
+      "中证全指打开关联抽屉",
+      "抽屉筛选",
+      "浏览器返回关闭详情"
+    ],
+    "unknown_code_sample": "名称含纳斯达克100的 999999 仍为未知",
+    "stale_fx": "行情条显示延迟，详情显示中间价未更新与离岸价过期",
+    "eod_missing": "004103 仅日终，报价为空且显示来源失败，行情条无该项",
+    "aligned_performance": "同一截止日 11-30，基金 +10.00%，黄金 +8.00%，相对表现 +2.00 个百分点",
+    "console_errors": []
+  },
+  "verification": {
+    "backend_tests": 432,
+    "frontend": [
+      "typecheck",
+      "lint",
+      "route smoke check",
+      "production build"
+    ],
+    "schema_changed": false,
+    "local_backup_integrity": "ok",
+    "local_restore_integrity": "ok",
+    "workspace_databases_sha256_unchanged": true,
+    "unverified": [
+      "手机真机",
+      "生产发布与发布后 timer"
+    ]
+  }
+}

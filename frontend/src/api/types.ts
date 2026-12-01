@@ -62,13 +62,33 @@ export interface DataFreshnessResponse {
 
 export type MarketQuoteStatus = 'fresh' | 'stale' | 'failed' | 'missing'
 export type MarketSessionStatus = 'trading' | 'break' | 'closed' | 'unknown'
+export type MarketQuoteCadence = 'intraday' | 'daily_fixing' | 'eod'
+export type MarketQuoteSymbol =
+  | 'CSI_ALL_SHARE'
+  | 'AU9999'
+  | 'NDX'
+  | 'CSI_HKC_INTERNET'
+  | 'HSI'
+  | 'CSI_DIGITAL_ECON'
+  | 'CSI_DIV_LOW_VOL'
+  | 'CSI_BANKS'
+  | 'USDCNY_PARITY'
+  | 'USDCNH'
+  | 'HKDCNY_PARITY'
+  | 'HKDCNH'
+  | 'CSI_AGG_BOND'
+  | string
 
 export interface MarketQuoteItem {
-  symbol: 'CSI_ALL_SHARE' | 'AU9999' | 'NDX'
+  symbol: MarketQuoteSymbol
   name: string
-  instrument_type: 'index' | 'spot'
+  short_name?: string
+  instrument_type: 'index' | 'spot' | 'fx' | 'bond_eod'
   market: string
   currency: string
+  quote_cadence?: MarketQuoteCadence
+  in_intraday_strip?: boolean
+  decimals?: number
   last_price: number | null
   previous_close: number | null
   change_value: number | null
@@ -87,7 +107,144 @@ export interface MarketQuoteItem {
 export interface MarketQuotesResponse {
   schema_version: 'market_quotes.v1'
   refresh_eligible: boolean
+  strip_symbols?: string[]
   items: MarketQuoteItem[]
+}
+
+export interface MarketLinkageQuoteSummary {
+  symbol: MarketQuoteSymbol
+  name: string
+  short_name: string
+  instrument_type: 'index' | 'spot' | 'fx' | 'bond_eod'
+  market: string
+  currency: string
+  quote_cadence: MarketQuoteCadence
+  in_intraday_strip: boolean
+  decimals: number
+  last_price: number | null
+  change_pct: number | null
+  trade_date: string | null
+  quoted_at: string | null
+  source: string | null
+  status: MarketQuoteStatus
+  session_status: MarketSessionStatus
+  session_label: string
+  warning: string | null
+}
+
+export interface MarketDateAlignment {
+  market_trade_date: string | null
+  fund_nav_date: string | null
+  relation: 'aligned' | 'market_ahead' | 'night_session_next_day' | 'nav_ahead' | 'unknown'
+  label: string
+}
+
+export interface MarketLinkageComponent extends MarketLinkageQuoteSummary {
+  weight_pct: number | null
+  role: 'primary' | 'secondary' | 'eod_reference'
+  tracking_kind: 'passive_track' | 'active_benchmark' | 'eod_benchmark'
+  note: string
+  date_alignment: MarketDateAlignment
+}
+
+export interface MarketLinkageFxReference {
+  currency: 'USD' | 'HKD' | string
+  pair: string
+  role: 'primary' | 'secondary'
+  note: string
+  parity: MarketLinkageQuoteSummary
+  spot: MarketLinkageQuoteSummary
+}
+
+export interface FundMarketLinkage {
+  status: 'linked' | 'eod_only' | 'unknown'
+  tracking_kind: 'passive_track' | 'active_benchmark' | 'eod_benchmark' | null
+  unknown_category: string | null
+  unknown_reason: string | null
+  default_perf_benchmark: SelectedBenchmarkCode | null
+  excess_return_eligible: boolean
+  excess_return_note: string | null
+  filter_symbols: string[]
+  components: MarketLinkageComponent[]
+  fx_references: MarketLinkageFxReference[]
+}
+
+export interface MarketLinkageStripItem extends MarketLinkageQuoteSummary {
+  linked_count: number
+  linked_amount: number
+  linked_weight_pct: number | null
+  linked_codes: string[]
+  filterable: boolean
+}
+
+export interface MarketLinkageIndexGroup {
+  symbol: MarketQuoteSymbol
+  name: string
+  short_name: string
+  market: string
+  currency: string
+  quote: MarketLinkageQuoteSummary
+  holding_count: number
+  amount: number
+  weight_pct: number | null
+  codes: string[]
+  primary_count: number
+  secondary_count: number
+  fx_currencies: string[]
+  note: string
+}
+
+export interface MarketLinkageFxGroup {
+  currency: string
+  pair: string
+  parity_symbol: string
+  spot_symbol: string
+  parity: MarketLinkageQuoteSummary
+  spot: MarketLinkageQuoteSummary
+  holding_count: number
+  amount: number
+  weight_pct: number | null
+  codes: string[]
+  primary_count: number
+  secondary_count: number
+  relevance_note: string
+}
+
+export interface MarketLinkageUnknownBucket {
+  key: string
+  label: string
+  reason: string
+  count: number
+  amount: number
+  weight_pct: number | null
+  codes: string[]
+}
+
+export interface PortfolioMarketLinkage {
+  schema_version: 'market_linkage.v1'
+  basis_note: string
+  fx_boundary_note: string
+  strip_symbols: string[]
+  strip_items: MarketLinkageStripItem[]
+  coverage: {
+    total_count: number
+    total_amount: number
+    linked_count: number
+    linked_amount: number
+    linked_weight_pct: number | null
+    eod_only_count: number
+    eod_only_amount: number
+    eod_only_weight_pct: number | null
+    unknown_count: number
+    unknown_amount: number
+    unknown_weight_pct: number | null
+    unlinked_realtime_count: number
+    unlinked_realtime_amount: number
+    unlinked_realtime_weight_pct: number | null
+  }
+  index_groups: MarketLinkageIndexGroup[]
+  fx_groups: MarketLinkageFxGroup[]
+  unknown_breakdown: MarketLinkageUnknownBucket[]
 }
 
 export type TodayProfitKind = 'official_measurement' | 'estimate' | 'unknown'
@@ -275,6 +432,7 @@ export interface HoldingRow {
   benchmark_code?: string | null
   source_url?: string | null
   verified_at?: string | null
+  market_linkage?: FundMarketLinkage | null
 }
 
 export interface HoldingPayload {
@@ -439,6 +597,7 @@ export interface HoldingsResponse {
   data_freshness: DataFreshnessResponse
   portfolio_analysis?: PortfolioAnalysis
   market_quotes: MarketQuotesResponse
+  market_linkage?: PortfolioMarketLinkage | null
 }
 
 export type FundsResponse = HoldingsResponse
@@ -478,6 +637,13 @@ export type PerformanceBenchmarkCode =
   | '399001'
   | '000012'
   | '000827'
+  | 'NDX'
+  | 'HSI'
+  | '931637'
+  | '931582'
+  | 'H30269'
+  | '399986'
+  | 'AU9999'
 
 export type SelectedBenchmarkCode = PerformanceBenchmarkCode | ''
 
@@ -487,6 +653,13 @@ export interface PerformanceBenchmarkOption {
 }
 
 export const PERFORMANCE_BENCHMARKS: PerformanceBenchmarkOption[] = [
+  { code: 'NDX', name: '纳斯达克100' },
+  { code: '931637', name: '港股通互联网' },
+  { code: 'HSI', name: '恒生指数' },
+  { code: '931582', name: '中证数字经济' },
+  { code: 'AU9999', name: '黄金9999' },
+  { code: 'H30269', name: '中证红利低波' },
+  { code: '399986', name: '中证银行' },
   { code: '000300', name: '沪深300' },
   { code: '399006', name: '创业板指' },
   { code: '000001', name: '上证指数' },

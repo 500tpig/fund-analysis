@@ -23,6 +23,10 @@ from ..fund_data import (
     search_public_funds,
 )
 from ..fund_metadata import RULE_CN_SAME_DAY_NIGHT
+from ..market_linkage import (
+    build_portfolio_market_linkage,
+    build_row_market_linkage,
+)
 from ..market_quotes import (
     MARKET_QUOTE_ORDER,
     EastmoneyMarketQuoteProvider,
@@ -190,11 +194,23 @@ def _build_funds_api_payload(storage: LocalStorage) -> dict[str, Any]:
         official_daily_profits_by_code=storage.get_official_daily_profit_map(),
     )
     payload["data_freshness"] = build_data_freshness_api_payload(latest_runs)
-    payload["portfolio_analysis"] = build_portfolio_analysis(payload["rows"])
-    payload["market_quotes"] = build_market_quotes_payload(
+    market_quotes = build_market_quotes_payload(
         storage.get_market_quote_snapshots(),
         latest_runs,
     )
+    payload["market_quotes"] = market_quotes
+    quotes_by_symbol = {
+        str(item.get("symbol") or ""): item
+        for item in market_quotes["items"]
+        if item.get("symbol")
+    }
+    for row in payload["rows"]:
+        row["market_linkage"] = build_row_market_linkage(row, quotes_by_symbol)
+    payload["market_linkage"] = build_portfolio_market_linkage(
+        payload["rows"],
+        market_quotes,
+    )
+    payload["portfolio_analysis"] = build_portfolio_analysis(payload["rows"])
     return payload
 
 

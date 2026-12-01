@@ -72,6 +72,13 @@ PERFORMANCE_BENCHMARKS: dict[str, PerformanceBenchmark] = {
     "399001": PerformanceBenchmark("399001", "深证成指", "0.399001", "sz399001"),
     "000012": PerformanceBenchmark("000012", "国债指数", "1.000012", "sh000012"),
     "000827": PerformanceBenchmark("000827", "中证环保", "1.000827", "sh000827"),
+    "NDX": PerformanceBenchmark("NDX", "纳斯达克100", "100.NDX100", ""),
+    "HSI": PerformanceBenchmark("HSI", "恒生指数", "100.HSI", ""),
+    "931637": PerformanceBenchmark("931637", "港股通互联网", "2.931637", ""),
+    "931582": PerformanceBenchmark("931582", "中证数字经济", "2.931582", ""),
+    "H30269": PerformanceBenchmark("H30269", "中证红利低波", "2.H30269", ""),
+    "399986": PerformanceBenchmark("399986", "中证银行", "0.399986", "sz399986"),
+    "AU9999": PerformanceBenchmark("AU9999", "黄金9999", "118.AU9999", ""),
 }
 DEFAULT_PERFORMANCE_BENCHMARK = "000300"
 
@@ -804,6 +811,8 @@ class FundCurveProvider:
         start_date: date,
         end_date: date,
     ) -> list[tuple[str, float]]:
+        if not spec.sina_symbol:
+            raise FundDataFetchError(f"Sina benchmark fallback unavailable for {spec.name}")
         payload = self._get_json(
             SINA_INDEX_KLINE_URL,
             {"symbol": spec.sina_symbol, "scale": "240", "ma": "no", "datalen": "1023"},
