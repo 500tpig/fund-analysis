@@ -4,21 +4,22 @@
 
 - `估值`：查看第三方盘中估值、官方净值、估算收益和数据新鲜度；曲线支持手机轻触与横向拖动读点，
   读数条可在详情内滚动吸顶。
-- `持仓`：管理持仓，在「操作日记」按基金查阅已确认交易及历史净值打点。
+- `持仓`：管理持仓；内置「操作日记」（`/holdings?view=journal`）按基金查阅已确认交易及历史净值打点，
+  内置「组合分析」（`/holdings?view=analysis`）结合个人资金底线与公开资料复算现金与行动方案。
 - `录入`：从持仓截图识别候选，人工核对后批量写入。
 - `模拟`：查看独立模拟账户的资金、持仓、订单、固定策略运行记录与费用后指标，
   并可暂停或恢复新增买入（不提供手动下单）。
 
 界面跟随系统外观切换浅色或深色，覆盖四页、图表与表单。
 
-生产环境提供估值、持仓、截图录入与固定策略模拟。操作日记已通过本地验收，待生产发布。
-模拟账户的 AI 解释、新闻候选和策略对照已通过本地隔离验收。真实账户的网页组合分析待实施。
+生产环境提供估值、持仓、操作日记、真实账户组合分析（本地规则替身）、截图录入与固定策略模拟。
+模拟账户的 AI 解释、新闻候选和策略对照（阶段 8–10）仍在本地隔离验收，未发布生产。
 实际申赎由本人在支付宝执行。
 固定策略调度已部署服务器（2026-10-18）：模拟 timer 每 5 分钟运行 `simulation tick`，生产白名单
 当前只有 016665（天弘全球高端制造混合(QDII)C），每周三 14:00 按 500.00 元模拟买入，首个周期
 2026-10-21 已于 2026-10-28 复算通过（7.5 通过）；生产手机查看、暂停／恢复与 P0-A 核心验收均通过，
 阶段 7 仅剩 2027 年日历（[11-05 收尾记录](docs/evidence/stage7-closeout-20261105/README.md)）。
-后续产品阶段见 [项目路线](docs/project-roadmap.md)。接续真实账户网页分析时，查看 [组合分析开发交接](docs/portfolio-analysis-handoff.md)。
+后续产品阶段与待验项见 [项目路线](docs/project-roadmap.md)。
 
 ## 环境
 
@@ -51,6 +52,18 @@ pnpm --dir frontend build
 `GET /api/personal-operations` 可按 `code` 筛选，`POST` 新增。修正用 `PUT /api/personal-operations/{id}` 提交整笔事实及
 `expected_updated_at`，删除用同路径的 `DELETE` 和同名查询参数。版本已过期返回 `409`，需重新打开最新记录。
 `GET /api/funds/{code}/unit-nav-history` 接受 `start` 和 `end` 两个日期，只读取行情。增删改日记的写入范围限于日记表。
+
+## 真实组合分析
+
+打开 `/holdings?view=analysis`，先在「资金与条件」抽屉填写可用现金起点、现金底线、收付／在途事件、现有定投及支付宝核对条件，再手动点击「生成分析」或「重新分析」。页面首屏展示大白话结论与四项核心数字（当前现金、下一步动作、建议首笔金额、最低及期末余额），下方展开行动核对、同一快照的「维持现状／分批买入／调整旧仓」静态对照、市场与组合关系、逐只持仓建议、同类公开对比、缺口及冻结证据清单。
+
+- **接口契约**：挂载于 `/api/portfolio-analysis`，包含 5 个端点：
+  - `GET /api/portfolio-analysis/profile`、`PUT /api/portfolio-analysis/profile`（带 `expected_updated_at` 乐观锁）
+  - `GET /api/portfolio-analysis/reports`、`POST /api/portfolio-analysis/reports`（强制 `Idempotency-Key`，同键重试返回同一份冻结报告）、`GET /api/portfolio-analysis/reports/{report_id}`
+  - 整个前缀的全方法启用可信 Host 与同源校验（浏览器同源 GET 凭 `Sec-Fetch-Site: same-origin` 通过，无需强制 `Origin`），全部响应（含 403）附 `Cache-Control: no-store`。
+- **存储与隔离**：默认在配置主库同目录创建独立私有库 `portfolio_analysis.db`（本地 `data/portfolio_analysis.db`，生产 `/var/lib/fund-analysis/portfolio_analysis.db`），支持 `FUND_ANALYSIS_PORTFOLIO_DB_PATH` 覆盖，禁止与主库或模拟库同路径。启动和首次 `GET` 不创建文件，首次保存档案或生成报告时延迟建库。生成报告通过 SQLite 只读事务冻结主库快照，不执行 `LocalStorage` 初始化，不写入真实持仓与模拟库。
+- **公开资料模式与本地替身**：模型输入仅包含独立公开候选池与公开市场／规则证据；真实持仓、金额、资金、操作日记及支付宝核对条件全部留在私有后端，由确定性 `Decimal` 引擎完成现金流、首笔上限、保留线与方案复算。当前运行零费用进程内本地规则替身，页面明确标明来源；模型超时、失败或校验未通过时仍完整保留后端现金测算与方案对照。
+- **脱敏隔离预览**：运行 `PYTHONPATH=src:tests .venv/bin/python -m portfolio_analysis_fixture --port 8769`（可加 `--mode fail` 验证模型失败降级），在临时目录启动脱敏算例服务，不触碰 `data/` 下真实库。
 
 ## 截图录入
 

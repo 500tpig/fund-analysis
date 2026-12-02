@@ -1258,3 +1258,349 @@ export interface UnitNavPoint {
   nav_date: string
   unit_nav: string
 }
+
+export type PortfolioCashEventDirection = 'inflow' | 'outflow'
+export type PortfolioCashEventCategory =
+  | 'salary'
+  | 'living_expense'
+  | 'pending_redemption'
+  | 'pending_purchase'
+  | 'other'
+export type PortfolioCashEventStatus =
+  | 'planned'
+  | 'pending_arrival'
+  | 'pending_confirmation'
+  | 'confirmed'
+
+export interface PortfolioCashEvent {
+  id: string
+  label: string
+  direction: PortfolioCashEventDirection
+  category: PortfolioCashEventCategory
+  amount: string
+  event_date: string | null
+  status: PortfolioCashEventStatus
+  included_in_starting_cash: boolean
+  fund_code: string | null
+  voucher_ref: string | null
+  note: string | null
+}
+
+export type PortfolioRecurringFrequency =
+  | 'daily_trading'
+  | 'daily_calendar'
+  | 'weekly'
+  | 'biweekly'
+  | 'monthly'
+  | 'period_remaining'
+
+export interface PortfolioRecurringPlan {
+  id: string
+  fund_code: string
+  fund_name: string
+  amount: string
+  frequency: PortfolioRecurringFrequency
+  calendar: 'CN_STOCK' | 'US_STOCK' | 'HK_STOCK'
+  weekday: number | null
+  day_of_month: number | null
+  start_date: string | null
+  end_date: string | null
+  status: 'active' | 'paused' | 'pending_confirmation'
+  today_occupied_amount: string
+  today_included_in_starting_cash: boolean
+  suggested_action: 'keep' | 'pause' | 'switch_target'
+  suggested_amount: string | null
+  note: string | null
+}
+
+export interface PortfolioChannelCondition {
+  fund_code: string
+  share_class: string | null
+  channel_name: string
+  open_for_subscription: boolean
+  daily_limit: string | null
+  today_used_amount: string
+  today_used_included_in_starting_cash: boolean
+  min_purchase_amount: string | null
+  purchase_fee_rate: string | null
+  redemption_fee_rate: string | null
+  sellable_shares: string | null
+  estimated_unit_nav: string | null
+  redemption_settlement_note: string | null
+  closed_dates: string[]
+  verified_at: string | null
+  note: string | null
+}
+
+export interface PortfolioActionIntent {
+  id: string
+  side: 'buy' | 'sell'
+  fund_code: string
+  fund_name: string | null
+  planned_amount: string | null
+  target_fraction: string | null
+  subsequent_batch_dates: string[]
+  subsequent_batch_amount: string | null
+  budget_source: 'one_time' | 'monthly' | 'recurring_switch'
+  require_zero_redemption_fee: boolean
+  trigger_condition: string | null
+  review_date: string | null
+}
+
+export interface PortfolioFundingProfile {
+  exists: boolean
+  starting_cash: string | null
+  cash_verified_at: string | null
+  cash_floor: string | null
+  one_time_budget: string | null
+  used_one_time_budget: string
+  monthly_extra_budget: string | null
+  used_monthly_budget: string
+  horizon_end_date: string | null
+  salary_delay_days: number
+  investment_horizon: string | null
+  risk_preference: string | null
+  cash_events: PortfolioCashEvent[]
+  recurring_plans: PortfolioRecurringPlan[]
+  channel_conditions: PortfolioChannelCondition[]
+  action_intents: PortfolioActionIntent[]
+  updated_at: string | null
+}
+
+export interface PortfolioReportSummary {
+  id: string
+  as_of: string
+  valid_until: string
+  created_at: string
+  model_source: string
+  model_name: string
+  model_label: string
+  model_status: string
+  summary_headline: string
+  expired: boolean
+}
+
+export interface PortfolioEvidenceItem {
+  id: string
+  kind: string
+  source: string
+  record: string
+  obtained_at: string | null
+  status: string
+  url: string | null
+  details: Record<string, string | number>
+}
+
+export interface PortfolioBuyActionResult {
+  id: string
+  side: 'buy'
+  fund_code: string
+  fund_name: string
+  status: 'executable' | 'needs_review' | 'blocked'
+  planned_amount: string
+  first_amount_cap: string
+  executable_amount: string | null
+  cash_floor_allowable: string | null
+  channel_daily_limit: string | null
+  channel_occupied_today: string
+  channel_remaining: string | null
+  min_purchase_amount: string | null
+  remaining_budget: string | null
+  limiting_factors: string[]
+  purchase_fee_rate: string | null
+  estimated_fee: string | null
+  subsequent_batch_dates: string[]
+  subsequent_batch_amount: string | null
+  reasons: string[]
+  review_conditions: string[]
+  review_date: string | null
+  evidence_ids: string[]
+}
+
+export interface PortfolioSellActionResult {
+  id: string
+  side: 'sell'
+  fund_code: string
+  fund_name: string
+  status: 'executable' | 'needs_review' | 'blocked'
+  target_fraction: string | null
+  estimated_gross_amount: string | null
+  confirmed_sellable_shares: string | null
+  sellable_cap_amount: string | null
+  redemption_fee_rate: string | null
+  estimated_fee: string | null
+  estimated_net_proceeds: string | null
+  zero_fee_reference_proceeds: string | null
+  settlement_note: string | null
+  reasons: string[]
+  review_conditions: string[]
+  review_date: string | null
+  evidence_ids: string[]
+}
+
+export interface PortfolioScenarioCash {
+  min_balance_before_pending: string
+  min_balance_date: string
+  pre_salary_min: string
+  pre_salary_same_day_min: string
+  end_balance_before_pending: string
+  end_balance_after_pending: string
+  floor_buffer: string
+  breaches_floor: boolean
+  delayed_salary_min: string
+  delayed_salary_min_date: string
+  delayed_salary_breaches_floor: boolean
+  delayed_salary_floor_gap: string
+  has_salary: boolean
+}
+
+export interface PortfolioScenarioItem {
+  key: string
+  title: string
+  subtitle: string
+  total_purchase_outflow: string
+  estimated_fees: string | null
+  fund_total_after: string
+  top3_weight_pct_after: string | null
+  cash: PortfolioScenarioCash | null
+}
+
+export interface PortfolioReconciliationItem {
+  id: string
+  label: string
+  amount: string
+  direction: PortfolioCashEventDirection
+  category: string
+  status: string
+  event_date: string | null
+  included_in_starting_cash: boolean
+  treatment: string
+  evidence_id: string
+}
+
+export interface PortfolioMarketIndicator {
+  symbol: string
+  market_key: string
+  market_label: string
+  name: string
+  currency: string
+  trade_date: string | null
+  quoted_at: string | null
+  last_price: string | number | null
+  change_pct: string | number | null
+  status: string
+  session_label: string
+  warning: string | null
+  evidence_id: string
+}
+
+export interface PortfolioMarketSection {
+  market_key: string
+  market_label: string
+  indicators: PortfolioMarketIndicator[]
+  related_holding_codes: string[]
+  interpretation: string
+  basis_distinction: string
+  counterargument: string
+  evidence_ids: string[]
+  gaps: string[]
+}
+
+export interface PortfolioHoldingAdvice {
+  code: string
+  name: string
+  share_class: string
+  amount: string
+  weight_pct: string | null
+  holding_profit: string | null
+  nav_date: string | null
+  daily_return_pct: string | null
+  tracking_status: string | null
+  tracking_reason: string | null
+  action: string
+  action_status: 'executable' | 'needs_review' | 'blocked' | 'hold'
+  reason: string
+  counterargument: string
+  review_conditions: string[]
+  evidence_date: string
+  evidence_ids: string[]
+  in_public_catalog: boolean
+}
+
+export interface PortfolioComparisonItem {
+  peer_group: string
+  title: string
+  candidate_codes: string[]
+  summary: string
+  supporting_evidence_ids: string[]
+  tradeoff: string
+}
+
+export interface PortfolioGapItem {
+  code: string
+  fund_code: string | null
+  severity: 'blocking' | 'warning'
+  label: string
+  evidence_ids?: string[]
+}
+
+export interface PortfolioAnalysisReport {
+  schema_version: 'portfolio_analysis_report.v1'
+  id: string
+  as_of: string
+  valid_until: string
+  created_at: string
+  server_time: string
+  expired: boolean
+  expired_reasons: string[]
+  note: string | null
+  data_scope: string
+  model_source: string
+  model_name: string
+  model_label: string
+  model_config: string
+  model_status: string
+  model_error: string | null
+  model_validation: { passed: boolean; reason: string }
+  catalog_version: string
+  horizon: {
+    start_date: string
+    end_date: string
+    salary_delay_days: number
+  }
+  plain_summary: string[]
+  hero: {
+    starting_cash: string | null
+    cash_verified_at: string | null
+    cash_floor: string | null
+    holdings_total: string
+    holdings_count: number
+    next_step_headline: string
+    executable_action_count: number
+    review_action_count: number
+    first_amount: string | null
+    first_amount_cap: string | null
+    first_amount_status: string
+    first_amount_fund_code: string | null
+    cash_after_first: string | null
+    min_balance_before_pending: string | null
+    min_balance_date: string | null
+    end_balance_after_pending: string | null
+    end_balance_before_pending: string | null
+    breaches_floor: boolean
+    pending_redemption_total: string
+    hold_pre_salary_allowable: string | null
+  }
+  actions: {
+    buy: PortfolioBuyActionResult[]
+    sell: PortfolioSellActionResult[]
+    paused_recurring_codes: string[]
+  }
+  scenarios: PortfolioScenarioItem[]
+  reconciliation_items: PortfolioReconciliationItem[]
+  markets: PortfolioMarketSection[]
+  holdings: PortfolioHoldingAdvice[]
+  comparisons: PortfolioComparisonItem[]
+  gaps: PortfolioGapItem[]
+  evidence: Record<string, PortfolioEvidenceItem>
+}

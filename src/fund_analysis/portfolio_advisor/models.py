@@ -1,0 +1,387 @@
+"""Strict Pydantic schemas for private funding profile, cash events, and channel inputs."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from ..simulation.decimals import parse_decimal
+
+
+def _iso_day(value: str | None) -> str | None:
+    if value is None:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if len(text) != 10 or date.fromisoformat(text).isoformat() != text:
+        raise ValueError("日期格式必须为 YYYY-MM-DD")
+    return text
+
+
+def _money_text(value: str | int | float | Decimal | None, field: str, *, allow_zero: bool = True) -> str | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{field} 必须为有效金额")
+    parsed = parse_decimal(str(value).strip(), field, max_places=2, allow_zero=allow_zero)
+    return format(parsed, ".2f")
+
+
+def _rate_text(value: str | int | float | Decimal | None, field: str) -> str | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{field} 必须为有效比例")
+    parsed = parse_decimal(str(value).strip(), field, max_places=6, allow_zero=True)
+    if parsed > Decimal("1"):
+        raise ValueError(f"{field} 应为小数比例（例如 0.005 表示 0.50%）")
+    return format(parsed.normalize(), "f") if parsed != 0 else "0"
+
+
+def _shares_text(value: str | int | float | Decimal | None, field: str) -> str | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{field} 必须为有效份额")
+    parsed = parse_decimal(str(value).strip(), field, max_places=4, allow_zero=True)
+    return format(parsed, ".4f")
+
+
+class CashEventInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: str = Field(min_length=1, max_length=64)
+    label: str = Field(min_length=1, max_length=120)
+    direction: Literal["inflow", "outflow"]
+    category: Literal[
+        "salary",
+        "living_expense",
+        "pending_redemption",
+        "pending_purchase",
+        "other",
+    ] = "other"
+    amount: str
+    event_date: str | None = None
+    status: Literal["planned", "pending_arrival", "pending_confirmation", "confirmed"] = "planned"
+    included_in_starting_cash: bool = False
+    fund_code: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
+    voucher_ref: str | None = Field(default=None, max_length=200)
+    note: str | None = Field(default=None, max_length=300)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def validate_amount(cls, value: object) -> str:
+        result = _money_text(value, "amount", allow_zero=False)  # type: ignore[arg-type]
+        if result is None:
+            raise ValueError("金额不能为空")
+        return result
+
+    @field_validator("event_date", mode="before")
+    @classmethod
+    def validate_event_date(cls, value: object) -> str | None:
+        return _iso_day(None if value is None else str(value))
+
+    @field_validator("fund_code", "voucher_ref", "note", mode="before")
+    @classmethod
+    def blank_to_none(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+
+class RecurringPlanInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: str = Field(min_length=1, max_length=64)
+    fund_code: str = Field(pattern=r"^[0-9]{6}$")
+    fund_name: str = Field(min_length=1, max_length=120)
+    amount: str
+    frequency: Literal[
+        "daily_trading",
+        "daily_calendar",
+        "weekly",
+        "biweekly",
+        "monthly",
+        "period_remaining",
+    ] = "daily_trading"
+    calendar: Literal["CN_STOCK", "US_STOCK", "HK_STOCK"] = "CN_STOCK"
+    weekday: int | None = Field(default=None, ge=1, le=5)
+    day_of_month: int | None = Field(default=None, ge=1, le=31)
+    start_date: str | None = None
+    end_date: str | None = None
+    status: Literal["active", "paused", "pending_confirmation"] = "active"
+    today_occupied_amount: str = "0.00"
+    today_included_in_starting_cash: bool = True
+    suggested_action: Literal["keep", "pause", "switch_target"] = "keep"
+    suggested_amount: str | None = None
+    note: str | None = Field(default=None, max_length=300)
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def validate_amount(cls, value: object) -> str:
+        result = _money_text(value, "amount", allow_zero=False)  # type: ignore[arg-type]
+        if result is None:
+            raise ValueError("定投金额不能为空")
+        return result
+
+    @field_validator("today_occupied_amount", mode="before")
+    @classmethod
+    def validate_occupied(cls, value: object) -> str:
+        return _money_text(value if value not in (None, "") else "0", "today_occupied_amount", allow_zero=True) or "0.00"  # type: ignore[arg-type]
+
+    @field_validator("suggested_amount", mode="before")
+    @classmethod
+    def validate_suggested_amount(cls, value: object) -> str | None:
+        return _money_text(value, "suggested_amount", allow_zero=True)  # type: ignore[arg-type]
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def validate_dates(cls, value: object) -> str | None:
+        return _iso_day(None if value is None else str(value))
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def blank_note_to_none(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    @model_validator(mode="after")
+    def validate_range(self):
+        if self.start_date and self.end_date and self.start_date > self.end_date:
+            raise ValueError("定投开始日期不能晚于结束日期")
+        return self
+
+
+class ChannelConditionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    fund_code: str = Field(pattern=r"^[0-9]{6}$")
+    share_class: str | None = Field(default=None, max_length=32)
+    channel_name: str = Field(default="支付宝", min_length=1, max_length=64)
+    open_for_subscription: bool = True
+    daily_limit: str | None = None
+    today_used_amount: str = "0.00"
+    today_used_included_in_starting_cash: bool = True
+    min_purchase_amount: str | None = None
+    purchase_fee_rate: str | None = None
+    redemption_fee_rate: str | None = None
+    sellable_shares: str | None = None
+    estimated_unit_nav: str | None = None
+    redemption_settlement_note: str | None = Field(default=None, max_length=200)
+    closed_dates: list[str] = Field(default_factory=list)
+    verified_at: str | None = Field(default=None, max_length=64)
+    note: str | None = Field(default=None, max_length=300)
+
+    @field_validator("daily_limit", "min_purchase_amount", mode="before")
+    @classmethod
+    def validate_positive_money(cls, value: object, info) -> str | None:
+        return _money_text(value, info.field_name, allow_zero=False)  # type: ignore[arg-type]
+
+    @field_validator("today_used_amount", mode="before")
+    @classmethod
+    def validate_today_used(cls, value: object) -> str:
+        return _money_text(value if value not in (None, "") else "0", "today_used_amount", allow_zero=True) or "0.00"  # type: ignore[arg-type]
+
+    @field_validator("purchase_fee_rate", "redemption_fee_rate", mode="before")
+    @classmethod
+    def validate_rates(cls, value: object, info) -> str | None:
+        return _rate_text(value, info.field_name)  # type: ignore[arg-type]
+
+    @field_validator("sellable_shares", "estimated_unit_nav", mode="before")
+    @classmethod
+    def validate_shares(cls, value: object, info) -> str | None:
+        return _shares_text(value, info.field_name)  # type: ignore[arg-type]
+
+    @field_validator("closed_dates", mode="before")
+    @classmethod
+    def validate_closed_dates(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("closed_dates 必须是日期列表")
+        cleaned: list[str] = []
+        for item in value:
+            day = _iso_day(str(item))
+            if day:
+                cleaned.append(day)
+        return sorted(set(cleaned))
+
+    @field_validator("share_class", "redemption_settlement_note", "verified_at", "note", mode="before")
+    @classmethod
+    def blank_to_none(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+
+class ActionIntentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    id: str = Field(min_length=1, max_length=64)
+    side: Literal["buy", "sell"]
+    fund_code: str = Field(pattern=r"^[0-9]{6}$")
+    fund_name: str | None = Field(default=None, max_length=120)
+    planned_amount: str | None = None
+    target_fraction: str | None = None
+    subsequent_batch_dates: list[str] = Field(default_factory=list)
+    subsequent_batch_amount: str | None = None
+    budget_source: Literal["one_time", "monthly", "recurring_switch"] = "one_time"
+    require_zero_redemption_fee: bool = True
+    trigger_condition: str | None = Field(default=None, max_length=300)
+    review_date: str | None = None
+
+    @field_validator("planned_amount", "subsequent_batch_amount", mode="before")
+    @classmethod
+    def validate_money(cls, value: object, info) -> str | None:
+        return _money_text(value, info.field_name, allow_zero=False)  # type: ignore[arg-type]
+
+    @field_validator("target_fraction", mode="before")
+    @classmethod
+    def validate_fraction(cls, value: object) -> str | None:
+        return _rate_text(value, "target_fraction")  # type: ignore[arg-type]
+
+    @field_validator("review_date", mode="before")
+    @classmethod
+    def validate_review_date(cls, value: object) -> str | None:
+        return _iso_day(None if value is None else str(value))
+
+    @field_validator("subsequent_batch_dates", mode="before")
+    @classmethod
+    def validate_batch_dates(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("subsequent_batch_dates 必须是日期列表")
+        return sorted({day for item in value if (day := _iso_day(str(item))) is not None})
+
+    @field_validator("fund_name", "trigger_condition", mode="before")
+    @classmethod
+    def blank_to_none(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    @model_validator(mode="after")
+    def validate_side(self):
+        if self.side == "buy" and self.planned_amount is None:
+            raise ValueError("买入意图必须提供计划首笔金额")
+        if self.side == "sell" and self.planned_amount is None and self.target_fraction is None:
+            raise ValueError("卖出意图需提供拟减仓金额或目标比例")
+        return self
+
+
+class FundingProfileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    starting_cash: str | None = None
+    cash_verified_at: str | None = Field(default=None, max_length=64)
+    cash_floor: str | None = None
+    one_time_budget: str | None = None
+    used_one_time_budget: str = "0.00"
+    monthly_extra_budget: str | None = None
+    used_monthly_budget: str = "0.00"
+    horizon_end_date: str | None = None
+    salary_delay_days: int = Field(default=2, ge=1, le=15)
+    investment_horizon: str | None = Field(default=None, max_length=200)
+    risk_preference: str | None = Field(default=None, max_length=300)
+    cash_events: list[CashEventInput] = Field(default_factory=list)
+    recurring_plans: list[RecurringPlanInput] = Field(default_factory=list)
+    channel_conditions: list[ChannelConditionInput] = Field(default_factory=list)
+    action_intents: list[ActionIntentInput] = Field(default_factory=list)
+    expected_updated_at: str | None = Field(default=None, max_length=64)
+
+    @field_validator(
+        "starting_cash",
+        "cash_floor",
+        "one_time_budget",
+        "monthly_extra_budget",
+        mode="before",
+    )
+    @classmethod
+    def validate_optional_money(cls, value: object, info) -> str | None:
+        return _money_text(value, info.field_name, allow_zero=True)  # type: ignore[arg-type]
+
+    @field_validator("used_one_time_budget", "used_monthly_budget", mode="before")
+    @classmethod
+    def validate_used_budget(cls, value: object, info) -> str:
+        return _money_text(value if value not in (None, "") else "0", info.field_name, allow_zero=True) or "0.00"  # type: ignore[arg-type]
+
+    @field_validator("horizon_end_date", mode="before")
+    @classmethod
+    def validate_horizon_end(cls, value: object) -> str | None:
+        return _iso_day(None if value is None else str(value))
+
+    @field_validator(
+        "cash_verified_at",
+        "investment_horizon",
+        "risk_preference",
+        "expected_updated_at",
+        mode="before",
+    )
+    @classmethod
+    def blank_to_none(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    @model_validator(mode="after")
+    def validate_uniqueness(self):
+        event_ids = [item.id for item in self.cash_events]
+        if len(set(event_ids)) != len(event_ids):
+            raise ValueError("现金事件 ID 不能重复")
+        plan_ids = [item.id for item in self.recurring_plans]
+        if len(set(plan_ids)) != len(plan_ids):
+            raise ValueError("定投计划 ID 不能重复")
+        channel_codes = [item.fund_code for item in self.channel_conditions]
+        if len(set(channel_codes)) != len(channel_codes):
+            raise ValueError("同一基金的渠道核对条件不能重复")
+        intent_ids = [item.id for item in self.action_intents]
+        if len(set(intent_ids)) != len(intent_ids):
+            raise ValueError("行动意图 ID 不能重复")
+        return self
+
+
+class GenerateReportInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    note: str | None = Field(default=None, max_length=200)
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def blank_to_none(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+
+def empty_profile_payload() -> dict:
+    return {
+        "exists": False,
+        "starting_cash": None,
+        "cash_verified_at": None,
+        "cash_floor": None,
+        "one_time_budget": None,
+        "used_one_time_budget": "0.00",
+        "monthly_extra_budget": None,
+        "used_monthly_budget": "0.00",
+        "horizon_end_date": None,
+        "salary_delay_days": 2,
+        "investment_horizon": None,
+        "risk_preference": None,
+        "cash_events": [],
+        "recurring_plans": [],
+        "channel_conditions": [],
+        "action_intents": [],
+        "updated_at": None,
+    }

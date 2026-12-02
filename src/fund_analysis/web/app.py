@@ -16,6 +16,11 @@ from ..ai_analysis.api import PREFIX as ANALYSIS_API_PREFIX, router as analysis_
 from ..ai_analysis.comparison import Comparison
 from ..ai_analysis.comparison_api import PREFIX as COMPARISON_API_PREFIX, router as comparison_router
 from ..ai_analysis.service import AnalysisService
+from ..portfolio_advisor import (
+    PREFIX as PORTFOLIO_ANALYSIS_PREFIX,
+    PortfolioAnalysisService,
+    router as portfolio_analysis_router,
+)
 from ..collection import collection_slot
 from ..fund_data import (
     CHINA_TZ,
@@ -874,17 +879,30 @@ def create_app(
     write_origin_hosts: Sequence[str] | None = None,
     analysis_service: AnalysisService | None = None,
     comparison: Comparison | None = None,
+    portfolio_analysis_db_path: Path | str | None = None,
+    portfolio_analysis_service: PortfolioAnalysisService | None = None,
 ) -> FastAPI:
+    resolved_main_db = Path(db_path).resolve()
     if analysis_service is not None and (
         analysis_service.simulation is not simulation_service
-        or analysis_service.quotes_db != Path(db_path).resolve()
+        or analysis_service.quotes_db != resolved_main_db
     ):
         raise ValueError("分析与模拟页需要使用同一组隔离数据源")
     if comparison is not None and (
-        comparison.analysis.quotes_db != Path(db_path).resolve()
+        comparison.analysis.quotes_db != resolved_main_db
         or (analysis_service is not None and comparison.analysis.records_db != analysis_service.records_db)
     ):
         raise ValueError("策略对照需要共用隔离行情和预算")
+    if portfolio_analysis_service is not None:
+        if portfolio_analysis_service.main_db_path != resolved_main_db:
+            raise ValueError("组合分析服务需要使用与当前应用相同的主库路径")
+        resolved_portfolio_service = portfolio_analysis_service
+    else:
+        resolved_portfolio_service = PortfolioAnalysisService(
+            resolved_main_db,
+            portfolio_db_path=portfolio_analysis_db_path,
+            simulation_db_path=simulation_db_path,
+        )
     web_app = FastAPI(title="基金估值")
 
     @web_app.middleware("http")
@@ -894,7 +912,12 @@ def create_app(
             request.url.path == COMPARISON_API_PREFIX
             or request.url.path.startswith(COMPARISON_API_PREFIX + "/")
         )
-        if protected_analysis or protected_comparison or request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        protected_portfolio = (
+            request.url.path == PORTFOLIO_ANALYSIS_PREFIX
+            or request.url.path.startswith(PORTFOLIO_ANALYSIS_PREFIX + "/")
+        )
+        protected_private = protected_analysis or protected_comparison or protected_portfolio
+        if protected_private or request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             # scheme 由 Uvicorn 仅对可信 loopback 代理采用转发值；不读取转发 Host。
             host = request.headers.get("host", "")
             target = f"{request.url.scheme}://{host}"
@@ -913,14 +936,16 @@ def create_app(
                     except ValueError:
                         rejected = True
             elif not fetch_sites:
-                # 保留无浏览器来源头的 CLI；携 Cookie 且无来源凭据的写入拒绝。
+                # 保留无浏览器来源头的 CLI；携 Cookie 且无来源凭据的写入或私密读取拒绝。
                 rejected |= "cookie" in request.headers
             if rejected:
                 return JSONResponse(
-                    status_code=403, content={"detail": "Cross-origin write request forbidden"}
+                    status_code=403,
+                    content={"detail": "Cross-origin write request forbidden"},
+                    headers={"Cache-Control": "no-store"} if protected_private else None,
                 )
         response = await call_next(request)
-        if protected_analysis or protected_comparison:
+        if protected_private:
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -929,6 +954,7 @@ def create_app(
     # 模拟库独立于真实库，首次访问 /api/simulation 时才打开。
     web_app.state.simulation_db_path = simulation_db_path
     web_app.state.simulation_service = simulation_service
+    web_app.state.portfolio_analysis_service = resolved_portfolio_service
     web_app.state.market_provider = market_provider or EastmoneyFundDataProvider()
     web_app.state.estimate_provider = estimate_provider or CompositeFundEstimateProvider()
     web_app.state.market_quote_provider = (
@@ -946,6 +972,7 @@ def create_app(
         web_app.state.storage = LocalStorage(web_app.state.db_path)
     web_app.include_router(router)
     web_app.include_router(simulation_router)
+    web_app.include_router(portfolio_analysis_router)
     if analysis_service is not None:
         web_app.state.analysis_service = analysis_service
         web_app.include_router(analysis_router)

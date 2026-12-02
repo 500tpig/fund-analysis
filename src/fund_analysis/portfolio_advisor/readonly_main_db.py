@@ -1,0 +1,294 @@
+"""Read-only SQLite snapshot reader for the main fund_analysis database.
+
+Strictly opens the main database with SQLite read-only URI mode inside a single
+read transaction, never instantiating LocalStorage (which runs DDL/migrations
+and metadata seeding).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from ..holding_nav import money, number
+from ..market_quotes import build_market_quotes_payload
+from ..portfolio_analysis import build_portfolio_analysis
+from ..web.api_payloads import (
+    build_data_freshness_api_payload,
+    build_holdings_api_payload,
+    estimate_failures_from_runs,
+    snapshot_failures_from_runs,
+)
+
+try:
+    from ..market_linkage import build_portfolio_market_linkage, build_row_market_linkage
+except ImportError:  # pragma: no cover - production baseline without market_linkage
+    build_portfolio_market_linkage = None  # type: ignore[assignment]
+    build_row_market_linkage = None  # type: ignore[assignment]
+
+
+def _existing_tables(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    return {str(row["name"]) for row in rows}
+
+
+def _read_valuation_holdings(conn: sqlite3.Connection, tables: set[str]) -> list[dict[str, Any]]:
+    if "holdings" not in tables:
+        return []
+    holdings = [dict(row) for row in conn.execute("SELECT * FROM holdings ORDER BY id")]
+    baselines: dict[int, dict[str, Any]] = {}
+    if "holding_nav_baselines" in tables:
+        baselines = {
+            int(row["holding_id"]): dict(row)
+            for row in conn.execute(
+                "SELECT * FROM holding_nav_baselines WHERE invalidated_at IS NULL"
+            )
+        }
+    has_daily = "holding_nav_daily" in tables
+    for row in holdings:
+        baseline = baselines.get(int(row["id"]))
+        row["nav_tracking"] = None
+        if baseline is None:
+            continue
+        latest = None
+        if has_daily:
+            latest = conn.execute(
+                """SELECT * FROM holding_nav_daily WHERE baseline_id = ?
+                ORDER BY nav_date DESC LIMIT 1""",
+                (baseline["id"],),
+            ).fetchone()
+        row["nav_tracking"] = {
+            key: baseline.get(key)
+            for key in (
+                "id",
+                "amount",
+                "nav_date",
+                "nav",
+                "holding_profit",
+                "snapshot_date",
+                "source",
+                "status",
+                "reason",
+                "last_checked_at",
+            )
+        }
+        row["nav_tracking"]["current_holding_profit"] = (
+            money(number(baseline["holding_profit"]) + number(row["amount"]) - number(baseline["amount"]))
+            if baseline.get("holding_profit") is not None and row.get("amount") is not None
+            else None
+        )
+        row["nav_tracking"]["latest"] = (
+            dict(latest) if latest is not None and baseline.get("status") == "ready" else None
+        )
+    return holdings
+
+
+def _read_latest_runs(conn: sqlite3.Connection, tables: set[str]) -> list[dict[str, Any]]:
+    if "data_source_runs" not in tables:
+        return []
+    return [
+        dict(row)
+        for row in conn.execute(
+            """
+            SELECT run.*
+            FROM data_source_runs AS run
+            JOIN (
+                SELECT source_key, job_type, MAX(id) AS id
+                FROM data_source_runs
+                GROUP BY source_key, job_type
+            ) AS latest ON latest.id = run.id
+            ORDER BY run.source_key, run.job_type
+            """
+        )
+    ]
+
+
+def _read_accuracy_summaries(
+    conn: sqlite3.Connection,
+    tables: set[str],
+    sources_by_code: dict[str, str],
+    window: int = 30,
+) -> dict[str, dict[str, Any]]:
+    if "fund_estimate_daily_accuracy" not in tables:
+        return {}
+    result: dict[str, dict[str, Any]] = {}
+    for code, source in sources_by_code.items():
+        rows = conn.execute(
+            """SELECT official_nav_date, error_pct_points
+               FROM fund_estimate_daily_accuracy
+               WHERE code = ? AND estimate_source = ? AND evidence_json IS NOT NULL
+                 AND attribution_reason IS NULL AND reconciled_at IS NOT NULL
+                 AND error_pct_points IS NOT NULL
+               ORDER BY official_nav_date DESC LIMIT ?""",
+            (code, source, window),
+        ).fetchall()
+        pending_count = conn.execute(
+            """SELECT COUNT(DISTINCT observed_date) FROM fund_estimate_daily_accuracy
+               WHERE code = ? AND estimate_source = ? AND estimated_return_pct IS NOT NULL
+                 AND attribution_reason IS NOT NULL AND attribution_reason != 'superseded'
+                 AND observed_date NOT IN (
+                     SELECT observed_date FROM fund_estimate_daily_accuracy
+                     WHERE code = ? AND estimate_source = ? AND evidence_json IS NOT NULL
+                       AND attribution_reason IS NULL AND reconciled_at IS NOT NULL
+                       AND error_pct_points IS NOT NULL
+                 )""",
+            (code, source, code, source),
+        ).fetchone()[0]
+        sample_count = len(rows)
+        if sample_count == 0 and pending_count == 0:
+            continue
+        summary: dict[str, Any] = {
+            "source": source,
+            "sample_count": sample_count,
+            "pending_count": int(pending_count),
+            "window": window,
+        }
+        if sample_count >= 3:
+            errors = [float(row["error_pct_points"]) for row in rows]
+            summary["mae_pct_points"] = round(sum(abs(e) for e in errors) / sample_count, 4)
+            summary["bias_pct_points"] = round(sum(errors) / sample_count, 4)
+            summary["max_abs_error_pct_points"] = round(max(abs(e) for e in errors), 4)
+        result[code] = summary
+    return result
+
+
+def read_main_db_snapshot(
+    main_db_path: Path,
+    *,
+    now: datetime,
+) -> dict[str, Any]:
+    """Freeze a point-in-time read-only view of holdings, quotes, metadata, and operations."""
+    resolved = Path(main_db_path).resolve()
+    if not resolved.exists():
+        empty_payload = build_holdings_api_payload(
+            [],
+            {},
+            {},
+            today=now.date(),
+        )
+        empty_quotes = build_market_quotes_payload([], [], now=now)
+        empty_payload["data_freshness"] = build_data_freshness_api_payload([], today=now.date())
+        empty_payload["market_quotes"] = empty_quotes
+        if build_portfolio_market_linkage is not None:
+            empty_payload["market_linkage"] = build_portfolio_market_linkage([], empty_quotes)
+        empty_payload["portfolio_analysis"] = build_portfolio_analysis([])
+        return {
+            "db_exists": False,
+            "holdings_payload": empty_payload,
+            "market_snapshots_by_code": {},
+            "metadata_by_code": {},
+            "personal_operations": [],
+            "latest_runs": [],
+        }
+
+    uri = f"{resolved.as_uri()}?mode=ro"
+    with contextlib.closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
+        conn.execute("BEGIN")
+        try:
+            tables = _existing_tables(conn)
+            latest_runs = _read_latest_runs(conn, tables)
+            all_holdings = _read_valuation_holdings(conn, tables)
+            market_snapshots = (
+                {
+                    str(row["code"]): dict(row)
+                    for row in conn.execute("SELECT * FROM fund_market_snapshots ORDER BY code")
+                }
+                if "fund_market_snapshots" in tables
+                else {}
+            )
+            estimates_by_code = (
+                {
+                    str(row["code"]): dict(row)
+                    for row in conn.execute("SELECT * FROM fund_intraday_estimates ORDER BY code")
+                }
+                if "fund_intraday_estimates" in tables
+                else {}
+            )
+            estimate_sources_by_code = {
+                code: str(est.get("source") or "").strip()
+                for code, est in estimates_by_code.items()
+                if str(est.get("source") or "").strip()
+            }
+            accuracy_by_code = _read_accuracy_summaries(conn, tables, estimate_sources_by_code)
+            metadata_by_code = (
+                {
+                    str(row["code"]): dict(row)
+                    for row in conn.execute(
+                        """SELECT code, name, fund_type, fund_type_label, market, calendar,
+                                  nav_disclosure_rule, benchmark_name, benchmark_code,
+                                  source_url, verified_at, created_at, updated_at
+                           FROM fund_valuation_profiles"""
+                    )
+                }
+                if "fund_valuation_profiles" in tables
+                else {}
+            )
+            official_daily_profits = (
+                {
+                    (str(row["code"]), str(row["nav_date"])): dict(row)
+                    for row in conn.execute(
+                        """SELECT code, nav_date, holding_amount, official_nav,
+                                  official_return_pct, profit_amount, source,
+                                  recorded_at, updated_at
+                           FROM fund_official_daily_profit ORDER BY nav_date ASC"""
+                    )
+                }
+                if "fund_official_daily_profit" in tables
+                else {}
+            )
+            quote_rows = (
+                [dict(row) for row in conn.execute("SELECT * FROM market_quote_snapshots ORDER BY symbol")]
+                if "market_quote_snapshots" in tables
+                else []
+            )
+            operations = (
+                [
+                    dict(row)
+                    for row in conn.execute(
+                        "SELECT * FROM personal_operations ORDER BY created_at DESC, id DESC LIMIT 100"
+                    )
+                ]
+                if "personal_operations" in tables
+                else []
+            )
+        finally:
+            conn.execute("ROLLBACK")
+
+    payload = build_holdings_api_payload(
+        all_holdings,
+        market_snapshots,
+        estimates_by_code,
+        estimate_failures_by_code=estimate_failures_from_runs(latest_runs),
+        snapshot_failures_by_code=snapshot_failures_from_runs(latest_runs),
+        accuracy_by_code=accuracy_by_code,
+        metadata_by_code=metadata_by_code,
+        official_daily_profits_by_code=official_daily_profits,
+        today=now.date(),
+    )
+    payload["data_freshness"] = build_data_freshness_api_payload(latest_runs, today=now.date())
+    market_quotes = build_market_quotes_payload(quote_rows, latest_runs, now=now)
+    payload["market_quotes"] = market_quotes
+    if build_row_market_linkage is not None and build_portfolio_market_linkage is not None:
+        quotes_by_symbol = {
+            str(item.get("symbol") or ""): item
+            for item in market_quotes["items"]
+            if item.get("symbol")
+        }
+        for row in payload["rows"]:
+            row["market_linkage"] = build_row_market_linkage(row, quotes_by_symbol)
+        payload["market_linkage"] = build_portfolio_market_linkage(payload["rows"], market_quotes)
+    payload["portfolio_analysis"] = build_portfolio_analysis(payload["rows"])
+
+    return {
+        "db_exists": True,
+        "holdings_payload": payload,
+        "market_snapshots_by_code": market_snapshots,
+        "metadata_by_code": metadata_by_code,
+        "personal_operations": operations,
+        "latest_runs": latest_runs,
+    }

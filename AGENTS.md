@@ -17,14 +17,20 @@
   7 只（定投或待确认申购）仍阻断；11-04 至 11-06 晚间自动更新已回溯验收通过。
   2026-12-01 已发布 `20261201-nav-status-1` 并完成生产验收；同日 16:15 经用户确认发布 `20261201-holdings-sync-1`
   并完成全账户持仓与支付宝逐只核对同步（`fund_valuation_profiles` 26 → 29 行，持仓 23 → 19 只：11 只正常更新、8 只待确认、0 只异常受阻）；
-  同日 17:24 经用户确认发布持仓与截图录入修复 `20261201-holdings-entry-fix-1`（当前 `current`，`previous` 为 `20261201-holdings-sync-1`，
-  仅含 `e0b68ff` 与 `e22f927` 范围，无 schema 变更）：
+  同日 17:24 经用户确认发布持仓与截图录入修复 `20261201-holdings-entry-fix-1`（仅含 `e0b68ff` 与 `e22f927` 范围，无 schema 变更）：
   发布后首次手动完整采集适逢 `017731` 披露 `11-30` 官方净值（`2,451.30`，`+84.75`），总额 `112,563.00` 元；
   第二次完整采集日记录保持 313 条未累加、18 只未变净值持仓 `updated_at` 保持不变，313 条日记录全量复算 0 误差；
   `008702`（`basis_unconfirmed`）继续排除于可核对收益（`7/19`），同时正确保留估值情景并反映到 `display_session`（`8/19`，`-280.10`）；
   生产 ARM 416 项测试通过，主库、模拟库（SHA-256 不变）及发布前后备份 `integrity_check` 均为 `ok`。
-  手机真机仍待验收，新基准（含 `027138`、`009860`、`014674`、`021011`、`007195`、`004103`、`025422`）下一净值日推进待晚间披露自然验证。
-  见 `docs/holding-nav-rollout.md`。本批不改变阶段 7 或后续阶段授权。
+  2026-12-02 生产先后发布「操作日记」`20261202-personal-journal-1` 与「网页组合分析」`20261202-portfolio-analysis-1`
+  （当前生产 `current` 为 `20261202-portfolio-analysis-1`，`previous` 为 `20261202-personal-journal-1`；
+  发布前备份为 `/var/lib/fund-analysis/backups/pre-20261202-portfolio-analysis-1.db` 与 `pre-20261202-portfolio-analysis-1-simulation.db`）。
+  本批发布包严格基于 `20261202-personal-journal-1` 仅增量叠加组合分析，**不含本地工作树中尚未上线的阶段 8–10 模拟 AI 与 `market_linkage` 改动**，
+  生产主库零 schema 变更；发布前后主库（19 只、`112,527.97` 元）与模拟库业务指纹、`integrity_check` 及模拟库 SHA-256 均一致，
+  `/var/lib/fund-analysis/portfolio_analysis.db` 保持延迟创建未落盘，三个 systemd 单元均为 `active`。
+  未完成项：手机真机验收（组合分析 + 操作日记）、首笔支付宝成交后的凭证对账、公开证据自动取证、真实模型接入与付费预算（当前为零费用本地规则替身）、
+  阶段 7 的 2027 年 A 股休市日历，以及本机工作区改动尚未提交 Git。
+  历史净值基准发布记录见 `docs/holding-nav-rollout.md`。本批不改变阶段 7 或阶段 8–10 外部模型授权。
 - 当前路线先完成模拟规则、账本与固定策略，再接 AI；阶段编号与依赖以 roadmap 为准。
 - 未经用户明确启动对应阶段，不进入模拟实现、AI 专项设计或后续功能开发。
 - roadmap 中的未来阶段不是实施授权。未经用户明确启动下一阶段，不新增 AI API、
@@ -61,9 +67,13 @@
   不要把 redirect 映射散落到模板、组件或其他 handler。
 - 当前阶段保留四个平级页面：
   - `/valuation`：盘中估值与官方净值
-  - `/holdings`：持仓增删改
+  - `/holdings`：包含「当前持仓」「操作日记」（`?view=journal`）与「组合分析」（`?view=analysis`）三个子视图
   - `/import`：截图识别、人工核对和批量持仓录入
   - `/simulation`：独立模拟账户的只读查询（不提供手动下单）
+- 真实账户「组合分析」位于 `src/fund_analysis/portfolio_advisor/`，默认在主库同目录延迟创建独立私有库 `portfolio_analysis.db`
+  （支持 `FUND_ANALYSIS_PORTFOLIO_DB_PATH` 覆盖，禁止与主库或模拟库同路径）；生成报告时通过 SQLite 只读事务冻结主库，
+  不调用 `LocalStorage` 初始化；`/api/portfolio-analysis` 全方法启用可信 Host 与同源校验，所有响应（含 403）附 `Cache-Control: no-store`；
+  模型运行于公开资料模式（当前为进程内本地规则替身，真实持仓、资金、日记及支付宝核对条件全部留在私有后端）。
 - 模拟账本位于 `src/fund_analysis/simulation/`，使用独立模拟库；不得写入真实库或反推真实份额。
   阶段 6–7 契约以 `docs/simulation-plan.md` 为准。
 - 旧 URL 应通过 redirect 汇聚到上述页面，不保留旧功能的双轨运行时。

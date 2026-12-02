@@ -2,6 +2,9 @@ import type {
   JournalEntry,
   JournalFacts,
   UnitNavPoint,
+  PortfolioAnalysisReport,
+  PortfolioFundingProfile,
+  PortfolioReportSummary,
   AnalysisReport,
   AnalysisReportSummary,
   AnalysisTopic,
@@ -273,4 +276,42 @@ export function removeJournal(entry: JournalEntry) {
 export function fetchUnitNavHistory(code: string, start: string, end: string) {
   const query = new URLSearchParams({ start, end })
   return requestJson<{ code: string; points: UnitNavPoint[] }>(`/api/funds/${code}/unit-nav-history?${query}`)
+}
+
+const portfolioAnalysisPath = '/api/portfolio-analysis'
+
+export function fetchPortfolioProfile(): Promise<PortfolioFundingProfile> {
+  return requestJson(`${portfolioAnalysisPath}/profile`)
+}
+
+export function savePortfolioProfile(
+  payload: Omit<PortfolioFundingProfile, 'exists' | 'updated_at'> & { expected_updated_at: string | null },
+): Promise<PortfolioFundingProfile> {
+  return requestJson(`${portfolioAnalysisPath}/profile`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchPortfolioReports(): Promise<{ items: PortfolioReportSummary[] }> {
+  return requestJson(`${portfolioAnalysisPath}/reports`)
+}
+
+export function generatePortfolioReport(
+  idempotencyKey: string,
+  note?: string | null,
+): Promise<PortfolioAnalysisReport> {
+  return requestJson(`${portfolioAnalysisPath}/reports`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify(note ? { note } : {}),
+  })
+}
+
+export function fetchPortfolioReport(reportId: string): Promise<PortfolioAnalysisReport> {
+  return requestJson(`${portfolioAnalysisPath}/reports/${encodeURIComponent(reportId)}`)
 }
