@@ -414,19 +414,29 @@ PY
 
 ### 更新
 
-在已审阅的本地 checkout / worktree 中构建并上传代码。包内不包含数据库、`.env`、本机 venv 或 Node 依赖。
-每次使用唯一版本号，安装脚本拒绝覆盖已有版本；首次安装联网解析依赖，后续更新默认沿用上一版
-`requirements-installed.txt` 中的依赖版本。需要升级依赖时先单独核验并调整约束。
+在已审阅的本地源码目录打包。若 `main` 含待上线功能，以当前生产源码为基线，在独立目录应用本次改动，并核对文件差异。
+仅保存 `frontend/dist` 的历史发布需要一次性还原前端源码。新发布包同时保留前端源码、锁文件和构建产物，后续可直接提取生产源码作为基线。
 
 ```bash
-pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend build
+release_source=$(mktemp -d)
+release_base=$(ssh ocvps 'readlink -f /opt/fund-analysis/current')
+ssh ocvps "cd '$release_base' && test -f frontend/pnpm-lock.yaml && tar --exclude=frontend/dist --exclude=__pycache__ -czf - src tests deploy pyproject.toml README.md AGENTS.md docs frontend" > "$release_source/base.tar.gz"
+tar -xzf "$release_source/base.tar.gz" -C "$release_source"
+```
+
+应用并验证改动后，打包脚本在独立目录按锁文件安装前端依赖、构建并输出发布包及 SHA-256。发布包的文件范围由脚本明确列出，同一版本号只允许生成一次。
+
+```bash
 release_id=$(date +%Y%m%d-%H%M%S)
-COPYFILE_DISABLE=1 tar --no-xattrs --exclude=__pycache__ \
-  -czf "/tmp/fund-analysis-$release_id.tar.gz" \
-  src frontend/dist pyproject.toml README.md AGENTS.md deploy tests
-scp "/tmp/fund-analysis-$release_id.tar.gz" deploy/install-release.sh ocvps:/tmp/
-ssh ocvps "bash /tmp/install-release.sh /tmp/fund-analysis-$release_id.tar.gz $release_id"
+release_dir=/tmp/fund-analysis-release
+bash deploy/build-release.sh "$release_source" "$release_id" "$release_dir"
+```
+
+确认生产发布后，上传发布包。安装前核对 `current` 仍指向打包时采用的版本。后续更新默认沿用生产当前版本的 `requirements-installed.txt`。
+
+```bash
+scp "$release_dir/fund-analysis-$release_id.tar.gz" ocvps:/tmp/ &&
+  ssh ocvps "test \"\$(readlink -f /opt/fund-analysis/current)\" = '$release_base' && bash '$release_base/deploy/install-release.sh' /tmp/fund-analysis-$release_id.tar.gz $release_id"
 ```
 
 脚本先安装新版本 venv、检查依赖与 SPA 文件、预检 systemd 配置，再检查当前版本健康状态并做 SQLite backup。
