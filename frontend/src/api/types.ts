@@ -17,6 +17,7 @@ export interface NavDailyRecord {
   daily_profit: string
   holding_profit: string | null
   return_pct: string | null
+  updated_at?: string | null
 }
 
 export interface NavTracking {
@@ -310,9 +311,50 @@ export interface DisplaySession {
   updated_at: string | null
 }
 
+export interface NavUpdateDateBucket {
+  nav_date: string
+  received_count: number
+  verified_count: number
+  pending_count: number
+  profit: number | null
+}
+
+export interface NavUpdatesSummary {
+  profit: number | null
+  count: number
+  received_count: number
+  pending_count: number
+  expected_count?: number
+  awaiting_count?: number
+  by_nav_date?: NavUpdateDateBucket[]
+}
+
+export interface RetroactiveVerification {
+  code: string
+  nav_date: string
+  first_seen_date: string | null
+  verified_at: string | null
+  profit: number
+}
+
+export interface TodayNavUpdate {
+  received_today: boolean
+  nav_date: string | null
+  first_seen_at: string | null
+  update_count: number
+  verification_status: 'verified' | 'pending_basis' | 'blocked'
+  verification_reason: string | null
+  verified_profit: number | null
+  estimated_official_profit: number | null
+  return_pct: number | null
+}
+
 export interface TodayProfitSummary {
   monitoring: MonitoringSummary
   display_session?: DisplaySession
+  nav_updates?: NavUpdatesSummary
+  basis_pending_count?: number
+  retroactive_verifications?: RetroactiveVerification[]
   return_date: string
   account_status: TodayAccountStatus
   account_message: string
@@ -357,6 +399,8 @@ export interface OverseasRecentEstimate {
 
 export interface HoldingRow {
   nav_tracking?: NavTracking | null
+  updated_nav_date_today?: string | null
+  today_nav_update?: TodayNavUpdate | null
   holding_updated_at?: string | null
   daily_profit_date?: string | null
   session_profit?: SessionProfit | null

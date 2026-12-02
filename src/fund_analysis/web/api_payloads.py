@@ -19,6 +19,7 @@ from ..today_profit import (
     holding_profit_quality,
     official_history_quality,
     parse_iso_date,
+    profit_from_rate,
     resolve_display_session_target,
 )
 
@@ -362,6 +363,8 @@ def build_holdings_api_payload(
     accuracy_by_code: Mapping[str, dict[str, Any]] | None = None,
     metadata_by_code: Mapping[str, Mapping[str, Any] | FundMetadata] | None = None,
     official_daily_profits_by_code: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
+    nav_updates: Sequence[Mapping[str, Any]] = (),
+    retroactive_verifications: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     estimates_by_code = estimates_by_code or {}
     estimate_failures_by_code = dict(estimate_failures_by_code or {})
@@ -587,7 +590,68 @@ def build_holdings_api_payload(
     mode, display_date, is_today = resolve_display_session_target(
         display_fund_rows, today=current_date, monitoring_count=monitoring_count,
     )
+    fund_codes = {row["code"] for row in display_fund_rows}
+    updated = [item for item in nav_updates if item["code"] in fund_codes]
+    updated_by_code: dict[str, list[Mapping[str, Any]]] = {}
+    updated_dates: dict[str, str] = {}
+    for item in updated:
+        code, nav_date = item["code"], item["nav_date"]
+        updated_by_code.setdefault(code, []).append(item)
+        updated_dates[code] = max(updated_dates.get(code, nav_date), nav_date)
     for row in rows:
+        code = row["code"]
+        row["updated_nav_date_today"] = updated_dates.get(code)
+        code_updates = updated_by_code.get(code) if row.get("is_fund_asset") else None
+        if code_updates:
+            latest_item = max(
+                code_updates,
+                key=lambda item: (str(item.get("nav_date") or ""), str(item.get("first_seen_at") or "")),
+            )
+            confirmed_code_items = [item for item in code_updates if item.get("profit") is not None]
+            latest_verified = latest_item.get("profit") is not None
+            tracking = row.get("nav_tracking")
+            tracking_status = (tracking or {}).get("status")
+            tracking_reason = (tracking or {}).get("reason")
+            if latest_verified:
+                verification_status = "verified"
+                verification_reason = None
+            elif tracking_status == "blocked" and tracking_reason not in (None, "basis_unconfirmed"):
+                verification_status = "blocked"
+                verification_reason = str(tracking_reason)
+            else:
+                verification_status = "pending_basis"
+                verification_reason = str(tracking_reason or "basis_unconfirmed")
+
+            latest_nav_date = str(latest_item.get("nav_date") or "")
+            return_pct = _percent(_float_or_none(latest_item.get("verified_return_pct")))
+            if return_pct is None and tracking and (tracking.get("latest") or {}).get("nav_date") == latest_nav_date:
+                return_pct = _percent(_float_or_none(tracking["latest"].get("return_pct")))
+            if return_pct is None and row.get("nav_date") == latest_nav_date:
+                return_pct = _percent(_float_or_none(row.get("daily_return_pct")))
+
+            verified_profit = (
+                cny_money(sum(Decimal(str(item["profit"])) for item in confirmed_code_items))
+                if confirmed_code_items
+                else None
+            )
+            estimated_official_profit = (
+                cny_money(profit_from_rate(row.get("amount"), return_pct))
+                if verification_status != "verified" and row.get("amount") is not None and return_pct is not None
+                else None
+            )
+            row["today_nav_update"] = {
+                "received_today": True,
+                "nav_date": latest_nav_date or None,
+                "first_seen_at": _iso_or_raw(str(latest_item.get("first_seen_at") or "") or None),
+                "update_count": len(code_updates),
+                "verification_status": verification_status,
+                "verification_reason": verification_reason,
+                "verified_profit": verified_profit,
+                "estimated_official_profit": estimated_official_profit,
+                "return_pct": return_pct,
+            }
+        else:
+            row["today_nav_update"] = None
         row["session_profit"] = build_session_profit(
             row,
             mode=mode,
@@ -600,6 +664,66 @@ def build_holdings_api_payload(
         row["daily_profit_state"] = _value_state(row["daily_profit"])
 
     today_summary = build_today_summary(rows, today=current_date)
+    confirmed_updates = [item for item in updated if item["profit"] is not None]
+    today_iso = current_date.isoformat()
+    received_codes = set(updated_dates.keys())
+    awaiting_codes = {
+        row["code"]
+        for row in display_fund_rows
+        if row.get("nav_update_status") == "overdue"
+        or (
+            row.get("nav_update_status") == "pending"
+            and row.get("next_disclosure_date") == today_iso
+        )
+    }
+    by_nav_date_groups: dict[str, list[Mapping[str, Any]]] = {}
+    for item in updated:
+        by_nav_date_groups.setdefault(str(item["nav_date"]), []).append(item)
+    by_nav_date = []
+    for nav_date_key in sorted(by_nav_date_groups.keys(), reverse=True):
+        group = by_nav_date_groups[nav_date_key]
+        group_confirmed = [item for item in group if item.get("profit") is not None]
+        by_nav_date.append(
+            {
+                "nav_date": nav_date_key,
+                "received_count": len({item["code"] for item in group}),
+                "verified_count": len({item["code"] for item in group_confirmed}),
+                "pending_count": len(group) - len(group_confirmed),
+                "profit": (
+                    cny_money(sum(Decimal(str(item["profit"])) for item in group_confirmed))
+                    if group_confirmed
+                    else None
+                ),
+            }
+        )
+
+    pending_today_codes = {item["code"] for item in updated if item.get("profit") is None}
+    blocked_tracking_codes = {
+        row["code"]
+        for row in display_fund_rows
+        if (row.get("nav_tracking") or {}).get("status") == "blocked"
+    }
+    today_summary["nav_updates"] = {
+        "profit": cny_money(sum(Decimal(str(item["profit"])) for item in confirmed_updates)) if confirmed_updates else None,
+        "count": len({item["code"] for item in confirmed_updates}),
+        "received_count": len(updated_dates),
+        "pending_count": len(updated) - len(confirmed_updates),
+        "expected_count": len(received_codes | awaiting_codes),
+        "awaiting_count": len(awaiting_codes - received_codes),
+        "by_nav_date": by_nav_date,
+    }
+    today_summary["basis_pending_count"] = len(pending_today_codes | blocked_tracking_codes)
+    today_summary["retroactive_verifications"] = [
+        {
+            "code": str(item["code"]),
+            "nav_date": str(item["nav_date"]),
+            "first_seen_date": item.get("first_seen_date"),
+            "verified_at": _iso_or_raw(str(item.get("verified_at") or "") or None),
+            "profit": _cny_money(item.get("profit")),
+        }
+        for item in retroactive_verifications
+        if item.get("code") in fund_codes and _cny_money(item.get("profit")) is not None
+    ]
     imported_total = today_summary["display_session"]["profit"]
     estimated_total = today_summary["estimate_scenario"]["profit"]
     summary = {

@@ -6,7 +6,14 @@ import ts from 'typescript'
 // Exercise the same presentation functions imported by the list and drawer.
 const source = readFileSync(new URL('../src/shared/todayProfit.ts', import.meta.url), 'utf8')
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } })
-const { rowEstimateView, rowSessionProfitView, rowTodayDisplay, todayHeroCopy } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
+const {
+  buildValuationSummaryView,
+  rowEstimateView,
+  rowSessionProfitView,
+  rowTodayDisplay,
+  rowValuationView,
+  todayHeroCopy,
+} = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
 const summary = (changes = {}) => ({ monitoring: {
   profit: 0, return_date: '2026-09-09', count: 1, total: 2,
   official_count: 0, estimate_count: 1, ...changes,
@@ -66,23 +73,28 @@ const rowQDII = {
   session_profit: { amount: -50, return_pct: -1.2, return_date: '2026-09-23', kind: 'official_measurement', in_session: false },
   estimated_status: 'none',
 }
-// 在 latest_official 模式下，不显示「无估值」或「延迟」，只显示 MM-DD（09-23）
 const viewQdiiOfficial = rowSessionProfitView(rowQDII, dsOfficialPartial.display_session)
-assert.deepEqual(viewQdiiOfficial.badges, ['09-23'])
+assert.deepEqual(viewQdiiOfficial.badges, ['官方', '09-23'])
 assert.equal(viewQdiiOfficial.amount, -50)
 
-// 在 today 模式下，QDII 日期早于展示日显示 MM-DD
 const viewQdiiToday = rowSessionProfitView(rowQDII, dsToday.display_session)
-assert.deepEqual(viewQdiiToday.badges, ['09-23'])
+assert.deepEqual(viewQdiiToday.badges, ['官方', '09-23'])
+assert.deepEqual(rowSessionProfitView({ ...rowQDII, updated_nav_date_today: '2026-09-23' }, dsToday.display_session).badges,
+  ['已更新', '09-23'])
+assert.deepEqual(rowSessionProfitView({ ...base, updated_nav_date_today: '2026-09-23' }, dsToday.display_session).badges,
+  ['净值已更新'])
 
-// 估值行在混合展示日下带「估」
+// 预估标签独立于汇总区是否同时有官方净值。
 const rowEstimate = {
   ...base,
   session_profit: { amount: 30, return_pct: 0.6, return_date: '2026-09-24', kind: 'estimate', in_session: true },
   estimated_status: 'available',
 }
 const viewEstimateToday = rowSessionProfitView(rowEstimate, dsToday.display_session)
-assert.deepEqual(viewEstimateToday.badges, ['估'])
+assert.deepEqual(viewEstimateToday.badges, ['预估'])
+assert.deepEqual(rowSessionProfitView({ ...rowEstimate, nav_update_status: 'pending' }, {
+  ...dsToday.display_session, official_count: 0,
+}).badges, ['预估', '待更新'])
 
 // 延迟行在 today 模式下显示「延迟」
 const rowStale = {
@@ -91,11 +103,11 @@ const rowStale = {
   estimated_status: 'stale',
 }
 const viewStaleToday = rowSessionProfitView(rowStale, dsToday.display_session)
-assert.deepEqual(viewStaleToday.badges, ['延迟', '估'])
+assert.deepEqual(viewStaleToday.badges, ['预估', '延迟'])
 
 // 但在 latest_official 模式下不显示「延迟」
 const viewStaleOfficial = rowSessionProfitView(rowStale, dsOfficialPartial.display_session)
-assert.deepEqual(viewStaleOfficial.badges, [])
+assert.deepEqual(viewStaleOfficial.badges, ['预估'])
 
 // 现金行不显示
 const rowCash = { is_cash_asset: true }
@@ -124,4 +136,161 @@ const domesticView = rowEstimateView({ ...overseasRow, overseas_recent: null, es
 assert.equal(domesticView.overseas, false)
 assert.equal(domesticView.pct, 0.5)
 assert.equal(domesticView.basisDate, null)
+
+// 新版估值页汇总与行视图三场景走查
+// 场景 1：盘中只有预估（0 新净值），预估占主位，不再显示大号暂无
+const intradaySummary = buildValuationSummaryView({
+  fund_holding_count: 19,
+  total_amount: 112730.87,
+  total_holding_profit: -13898.34,
+  return_date: '2026-12-02',
+  today: {
+    return_date: '2026-12-02',
+    display_session: { date: '2026-12-02', is_today: true, mode: 'today', profit: 21.81, rate_pct: 0.05, count: 8, total: 19, official_count: 0, estimate_count: 8, amount: 43000, updated_at: null },
+    monitoring: { estimate: { profit: 21.81, rate_pct: 0.05, count: 8, amount: 43000 } },
+    nav_updates: { profit: null, count: 0, received_count: 0, pending_count: 0, expected_count: 14, awaiting_count: 14, by_nav_date: [] },
+  },
+}, { marketSessionStatus: 'trading' })
+assert.equal(intradaySummary.mode, 'intraday_estimate')
+assert.equal(intradaySummary.title, '今日预估')
+assert.equal(intradaySummary.badge, '盘中估算')
+assert.equal(intradaySummary.amount, 21.81)
+assert.equal(intradaySummary.valueToneLevel, 'muted')
+assert.match(intradaySummary.hint, /覆盖 8\/19 只.*11 只无盘中估值/)
+assert.equal(intradaySummary.secondary?.kind, 'disclosure_progress')
+assert.equal(intradaySummary.secondary?.progressText, '0/14 只')
+
+// 场景 2a：晚间部分已核对 + 待核对 + 未披露预估
+const eveningSummary = buildValuationSummaryView({
+  fund_holding_count: 19,
+  total_amount: 112917.27,
+  total_holding_profit: -13711.94,
+  return_date: '2026-12-02',
+  today: {
+    return_date: '2026-12-02',
+    display_session: { date: '2026-12-02', is_today: true, mode: 'today', profit: 152.2, rate_pct: 0.15, count: 11, total: 19, official_count: 8, estimate_count: 3, amount: 90000, updated_at: null },
+    monitoring: { estimate: { profit: -34.2, rate_pct: -0.18, count: 3, amount: 19000 } },
+    nav_updates: {
+      profit: 186.4, count: 6, received_count: 8, pending_count: 2, expected_count: 14, awaiting_count: 6,
+      by_nav_date: [{ nav_date: '2026-12-02', received_count: 8, verified_count: 6, pending_count: 2, profit: 186.4 }],
+    },
+  },
+}, { marketSessionStatus: 'closed' })
+assert.equal(eveningSummary.mode, 'nav_updates')
+assert.equal(eveningSummary.title, '今日已核对收益')
+assert.equal(eveningSummary.badge, '部分')
+assert.equal(eveningSummary.amount, 186.4)
+assert.equal(eveningSummary.valueToneLevel, 'strong')
+assert.equal(eveningSummary.hint, '已核对 6/14 只 · 2 只待核对 · 6 只待披露')
+assert.equal(eveningSummary.secondary?.kind, 'pending_estimate')
+assert.equal(eveningSummary.secondary?.label, '未披露预估')
+assert.equal(eveningSummary.secondary?.amount, -34.2)
+
+// 场景 2b：三态区分 —— 全待核对(暂无金额 null) vs 收益确实为 0 (0.0)
+const allPendingSummary = buildValuationSummaryView({
+  fund_holding_count: 19,
+  return_date: '2026-12-02',
+  today: {
+    return_date: '2026-12-02',
+    nav_updates: { profit: null, count: 0, received_count: 2, pending_count: 2, expected_count: 14, awaiting_count: 12, by_nav_date: [] },
+  },
+})
+assert.equal(allPendingSummary.amount, null)
+assert.equal(allPendingSummary.isZero, false)
+assert.equal(allPendingSummary.badge, '待核对')
+assert.match(allPendingSummary.hint, /暂无可核对金额/)
+
+const zeroProfitSummary = buildValuationSummaryView({
+  fund_holding_count: 19,
+  return_date: '2026-12-02',
+  today: {
+    return_date: '2026-12-02',
+    nav_updates: {
+      profit: 0, count: 6, received_count: 6, pending_count: 0, expected_count: 6, awaiting_count: 0,
+      by_nav_date: [{ nav_date: '2026-12-02', received_count: 6, verified_count: 6, pending_count: 0, profit: 0 }],
+    },
+  },
+})
+assert.equal(zeroProfitSummary.amount, 0)
+assert.equal(zeroProfitSummary.isZero, true)
+assert.equal(zeroProfitSummary.badge, undefined)
+assert.equal(zeroProfitSummary.hint, '今日 6 只已全部核对 · 持平')
+
+// 场景 3：QDII 跨日披露 + 跨日补核对提示
+const crossDaySummary = buildValuationSummaryView({
+  fund_holding_count: 19,
+  return_date: '2026-12-02',
+  today: {
+    return_date: '2026-12-02',
+    nav_updates: {
+      profit: 352.34, count: 11, received_count: 12, pending_count: 1, expected_count: 14, awaiting_count: 2,
+      by_nav_date: [
+        { nav_date: '2026-12-02', received_count: 10, verified_count: 10, pending_count: 0, profit: 150 },
+        { nav_date: '2026-12-01', received_count: 2, verified_count: 1, pending_count: 1, profit: 202.34 },
+      ],
+    },
+    retroactive_verifications: [{ code: '016702', nav_date: '2026-11-30', first_seen_date: '2026-12-01', verified_at: '2026-12-02T14:00:00+08:00', profit: 84.75 }],
+  },
+})
+assert.match(crossDaySummary.hint, /含 1 只 12-01 净值/)
+assert.ok(crossDaySummary.infoDetails.some((line) => line.includes('另补核对 1 笔历史净值（11-30）')))
+
+// 行视图：跨日已核对 vs 跨日待核对(官方测算) vs 未披露QDII(主位为 null 绝不冒充今日)
+const dsDec02 = { date: '2026-12-02', is_today: true, mode: 'today' }
+const qdiiVerified = rowValuationView({
+  ...base,
+  today_nav_update: {
+    received_today: true, nav_date: '2026-12-01', first_seen_at: '2026-12-02T21:18:00+08:00',
+    update_count: 1, verification_status: 'verified', verification_reason: null,
+    verified_profit: 202.34, estimated_official_profit: null, return_pct: 1.6,
+  },
+}, dsDec02, '2026-12-02')
+assert.equal(qdiiVerified.bucket, 'updated_verified')
+assert.equal(qdiiVerified.amount, 202.34)
+assert.equal(qdiiVerified.amountToneLevel, 'strong')
+assert.equal(qdiiVerified.statusLabel, '已核对 · 12-01净值')
+assert.equal(qdiiVerified.mobileStatusLabel, '已核对 12-01')
+
+const qdiiPending = rowValuationView({
+  ...base,
+  today_nav_update: {
+    received_today: true, nav_date: '2026-12-01', first_seen_at: '2026-12-02T21:20:00+08:00',
+    update_count: 1, verification_status: 'pending_basis', verification_reason: 'basis_unconfirmed',
+    verified_profit: null, estimated_official_profit: 0.56, return_pct: 0.02,
+  },
+}, dsDec02, '2026-12-02')
+assert.equal(qdiiPending.bucket, 'updated_pending')
+assert.equal(qdiiPending.amount, 0.56)
+assert.equal(qdiiPending.amountToneLevel, 'muted')
+assert.equal(qdiiPending.returnPctToneLevel, 'strong')
+assert.equal(qdiiPending.isEstimatedAmount, true)
+assert.equal(qdiiPending.statusLabel, '待核对 · 12-01净值')
+
+const qdiiAwaiting = rowValuationView({
+  ...base,
+  nav_date: '2026-11-30',
+  daily_return_pct: 2.45,
+  nav_update_status: 'pending',
+  target_nav_date: '2026-12-01',
+  next_disclosure_date: '2026-12-02',
+  session_profit: { amount: 278.25, return_pct: 2.45, return_date: '2026-11-30', kind: 'official_measurement', in_session: false },
+}, dsDec02, '2026-12-02')
+assert.equal(qdiiAwaiting.bucket, 'awaiting')
+assert.equal(qdiiAwaiting.amount, null)
+assert.equal(qdiiAwaiting.returnPct, null)
+assert.equal(qdiiAwaiting.statusLabel, '待更新 · 今晚披12-01')
+assert.equal(qdiiAwaiting.priorNote, '上期 11-30 +2.45%')
+
+const qdiiLatestNoDisclosure = rowValuationView({
+  ...base,
+  nav_date: '2026-12-01',
+  daily_return_pct: 1.6,
+  nav_update_status: 'updated',
+  next_disclosure_date: '2026-12-03',
+}, dsDec02, '2026-12-02')
+assert.equal(qdiiLatestNoDisclosure.bucket, 'latest')
+assert.equal(qdiiLatestNoDisclosure.amount, null)
+assert.equal(qdiiLatestNoDisclosure.statusLabel, '已最新 · 12-01净值')
+assert.equal(qdiiLatestNoDisclosure.statusSubLabel, '下次 12-03 晚间')
+
 console.log('Today profit presentation checks passed')

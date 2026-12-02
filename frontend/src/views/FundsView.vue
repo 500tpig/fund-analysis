@@ -25,32 +25,28 @@ import EmptyState from '@/components/EmptyState.vue'
 import FundDetailDrawer from '@/components/FundDetailDrawer.vue'
 import FundDetailPanel from '@/components/FundDetailPanel.vue'
 import FundIdentityHeader from '@/components/FundIdentityHeader.vue'
-import HeroMetrics, { type HeroMetric } from '@/components/HeroMetrics.vue'
 import MarketLinkageDrawer from '@/components/MarketLinkageDrawer.vue'
 import MarketQuoteStrip from '@/components/MarketQuoteStrip.vue'
 import PortfolioAnalysisPanel from '@/components/PortfolioAnalysisPanel.vue'
 import MarketValue from '@/components/MarketValue.vue'
 import SortableTh from '@/components/SortableTh.vue'
+import ValuationSummary from '@/components/ValuationSummary.vue'
 import WorkbenchPageHeader from '@/components/WorkbenchPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import {
   inventoryLabel,
-  matchesIntradayFilter,
   resolveIntradayStatus,
   resolveOfficialStatus,
   sourceDisplayName,
-  type IntradayFilter,
 } from '@/shared/dataStatus'
 import {
   formatClock,
-  formatCompactMoney,
   formatMoney,
   formatDateTime,
   formatMonthDay,
   formatPercent,
   signedMoney,
-  signedCompactMoney,
   signedState,
   valueStateClass,
 } from '@/shared/formatters'
@@ -64,7 +60,11 @@ import {
   shouldAutoRefresh,
   shouldInitialBackfill,
 } from '@/shared/refreshPolicy'
-import { type RowSessionProfit, rowEstimateView, rowSessionProfitView, todayHeroCopy } from '@/shared/todayProfit'
+import {
+  type RowValuationView,
+  buildValuationSummaryView,
+  rowValuationView,
+} from '@/shared/todayProfit'
 import { useMessage } from '@/shared/toast'
 import { isEditableTarget, useHotkeys } from '@/shared/hotkeys'
 import { compareNullableNumbers } from '@/shared/sorting'
@@ -77,6 +77,7 @@ type SortField =
   | 'holding_profit'
 
 type SortOrder = 'asc' | 'desc' | null
+type ValuationFilter = 'all' | 'updated' | 'awaiting' | 'pending_verify' | 'anomaly'
 
 const funds = ref<FundsResponse | null>(null)
 const loading = ref(true)
@@ -97,7 +98,7 @@ let loadedAt = 0
 let checkTimer: ReturnType<typeof setInterval> | null = null
 
 const searchQuery = ref('')
-const statusFilter = ref<IntradayFilter>('all')
+const statusFilter = ref<ValuationFilter>('all')
 const marketFilterSymbol = ref<string | null>(null)
 const marketDrawerOpen = ref(false)
 const mobileSearchOpen = ref(false)
@@ -129,64 +130,128 @@ const sortField = ref<SortField | null>(null)
 const sortOrder = ref<SortOrder>(null)
 const message = useMessage()
 
+const csiSessionStatus = computed(() => (
+  funds.value?.market_quotes?.items?.find((item) => item.symbol === 'CSI_ALL_SHARE')?.session_status ?? null
+))
+
+const todayDateISO = computed(() => (
+  funds.value?.summary.today.return_date ?? funds.value?.summary.return_date ?? null
+))
+
+const valuationSummaryView = computed(() => (
+  buildValuationSummaryView(funds.value?.summary, { marketSessionStatus: csiSessionStatus.value })
+))
+
+const rowValuationMap = computed(() => {
+  const ds = funds.value?.summary.today.display_session
+  const map = new Map<number | string, RowValuationView>()
+  for (const row of funds.value?.rows ?? []) {
+    map.set(row.id, rowValuationView(row, ds, todayDateISO.value, {
+      marketSessionStatus: csiSessionStatus.value,
+    }))
+  }
+  return map
+})
+
+const isLatestOfficialView = computed(() => valuationSummaryView.value.mode === 'latest_official')
+
+const sessionDateLabel = computed(() => {
+  const dsDate = funds.value?.summary.today.display_session?.date
+  return dsDate ? formatMonthDay(dsDate) : ''
+})
+
+const changePctHeaderLabel = computed(() => (
+  isLatestOfficialView.value && sessionDateLabel.value ? `${sessionDateLabel.value} 涨跌` : '今日涨跌'
+))
+
+const changeAmountHeaderLabel = computed(() => (
+  isLatestOfficialView.value && sessionDateLabel.value ? `${sessionDateLabel.value} 收益` : '今日变动'
+))
+
+function matchesValuationFilter(row: HoldingRow, filter: ValuationFilter): boolean {
+  if (filter === 'all') return true
+  const view = rowValuationMap.value.get(row.id)
+  if (!view || view.isCash) return false
+  if (filter === 'updated') return view.bucket === 'updated_verified' || view.bucket === 'updated_pending'
+  if (filter === 'awaiting') return view.isAwaitingToday
+  if (filter === 'pending_verify') return view.isPendingVerify
+  if (filter === 'anomaly') return view.hasAnomaly
+  return true
+}
+
 const filterCounts = computed(() => {
   const rows = funds.value?.rows ?? []
   const fundRows = rows.filter((r) => !r.is_cash_asset)
   const cashRows = rows.filter((r) => r.is_cash_asset)
-  const delayed = fundRows.filter((r) => matchesIntradayFilter(r, 'delayed')).length
-  const none = fundRows.filter((r) => matchesIntradayFilter(r, 'none')).length
-  const available = fundRows.filter((r) => matchesIntradayFilter(r, 'available')).length
+  let updated = 0
+  let awaiting = 0
+  let pendingVerify = 0
+  let anomaly = 0
+  for (const row of fundRows) {
+    const view = rowValuationMap.value.get(row.id)
+    if (!view) continue
+    if (view.bucket === 'updated_verified' || view.bucket === 'updated_pending') updated += 1
+    if (view.isAwaitingToday) awaiting += 1
+    if (view.isPendingVerify) pendingVerify += 1
+    if (view.hasAnomaly) anomaly += 1
+  }
   return {
     all: cashRows.length > 0 ? rows.length : fundRows.length,
-    available,
-    delayed,
-    none,
+    updated,
+    awaiting,
+    pendingVerify,
+    anomaly,
   }
 })
 
-const isLatestOfficial = computed(() => funds.value?.summary.today.display_session?.mode === 'latest_official')
-
-watch(isLatestOfficial, (latest) => {
-  if (latest && statusFilter.value !== 'all') {
+watch(isLatestOfficialView, (latest) => {
+  if (latest && (statusFilter.value === 'updated' || statusFilter.value === 'awaiting' || statusFilter.value === 'anomaly')) {
     statusFilter.value = 'all'
   }
 })
 
-const filterOptions = computed<Array<{ key: IntradayFilter; label: string; count: number }>>(() => {
-  if (isLatestOfficial.value) {
-    return [{ key: 'all', label: '全部', count: filterCounts.value.all }]
-  }
-  return [
-    { key: 'all', label: '全部', count: filterCounts.value.all },
-    { key: 'available', label: '盘中可用', count: filterCounts.value.available },
-    { key: 'delayed', label: '数据延迟', count: filterCounts.value.delayed },
-    { key: 'none', label: '无盘中估值', count: filterCounts.value.none },
+const filterOptions = computed<Array<{ key: ValuationFilter; label: string; count: number }>>(() => {
+  const counts = filterCounts.value
+  const list: Array<{ key: ValuationFilter; label: string; count: number }> = [
+    { key: 'all', label: '全部', count: counts.all },
   ]
-})
-
-const mobileFilterOptions = computed<Array<{ key: IntradayFilter; label: string; count: number }>>(() => {
-  if (isLatestOfficial.value) {
-    return [{ key: 'all', label: '全部', count: filterCounts.value.all }]
+  if (!isLatestOfficialView.value) {
+    if (counts.updated > 0 || statusFilter.value === 'updated') {
+      list.push({ key: 'updated', label: '今日已更新', count: counts.updated })
+    }
+    if (counts.awaiting > 0 || statusFilter.value === 'awaiting') {
+      list.push({ key: 'awaiting', label: '待更新', count: counts.awaiting })
+    }
   }
-  const list: Array<{ key: IntradayFilter; label: string; count: number }> = [
-    { key: 'all', label: '全部', count: filterCounts.value.all },
-  ]
-  if (filterCounts.value.delayed > 0) {
-    list.push({ key: 'delayed', label: '延迟', count: filterCounts.value.delayed })
+  if (counts.pendingVerify > 0 || statusFilter.value === 'pending_verify') {
+    list.push({ key: 'pending_verify', label: '待核对', count: counts.pendingVerify })
   }
-  if (filterCounts.value.none > 0) {
-    list.push({ key: 'none', label: '无估值', count: filterCounts.value.none })
+  if (!isLatestOfficialView.value && (counts.anomaly > 0 || statusFilter.value === 'anomaly')) {
+    list.push({ key: 'anomaly', label: '估值异常', count: counts.anomaly })
   }
   return list
 })
 
-const rowSessionProfitMap = computed(() => {
-  const ds = funds.value?.summary.today.display_session
-  const map = new Map<number | string, RowSessionProfit>()
-  for (const row of funds.value?.rows ?? []) {
-    map.set(row.id, rowSessionProfitView(row, ds))
+const mobileFilterOptions = computed<Array<{ key: ValuationFilter; label: string; count: number }>>(() => {
+  const counts = filterCounts.value
+  const list: Array<{ key: ValuationFilter; label: string; count: number }> = [
+    { key: 'all', label: '全部', count: counts.all },
+  ]
+  if (!isLatestOfficialView.value) {
+    if (counts.updated > 0 || statusFilter.value === 'updated') {
+      list.push({ key: 'updated', label: '已更新', count: counts.updated })
+    }
+    if (counts.awaiting > 0 || statusFilter.value === 'awaiting') {
+      list.push({ key: 'awaiting', label: '待更新', count: counts.awaiting })
+    }
   }
-  return map
+  if (counts.pendingVerify > 0 || statusFilter.value === 'pending_verify') {
+    list.push({ key: 'pending_verify', label: '待核对', count: counts.pendingVerify })
+  }
+  if (!isLatestOfficialView.value && (counts.anomaly > 0 || statusFilter.value === 'anomaly')) {
+    list.push({ key: 'anomaly', label: '异常', count: counts.anomaly })
+  }
+  return list
 })
 
 async function copyCode(code: string, event?: Event) {
@@ -224,7 +289,7 @@ const displayRows = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
   const activeSymbol = marketFilterSymbol.value
   const rows = (funds.value?.rows ?? []).filter((row) => {
-    if (!matchesIntradayFilter(row, statusFilter.value)) return false
+    if (!matchesValuationFilter(row, statusFilter.value)) return false
     if (activeSymbol) {
       const symbols = row.market_linkage?.filter_symbols ?? []
       if (!symbols.includes(activeSymbol)) return false
@@ -241,7 +306,7 @@ const displayRows = computed(() => {
 
   const field = sortField.value
   const orderFactor = sortOrder.value === 'asc' ? 1 : -1
-  const profitMap = rowSessionProfitMap.value
+  const viewMap = rowValuationMap.value
   return [...rows].sort((a, b) => {
     if (field === 'name') {
       return orderFactor * a.name.localeCompare(b.name, 'zh-CN')
@@ -253,13 +318,11 @@ const displayRows = computed(() => {
       valA = a.amount
       valB = b.amount
     } else if (field === 'estimated_return_pct') {
-      const spA = profitMap.get(a.id)
-      const spB = profitMap.get(b.id)
-      valA = spA?.returnPct ?? rowEstimateView(a).pct
-      valB = spB?.returnPct ?? rowEstimateView(b).pct
+      valA = viewMap.get(a.id)?.returnPct ?? null
+      valB = viewMap.get(b.id)?.returnPct ?? null
     } else if (field === 'today_profit') {
-      valA = profitMap.get(a.id)?.amount ?? null
-      valB = profitMap.get(b.id)?.amount ?? null
+      valA = viewMap.get(a.id)?.amount ?? null
+      valB = viewMap.get(b.id)?.amount ?? null
     } else if (field === 'holding_profit') {
       valA = a.holding_profit
       valB = b.holding_profit
@@ -269,17 +332,20 @@ const displayRows = computed(() => {
   })
 })
 
-function pnlState(value: number | null | undefined): HeroMetric['state'] {
-  if (value == null) return 'plain'
-  if (value > 0) return 'rise'
-  if (value < 0) return 'fall'
-  return 'neutral'
+function statusBadgeToneClass(tone: RowValuationView['statusTone'] | undefined): string {
+  if (tone === 'warning') return 'is-warning'
+  if (tone === 'info') return 'is-info'
+  if (tone === 'error') return 'is-error'
+  return ''
 }
 
-function badgeClass(badge: string): string {
-  if (badge === '延迟') return 'is-warning'
-  if (badge === '估') return 'is-info'
-  return ''
+function rowAmountClass(
+  value: number | null | undefined,
+  level: 'strong' | 'muted' = 'strong',
+): string {
+  if (value == null) return 'value-muted'
+  if (value === 0) return 'value-flat'
+  return valueStateClass(signedState(value), level)
 }
 
 function rowStatusTitle(row: HoldingRow): string {
@@ -287,6 +353,9 @@ function rowStatusTitle(row: HoldingRow): string {
   const parts: string[] = []
   if (row.name) parts.push(row.name)
   if (row.code) parts.push(`(${row.code})`)
+  if (row.today_nav_update?.first_seen_at) {
+    parts.push(`今日收到 ${formatDateTime(row.today_nav_update.first_seen_at)}`)
+  }
   if (row.nav_date) parts.push(`最新官方净值日：${row.nav_date}`)
   if (row.estimated_at) parts.push(`估值时间：${formatDateTime(row.estimated_at)}`)
   if (row.estimated_source) parts.push(`来源：${sourceDisplayName(row.estimated_source)}`)
@@ -296,46 +365,6 @@ function rowStatusTitle(row: HoldingRow): string {
   if (official.detail) parts.push(official.detail)
   return parts.join(' · ')
 }
-
-const heroItems = computed<HeroMetric[]>(() => {
-  const today = funds.value?.summary.today
-  const hero = todayHeroCopy(today)
-  const holdingProfit = funds.value?.summary.total_holding_profit ?? null
-  const totalAmount = funds.value?.summary.total_amount ?? null
-
-  return [
-    {
-      key: 'today',
-      label: hero.label,
-      value: hero.amount == null ? '暂无' : signedCompactMoney(hero.amount),
-      subValue: hero.ratePct != null ? formatPercent(hero.ratePct) : undefined,
-      subValueState: pnlState(hero.ratePct),
-      hint: hero.hint,
-      state: pnlState(hero.amount),
-      featured: true,
-      infoDetails: hero.infoDetails,
-    },
-    {
-      key: 'total',
-      label: '总资产',
-      prefix: '¥',
-      value: formatCompactMoney(totalAmount),
-    },
-    {
-      key: 'holding-profit',
-      label: '持有收益',
-      value: holdingProfit == null ? '暂无' : signedCompactMoney(holdingProfit),
-      state: pnlState(holdingProfit),
-    },
-    ...(today?.imported_dated ?? []).map((item) => ({
-      key: `imported-${item.return_date}-${item.source}`,
-      label: `${item.return_date.slice(5)} ${item.source}收益`,
-      value: signedCompactMoney(item.profit),
-      hint: `${item.count}/${funds.value?.summary.fund_holding_count ?? 0} 只`,
-      state: pnlState(item.profit),
-    })),
-  ]
-})
 
 function applyMonitor(monitor: FundsResponse): void {
   funds.value = monitor
@@ -584,8 +613,8 @@ let flashTimer: ReturnType<typeof setTimeout> | null = null
 const rowValueSignature = computed(() => {
   const signature = new Map<string | number, string>()
   for (const row of displayRows.value) {
-    const session = rowSessionProfitMap.value.get(row.id)
-    signature.set(row.id, `${row.amount ?? ''}|${session?.amount ?? ''}|${session?.returnPct ?? ''}`)
+    const view = rowValuationMap.value.get(row.id)
+    signature.set(row.id, `${row.amount ?? ''}|${view?.amount ?? ''}|${view?.returnPct ?? ''}`)
   }
   return signature
 })
@@ -640,8 +669,8 @@ const sortLabel = computed(() => {
   const labels: Record<SortField, string> = {
     name: '名称',
     amount: '金额',
-    estimated_return_pct: '当日涨跌',
-    today_profit: '当日收益',
+    estimated_return_pct: changePctHeaderLabel.value,
+    today_profit: changeAmountHeaderLabel.value,
     holding_profit: '持有收益',
   }
   return `${labels[sortField.value]} · ${sortOrder.value === 'asc' ? '升序' : '降序'}`
@@ -769,7 +798,7 @@ function closeMobileSearch() {
       </template>
     </WorkbenchPageHeader>
 
-    <HeroMetrics :items="heroItems" />
+    <ValuationSummary :view="valuationSummaryView" />
 
     <MarketQuoteStrip
       :quotes="funds?.market_quotes"
@@ -920,36 +949,37 @@ function closeMobileSearch() {
           </template>
         </DataToolbar>
 
-        <!-- 手机端列表 -->
+        <!-- 手机端列表（两列：左名称+金额+状态，右今日变动） -->
         <div class="fund-mobile-list">
           <div class="fund-mobile-list__head">
-            <button
-              type="button"
-              @click="toggleSort('name')"
-            >
-              <SortableTh
-                label="基金"
-                :active="sortField === 'name'"
-                :order="sortOrder"
-              />
-            </button>
-            <button
-              type="button"
-              @click="toggleSort('amount')"
-            >
-              <SortableTh
-                label="金额"
-                align="right"
-                :active="sortField === 'amount'"
-                :order="sortOrder"
-              />
-            </button>
+            <div class="fund-mobile-list__head-left">
+              <button
+                type="button"
+                @click="toggleSort('name')"
+              >
+                <SortableTh
+                  label="基金"
+                  :active="sortField === 'name'"
+                  :order="sortOrder"
+                />
+              </button>
+              <button
+                type="button"
+                @click="toggleSort('amount')"
+              >
+                <SortableTh
+                  label="金额"
+                  :active="sortField === 'amount'"
+                  :order="sortOrder"
+                />
+              </button>
+            </div>
             <button
               type="button"
               @click="toggleSort('today_profit')"
             >
               <SortableTh
-                label="当日收益"
+                :label="changeAmountHeaderLabel"
                 align="right"
                 :active="sortField === 'today_profit'"
                 :order="sortOrder"
@@ -967,8 +997,7 @@ function closeMobileSearch() {
               :key="`mobile-sk-${index}`"
               class="fund-mobile-row"
             >
-              <span class="skeleton w-32" />
-              <span class="skeleton w-14" />
+              <span class="skeleton w-44" />
               <span class="skeleton w-16" />
             </div>
           </div>
@@ -1008,60 +1037,59 @@ function closeMobileSearch() {
                 :title="row.name"
               >{{ row.name }}</span>
               <span class="fund-mobile-row__subline">
-                <span>{{ row.is_cash_asset ? '现金' : row.code }}</span>
-                <template
-                  v-for="badge in rowSessionProfitMap.get(row.id)?.badges"
-                  :key="badge"
-                >
-                  <span
-                    class="inline-badge"
-                    :class="badgeClass(badge)"
-                  >{{ badge }}</span>
-                </template>
+                <span class="fund-mobile-row__sub-amount font-numeric">
+                  {{ row.amount != null ? `¥${formatMoney(row.amount)}` : '—' }}
+                </span>
+                <span class="fund-mobile-row__sub-sep">·</span>
+                <span
+                  v-if="rowValuationMap.get(row.id)?.statusTone === 'info' || rowValuationMap.get(row.id)?.statusTone === 'warning' || rowValuationMap.get(row.id)?.statusTone === 'error'"
+                  class="inline-badge"
+                  :class="statusBadgeToneClass(rowValuationMap.get(row.id)?.statusTone)"
+                >{{ rowValuationMap.get(row.id)?.mobileStatusLabel }}</span>
+                <span
+                  v-else
+                  class="truncate"
+                >{{ rowValuationMap.get(row.id)?.mobileStatusLabel }}</span>
               </span>
-            </span>
-
-            <span
-              class="fund-mobile-row__amount"
-              :class="{ 'value-flash': flashedIds.has(row.id) }"
-            >
-              {{ row.amount != null ? formatMoney(row.amount) : '—' }}
             </span>
 
             <span
               class="fund-mobile-row__profit"
               :class="{ 'value-flash': flashedIds.has(row.id) }"
             >
-              <span
-                class="fund-mobile-row__profit-amount"
-                :class="valueStateClass(signedState(rowSessionProfitMap.get(row.id)?.amount))"
-              >
-                {{ row.is_cash_asset ? '—' : signedMoney(rowSessionProfitMap.get(row.id)?.amount) }}
+              <span class="fund-mobile-row__profit-line">
+                <span
+                  v-if="rowValuationMap.get(row.id)?.isEstimatedAmount"
+                  class="fund-mobile-row__est-tag"
+                >测算</span>
+                <span
+                  class="fund-mobile-row__profit-amount"
+                  :class="rowAmountClass(rowValuationMap.get(row.id)?.amount, rowValuationMap.get(row.id)?.amountToneLevel)"
+                >
+                  {{ row.is_cash_asset ? '—' : signedMoney(rowValuationMap.get(row.id)?.amount) }}
+                </span>
               </span>
               <span
-                v-if="!row.is_cash_asset && rowSessionProfitMap.get(row.id)?.returnPct != null"
+                v-if="!row.is_cash_asset && rowValuationMap.get(row.id)?.returnPct != null"
                 class="fund-mobile-row__profit-pct"
-                :class="valueStateClass(signedState(rowSessionProfitMap.get(row.id)?.returnPct))"
+                :class="rowAmountClass(rowValuationMap.get(row.id)?.returnPct, rowValuationMap.get(row.id)?.returnPctToneLevel)"
               >
-                {{ formatPercent(rowSessionProfitMap.get(row.id)?.returnPct) }}
-              </span>
-              <span
-                v-else-if="!row.is_cash_asset"
-                class="fund-mobile-row__profit-pct text-(--text-tertiary)"
-              >
-                —
+                {{ formatPercent(rowValuationMap.get(row.id)?.returnPct) }}
               </span>
             </span>
           </button>
         </div>
 
-        <!-- 桌面端表格 -->
-        <div class="funds-table-scroll blotter-scroll">
+        <!-- 桌面端表格（默认全宽 6 列；展开右侧分栏或较窄屏时自动隐藏持有收益列） -->
+        <div
+          class="funds-table-scroll blotter-scroll"
+          :class="{ 'is-split-open': wideSplit && Boolean(selectedFund) }"
+        >
           <table class="data-dense-table funds-table">
             <thead>
               <tr>
                 <th
-                  class="w-[32%] min-w-[200px] cursor-pointer text-left"
+                  class="w-[29%] min-w-[190px] cursor-pointer text-left"
                   @click="toggleSort('name')"
                 >
                   <SortableTh
@@ -1070,8 +1098,11 @@ function closeMobileSearch() {
                     :order="sortOrder"
                   />
                 </th>
+                <th class="w-[19%] min-w-[156px] text-left">
+                  进度与确定性
+                </th>
                 <th
-                  class="w-[17%] min-w-[110px] cursor-pointer text-right"
+                  class="w-[13%] min-w-[100px] cursor-pointer text-right"
                   @click="toggleSort('amount')"
                 >
                   <SortableTh
@@ -1082,29 +1113,29 @@ function closeMobileSearch() {
                   />
                 </th>
                 <th
-                  class="w-[17%] min-w-[100px] cursor-pointer text-right"
+                  class="w-[12%] min-w-[90px] cursor-pointer text-right"
                   @click="toggleSort('estimated_return_pct')"
                 >
                   <SortableTh
-                    label="当日涨跌"
+                    :label="changePctHeaderLabel"
                     align="right"
                     :active="sortField === 'estimated_return_pct'"
                     :order="sortOrder"
                   />
                 </th>
                 <th
-                  class="w-[17%] min-w-[110px] cursor-pointer text-right"
+                  class="w-[14%] min-w-[108px] cursor-pointer text-right"
                   @click="toggleSort('today_profit')"
                 >
                   <SortableTh
-                    label="当日收益"
+                    :label="changeAmountHeaderLabel"
                     align="right"
                     :active="sortField === 'today_profit'"
                     :order="sortOrder"
                   />
                 </th>
                 <th
-                  class="w-[17%] min-w-[110px] cursor-pointer text-right"
+                  class="funds-table__holding-col w-[13%] min-w-[104px] cursor-pointer text-right"
                   @click="toggleSort('holding_profit')"
                 >
                   <SortableTh
@@ -1123,6 +1154,7 @@ function closeMobileSearch() {
                   :key="`sk-${index}`"
                 >
                   <td><span class="skeleton w-40" /></td>
+                  <td><span class="skeleton w-28" /></td>
                   <td class="text-right">
                     <span class="skeleton w-16" />
                   </td>
@@ -1132,13 +1164,13 @@ function closeMobileSearch() {
                   <td class="text-right">
                     <span class="skeleton w-16" />
                   </td>
-                  <td class="text-right">
+                  <td class="funds-table__holding-col text-right">
                     <span class="skeleton w-16" />
                   </td>
                 </tr>
               </template>
               <tr v-else-if="displayRows.length === 0">
-                <td colspan="5">
+                <td colspan="6">
                   <EmptyState
                     :title="hasFundRows ? '暂无匹配的基金' : '还没有持仓'"
                     :description="hasFundRows ? '调整筛选或搜索条件后重试' : '从持仓截图识别录入，或在持仓页手动新增'"
@@ -1193,15 +1225,18 @@ function closeMobileSearch() {
                         :stroke-width="1.75"
                       />
                     </button>
-                    <template
-                      v-for="badge in rowSessionProfitMap.get(row.id)?.badges"
-                      :key="badge"
-                    >
-                      <span
-                        class="inline-badge"
-                        :class="badgeClass(badge)"
-                      >{{ badge }}</span>
-                    </template>
+                  </div>
+                </td>
+                <td>
+                  <div class="funds-status-cell">
+                    <span
+                      class="inline-badge funds-status-cell__badge"
+                      :class="statusBadgeToneClass(rowValuationMap.get(row.id)?.statusTone)"
+                    >{{ rowValuationMap.get(row.id)?.statusLabel }}</span>
+                    <span
+                      v-if="rowValuationMap.get(row.id)?.statusSubLabel"
+                      class="funds-status-cell__sub font-numeric"
+                    >{{ rowValuationMap.get(row.id)?.statusSubLabel }}</span>
                   </div>
                 </td>
                 <td class="text-right">
@@ -1209,33 +1244,34 @@ function closeMobileSearch() {
                 </td>
                 <td class="text-right">
                   <MarketValue
-                    :value="rowSessionProfitMap.get(row.id)?.returnPct ?? rowEstimateView(row).pct"
+                    :value="rowValuationMap.get(row.id)?.returnPct"
                     kind="percent"
-                    :state="signedState(rowSessionProfitMap.get(row.id)?.returnPct ?? rowEstimateView(row).pct)"
-                    :tone-level="rowEstimateView(row).overseas ? 'muted' : 'strong'"
+                    :state="signedState(rowValuationMap.get(row.id)?.returnPct)"
+                    :tone-level="rowValuationMap.get(row.id)?.returnPctToneLevel"
                   />
                 </td>
                 <td class="text-right">
-                  <MarketValue
-                    :value="rowSessionProfitMap.get(row.id)?.amount"
-                    kind="signed-money"
-                    :state="signedState(rowSessionProfitMap.get(row.id)?.amount)"
-                  />
+                  <div
+                    class="funds-change-cell"
+                    :class="{ 'value-flash': flashedIds.has(row.id) }"
+                  >
+                    <span
+                      v-if="rowValuationMap.get(row.id)?.isEstimatedAmount"
+                      class="funds-change-cell__tag"
+                    >测算</span>
+                    <span
+                      class="font-numeric tabular-nums"
+                      :class="rowAmountClass(rowValuationMap.get(row.id)?.amount, rowValuationMap.get(row.id)?.amountToneLevel)"
+                    >{{ row.is_cash_asset ? '—' : signedMoney(rowValuationMap.get(row.id)?.amount) }}</span>
+                  </div>
                 </td>
-                <td class="text-right">
+                <td class="funds-table__holding-col text-right">
                   <MarketValue
                     :value="row.holding_profit"
                     kind="signed-money"
                     :state="row.holding_profit_state"
-                    tone-level="strong"
+                    tone-level="muted"
                   />
-                  <div
-                    v-if="row.holding_profit_rate != null"
-                    class="text-[12px] font-numeric"
-                    :class="valueStateClass(row.holding_profit_state, 'muted')"
-                  >
-                    {{ formatPercent(row.holding_profit_rate) }}
-                  </div>
                 </td>
               </tr>
             </tbody>
@@ -1244,37 +1280,35 @@ function closeMobileSearch() {
       </section>
 
       <aside
-        v-if="wideSplit"
+        v-if="wideSplit && selectedFund"
         class="funds-detail-pane"
         aria-label="基金详情"
       >
-        <template v-if="selectedFund">
-          <div class="funds-detail-pane__header">
-            <FundIdentityHeader
-              :fund="selectedFund"
-              @copy-code="copyCode"
+        <div class="funds-detail-pane__header">
+          <FundIdentityHeader
+            :fund="selectedFund"
+            @copy-code="copyCode"
+          />
+          <button
+            type="button"
+            class="funds-detail-pane__close ui-press"
+            aria-label="关闭详情"
+            @click="closeFundDetail"
+          >
+            <X
+              class="h-4 w-4"
+              :stroke-width="1.75"
             />
-            <button
-              type="button"
-              class="funds-detail-pane__close ui-press"
-              aria-label="关闭详情"
-              @click="closeFundDetail"
-            >
-              <X
-                class="h-4 w-4"
-                :stroke-width="1.75"
-              />
-            </button>
-          </div>
-          <div class="funds-detail-pane__body">
-            <FundDetailPanel :fund="selectedFund" />
-          </div>
-        </template>
-        <EmptyState
-          v-else
-          title="选择基金查看详情"
-          description="点击左侧列表任意基金，在此查看估值、走势与档案"
-        />
+          </button>
+        </div>
+        <div class="funds-detail-pane__body">
+          <FundDetailPanel
+            :fund="selectedFund"
+            :display-session="funds?.summary.today.display_session"
+            :today-date="todayDateISO"
+            :market-session-status="csiSessionStatus"
+          />
+        </div>
       </aside>
     </div>
 
@@ -1297,6 +1331,9 @@ function closeMobileSearch() {
     <FundDetailDrawer
       v-model:show="drawerOpen"
       :fund="selectedFund"
+      :display-session="funds?.summary.today.display_session"
+      :today-date="todayDateISO"
+      :market-session-status="csiSessionStatus"
       @close="closeFundDrawer"
       @copy-code="copyCode"
     />
@@ -1304,6 +1341,103 @@ function closeMobileSearch() {
 </template>
 
 <style scoped>
+.funds-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.funds-status-cell__badge {
+  font-size: 12px;
+  line-height: 17px;
+  padding: 0 6px;
+}
+
+.funds-status-cell__sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.funds-change-cell {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.funds-change-cell__tag,
+.fund-mobile-row__est-tag {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+.value-flat {
+  color: var(--color-flat);
+}
+
+.fund-mobile-row__sub-amount {
+  color: var(--text-secondary);
+}
+
+.fund-mobile-row__sub-sep {
+  color: var(--text-tertiary);
+}
+
+.fund-mobile-row__profit-line {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.is-split-open .funds-table__holding-col {
+  display: none;
+}
+
+.is-split-open :deep(.funds-table th),
+.is-split-open :deep(.funds-table td) {
+  min-width: 0 !important;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.is-split-open :deep(.funds-table th:first-child),
+.is-split-open :deep(.funds-table td:first-child) {
+  padding-left: 14px;
+  width: 30%;
+}
+
+.is-split-open :deep(.funds-table th:nth-child(2)),
+.is-split-open :deep(.funds-table td:nth-child(2)) {
+  width: 24%;
+}
+
+.is-split-open :deep(.funds-table th:nth-child(3)),
+.is-split-open :deep(.funds-table td:nth-child(3)) {
+  width: 15%;
+}
+
+.is-split-open :deep(.funds-table th:nth-child(4)),
+.is-split-open :deep(.funds-table td:nth-child(4)) {
+  width: 13%;
+}
+
+.is-split-open :deep(.funds-table th:nth-child(5)),
+.is-split-open :deep(.funds-table td:nth-child(5)) {
+  width: 18%;
+  padding-right: 14px;
+}
+
 .market-filter-pill {
   display: inline-flex;
   align-items: center;
@@ -1352,17 +1486,19 @@ function closeMobileSearch() {
     display: none !important;
   }
 
-  /* 移动端筛选 Tab 尺寸 ≥ 44×44 */
+  /* 移动端筛选 Tab 尺寸 ≥ 44×44，保持单行横向滑动不折行 */
   .mobile-filter-tab {
     min-height: 44px;
     min-width: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
+    white-space: nowrap;
     box-sizing: border-box;
     /* 44px 触摸目标保留，外形收敛为胶囊，避免读起来像方形磁贴 */
-    padding-left: 14px;
-    padding-right: 14px;
+    padding-left: 12px;
+    padding-right: 12px;
     border-radius: 999px;
   }
 }
@@ -1438,35 +1574,8 @@ function closeMobileSearch() {
     text-overflow: ellipsis !important;
   }
 
-  :deep(.metric-strip) {
-    grid-template-columns: 1.4fr 1fr 1fr !important;
-    gap: 0 !important;
-    padding: 0 !important;
-  }
-
-  :deep(.metric-strip__item--featured) {
-    grid-column: auto !important;
-    padding: 0 16px 0 0 !important;
-  }
-
-  :deep(.metric-strip__item) {
-    padding: 0 16px !important;
-    border-left: 1px solid var(--border-subtle) !important;
-  }
-
-  :deep(.metric-strip__item:first-child) {
-    padding-left: 0 !important;
-    border-left: none !important;
-  }
-
-  :deep(.metric-strip__item--featured .metric-strip__value) {
-    font-size: 26px !important;
-    line-height: 30px !important;
-  }
-
-  :deep(.metric-strip__item:not(.metric-strip__item--featured) .metric-strip__value) {
-    font-size: 18px !important;
-    line-height: 24px !important;
+  .funds-table__holding-col {
+    display: none;
   }
 }
 

@@ -7,7 +7,7 @@ import threading
 import sqlite3
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -294,6 +294,207 @@ class HoldingNavTest(unittest.TestCase):
                 self.assertIsNone(row['daily_profit'])
                 self.assertEqual(row['nav_tracking']['reason'], 'history_fetch_failed')
                 self.assertNotEqual(row['nav_update_status'], 'source_failed')
+
+    def test_today_nav_updates_use_first_seen_day_and_confirmed_profit(self):
+        class Clock(datetime):
+            # 11-03 16:44 in Beijing.
+            instant = datetime(2026, 11, 3, 8, 44, tzinfo=timezone.utc)
+
+            @classmethod
+            def now(cls, tz=None):
+                return cls.instant.astimezone(tz)
+
+        class Market:
+            history = [FRIDAY, MONDAY]
+
+            def fetch_without_quarterly_holdings(self, code):
+                row = FRIDAY if code == '009860' else MONDAY
+                return market_data(code, nav_date=row['FSRQ'], latest_nav=float(row['DWJZ']),
+                                   daily_return_pct=float(row['JZZZL']))
+
+            def fetch_unit_nav_history(self, code, start, end):
+                return self.history
+
+        self.storage.add_holding({'code': '110011', 'name': '待核对', 'amount': 500})
+        self.storage.save_fund_market_snapshot(market_data('110011', nav_date=FRIDAY['FSRQ'], latest_nav=2.0))
+        provider = Market()
+        def app():
+            return create_app(storage=self.storage, market_provider=provider,
+                              estimate_provider=FakeEstimateProvider(estimated_date='2026-11-03'),
+                              market_quote_provider=FakeMarketQuoteProvider(), curve_provider=FakeCurveProvider())
+
+        with patch.dict(os.environ, {'FUND_ANALYSIS_WRITE_HOSTS': 'testserver'}), \
+                patch('fund_analysis.web.app.datetime', Clock), patch('fund_analysis.web.storage.datetime', Clock), \
+                TestClient(app()) as client:
+            def updates():
+                return client.get('/api/funds').json()['summary']['today']['nav_updates']
+
+            self.assertEqual(updates(), {
+                'profit': None, 'count': 0, 'received_count': 0, 'pending_count': 0,
+                'expected_count': 1, 'awaiting_count': 1, 'by_nav_date': [],
+            })
+            self.assertEqual(client.post('/api/funds/refresh').status_code, 200)
+            self.assertEqual(updates(), {
+                'profit': 10.0, 'count': 1, 'received_count': 2, 'pending_count': 1,
+                'expected_count': 2, 'awaiting_count': 0,
+                'by_nav_date': [{
+                    'nav_date': '2026-11-02', 'received_count': 2, 'verified_count': 1,
+                    'pending_count': 1, 'profit': 10.0,
+                }],
+            })
+            rows_by_code = {row['code']: row for row in client.get('/api/funds').json()['rows']}
+            self.assertEqual({code: row['updated_nav_date_today'] for code, row in rows_by_code.items()},
+                             {'009860': '2026-11-02', '110011': '2026-11-02'})
+            self.assertEqual(rows_by_code['009860']['today_nav_update']['verification_status'], 'verified')
+            self.assertEqual(rows_by_code['009860']['today_nav_update']['verified_profit'], 10.0)
+            self.assertIsNone(rows_by_code['009860']['today_nav_update']['estimated_official_profit'])
+            self.assertIsNotNone(rows_by_code['009860']['today_nav_update']['first_seen_at'])
+            self.assertEqual(rows_by_code['110011']['today_nav_update']['verification_status'], 'pending_basis')
+            self.assertIsNone(rows_by_code['110011']['today_nav_update']['verified_profit'])
+            self.assertEqual(rows_by_code['110011']['today_nav_update']['estimated_official_profit'], 5.0)
+            self.assertEqual(client.get('/api/funds').json()['summary']['today']['basis_pending_count'], 1)
+
+            provider.history = [FRIDAY, MONDAY, TUESDAY]
+            for _ in range(2):
+                self.assertEqual(client.post('/api/funds/refresh').status_code, 200)
+                self.assertEqual(updates(), {
+                    'profit': 20.0, 'count': 1, 'received_count': 2, 'pending_count': 1,
+                    'expected_count': 2, 'awaiting_count': 0,
+                    'by_nav_date': [
+                        {'nav_date': '2026-11-03', 'received_count': 1, 'verified_count': 1, 'pending_count': 0, 'profit': 10.0},
+                        {'nav_date': '2026-11-02', 'received_count': 2, 'verified_count': 1, 'pending_count': 1, 'profit': 10.0},
+                    ],
+                })
+                row_009860 = {row['code']: row for row in client.get('/api/funds').json()['rows']}['009860']
+                self.assertEqual(row_009860['today_nav_update']['update_count'], 2)
+                self.assertEqual(row_009860['today_nav_update']['verified_profit'], 20.0)
+
+            # Beijing midnight falls on 11-03 UTC. Retrying yesterday's NAV must not roll it into today.
+            Clock.instant = datetime(2026, 11, 3, 16, 1, tzinfo=timezone.utc)
+            self.assertEqual(client.post('/api/funds/refresh').status_code, 200)
+            self.assertEqual(updates(), {
+                'profit': None, 'count': 0, 'received_count': 0, 'pending_count': 0,
+                'expected_count': 1, 'awaiting_count': 1, 'by_nav_date': [],
+            })
+            self.assertEqual(len(self.storage.get_fund_nav_updates(date(2026, 11, 3))), 3)
+
+    def test_qdii_cross_day_zero_profit_and_retroactive_verification(self):
+        class Clock(datetime):
+            # 2026-11-02 20:00 Beijing -> 2026-11-02 12:00 UTC
+            instant = datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc)
+
+            @classmethod
+            def now(cls, tz=None):
+                return cls.instant.astimezone(tz)
+
+        # 添加三只基金：
+        # 1) 016702 (QDII)：11-02 晚间收到 10-30 净值但基准待确认 -> 11-03 补确认跨日核对
+        # 2) 017731 (QDII)：11-03 晚间跨日披露 11-02 净值且收益恰好为 0.00
+        # 3) 018036 (QDII)：11-02 已更新到 11-02？无新披露计划（用 11-03 已披露到 11-02 且非今日收到）
+        self.storage.add_holding({'code': '016702', 'name': '海外待补核对QDII', 'amount': 1000})
+        self.storage.add_holding({'code': '017731', 'name': '海外零收益QDII', 'amount': 1000})
+        self.storage.add_holding({'code': '018036', 'name': '海外已最新QDII', 'amount': 1000})
+        self.storage.save_fund_market_snapshot(market_data('016702', nav_date='2026-10-29', latest_nav=2.0))
+        self.storage.save_fund_market_snapshot(market_data('017731', nav_date='2026-10-30', latest_nav=2.0))
+        self.storage.save_fund_market_snapshot(market_data('018036', nav_date='2026-11-02', latest_nav=2.0))
+
+        # 为 017731 建立已确认基准（10-30），为 016702 建立待确认基准（blocked）
+        doc = {
+            'expected_holdings_sha256': self.storage.holdings_fingerprint(self.storage.get_all_holdings()),
+            'items': [
+                {
+                    'code': '016702', 'name': '海外待补核对QDII', 'amount': '1000.00', 'holding_profit': '0.00',
+                    'snapshot_date': '2026-11-02', 'nav_date': None, 'nav': None, 'source': '截图待确认',
+                    'evidence': {'date_confirmation': '待确认'},
+                },
+                {
+                    'code': '017731', 'name': '海外零收益QDII', 'amount': '1000.00', 'holding_profit': '0.00',
+                    'snapshot_date': '2026-11-02', 'nav_date': '2026-10-30', 'nav': '2', 'source': '截图确认',
+                    'evidence': {'nav_rows': [FRIDAY], 'date_confirmation': '用户确认'},
+                },
+            ],
+        }
+        self.storage.import_nav_baselines(doc, apply=True)
+
+        with patch('fund_analysis.web.storage.datetime', Clock):
+            # 11-02 晚间收到 016702 的 10-30 新净值（首次收到日 = 11-02），因基准待确认暂未核对
+            self.storage.save_fund_market_snapshot(
+                market_data('016702', nav_date='2026-10-30', latest_nav=2.04, daily_return_pct=2.0)
+            )
+
+            # 推进到 11-03 20:00 北京时间
+            Clock.instant = datetime(2026, 11, 3, 12, 0, tzinfo=timezone.utc)
+
+            # 先查一次：跨过零点后，016702 依然计入全账户 basis_pending_count；018036 今日无需披露不计入 expected_count
+            metadata = self.storage.get_all_fund_metadata()
+            qdii_meta = dict(metadata['016702'])
+            metadata['017731'] = {**qdii_meta, 'code': '017731', 'name': '海外零收益QDII'}
+            metadata['018036'] = {**qdii_meta, 'code': '018036', 'name': '海外已最新QDII'}
+            payload_before = build_holdings_api_payload(
+                self.storage.get_valuation_holdings(),
+                self.storage.get_fund_market_snapshots_by_code(),
+                today=date(2026, 11, 3),
+                as_of=datetime(2026, 11, 3, 20, 0, tzinfo=Clock.now().tzinfo),
+                metadata_by_code=metadata,
+                nav_updates=self.storage.get_fund_nav_updates(date(2026, 11, 3)),
+                retroactive_verifications=self.storage.get_retroactive_verifications(date(2026, 11, 3)),
+            )
+            self.assertEqual(payload_before['summary']['today']['basis_pending_count'], 1)
+            # 009860(境内待披11-03) + 016702(QDII待披11-02) + 017731(QDII待披11-02) = 3；018036 已至 11-02 不计入今日应披露
+            self.assertEqual(payload_before['summary']['today']['nav_updates']['expected_count'], 3)
+            self.assertEqual(payload_before['summary']['today']['nav_updates']['awaiting_count'], 3)
+
+            # 11-03 晚间：017731 收到 11-02 净值且涨幅恰好为 0；016702 补确认 10-29 基准并补核对出 10-30 收益 (+20.00)
+            b_017731 = next(b for b in self.storage.get_nav_baselines() if b['code'] == '017731')
+            self.assertIsNone(self.storage.apply_nav_history(b_017731['id'], [FRIDAY, nav('2026-11-02', '2', '0')]))
+
+            doc_confirm = {
+                'expected_holdings_sha256': self.storage.holdings_fingerprint(self.storage.get_all_holdings()),
+                'items': [{
+                    'code': '016702', 'name': '海外待补核对QDII', 'amount': '1000.00', 'holding_profit': '0.00',
+                    'snapshot_date': '2026-11-03', 'nav_date': '2026-10-29', 'nav': '2', 'source': '补确认',
+                    'evidence': {'nav_rows': [nav('2026-10-29', '2')], 'date_confirmation': '补确认'},
+                }],
+            }
+            self.storage.import_nav_baselines(doc_confirm, apply=True)
+            b_016702 = next(b for b in self.storage.get_nav_baselines() if b['code'] == '016702')
+            self.assertIsNone(self.storage.apply_nav_history(
+                b_016702['id'], [nav('2026-10-29', '2'), nav('2026-10-30', '2.04', '2')]
+            ))
+
+            payload_after = build_holdings_api_payload(
+                self.storage.get_valuation_holdings(),
+                self.storage.get_fund_market_snapshots_by_code(),
+                today=date(2026, 11, 3),
+                as_of=datetime(2026, 11, 3, 20, 0, tzinfo=Clock.now().tzinfo),
+                metadata_by_code=metadata,
+                nav_updates=self.storage.get_fund_nav_updates(date(2026, 11, 3)),
+                retroactive_verifications=self.storage.get_retroactive_verifications(date(2026, 11, 3)),
+            )
+            nu = payload_after['summary']['today']['nav_updates']
+            # 今日新收仅 017731 的 11-02 零收益：profit 必须为 0.0 而非 None，且不被 016702 的历史补核对(+20)污染
+            self.assertEqual(nu['profit'], 0.0)
+            self.assertEqual(nu['count'], 1)
+            self.assertEqual(nu['received_count'], 1)
+            self.assertEqual(nu['by_nav_date'], [{
+                'nav_date': '2026-11-02', 'received_count': 1, 'verified_count': 1,
+                'pending_count': 0, 'profit': 0.0,
+            }])
+            self.assertEqual(payload_after['summary']['today']['basis_pending_count'], 0)
+            # 016702 的跨日补核对进入 retroactive_verifications
+            retro = payload_after['summary']['today']['retroactive_verifications']
+            self.assertEqual(len(retro), 1)
+            self.assertEqual(retro[0]['code'], '016702')
+            self.assertEqual(retro[0]['nav_date'], '2026-10-30')
+            self.assertEqual(retro[0]['first_seen_date'], '2026-11-02')
+            self.assertEqual(retro[0]['profit'], 20.0)
+
+            # 跨到 11-04 后重复刷新同一批历史，holding_nav_daily.updated_at 保持 11-03，不会在 11-04 重复冒出补核对
+            Clock.instant = datetime(2026, 11, 4, 12, 0, tzinfo=timezone.utc)
+            self.assertIsNone(self.storage.apply_nav_history(
+                b_016702['id'], [nav('2026-10-29', '2'), nav('2026-10-30', '2.04', '2')]
+            ))
+            self.assertEqual(self.storage.get_retroactive_verifications(date(2026, 11, 4)), [])
 
     def test_zero_return_is_recorded_and_missing_intermediate_nav_blocks(self):
         self.apply([FRIDAY, nav('2026-11-02', '2', '0')])

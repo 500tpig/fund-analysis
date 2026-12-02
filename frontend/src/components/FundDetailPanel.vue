@@ -10,9 +10,11 @@ import {
 import {
   PERFORMANCE_BENCHMARK_OPTIONS,
   PERFORMANCE_BENCHMARKS,
+  type DisplaySession,
   type FundPerformanceResponse,
   type HoldingRow,
   type IntradayCurveResponse,
+  type MarketSessionStatus,
   type OfficialDailyProfitResponse,
   type SelectedBenchmarkCode,
 } from '@/api/types'
@@ -29,12 +31,22 @@ import {
   signedState,
   valueStateClass,
 } from '@/shared/formatters'
-import { accuracyReason, navTrackingReason, kindLabel, measurementReasons, rowEstimateView, rowTodayDisplay } from '@/shared/todayProfit'
+import {
+  accuracyReason,
+  navTrackingReason,
+  kindLabel,
+  measurementReasons,
+  rowEstimateView,
+  rowValuationView,
+} from '@/shared/todayProfit'
 import { chartColors } from '@/theme'
 
 /** 详情主体：基金明细抽屉与 ≥1440px 常驻分栏共用同一份内容与数据加载。 */
 const props = defineProps<{
   fund: HoldingRow | null
+  displaySession?: DisplaySession | null
+  todayDate?: string | null
+  marketSessionStatus?: MarketSessionStatus | null
 }>()
 
 const activeCurveTab = ref<'performance' | 'intraday'>('intraday')
@@ -160,9 +172,25 @@ const officialProfitDaysDesc = computed(() => (
   [...(officialProfit.value?.items ?? [])].reverse()
 ))
 
-const todayDisplay = computed(() => (
-  props.fund ? rowTodayDisplay(props.fund) : null
+const valuationView = computed(() => (
+  props.fund
+    ? rowValuationView(props.fund, props.displaySession, props.todayDate, {
+        marketSessionStatus: props.marketSessionStatus,
+      })
+    : null
 ))
+
+const detailChangeTitle = computed(() => {
+  const view = valuationView.value
+  if (!view) return '今日变动'
+  if (view.bucket === 'updated_verified') return '今日已核对'
+  if (view.bucket === 'updated_pending') return '官方测算 · 待核对'
+  if (view.bucket === 'estimate') return '今日预估'
+  if (props.displaySession?.mode === 'latest_official' && props.displaySession.date) {
+    return `${formatMonthDay(props.displaySession.date)} 收益`
+  }
+  return '今日变动'
+})
 
 const estimateView = computed(() => (
   props.fund ? rowEstimateView(props.fund) : null
@@ -450,16 +478,17 @@ function selectCurveTab(value: string): void {
       </div>
       <div class="metric-band__item">
         <div class="metric-band__label">
-          今日预估 / 官方测算
+          {{ detailChangeTitle }}
         </div>
         <div
           class="metric-band__value"
-          :class="valueStateClass(todayDisplay && todayDisplay.amount != null && todayDisplay.amount !== 0 ? (todayDisplay.amount > 0 ? 'rise' : 'fall') : 'muted', 'strong')"
+          :class="valuationView && valuationView.amount != null ? (valuationView.amount === 0 ? 'value-muted' : valueStateClass(signedState(valuationView.amount), valuationView.amountToneLevel)) : 'value-muted'"
         >
-          {{ signedMoney(todayDisplay?.amount) }}
+          {{ signedMoney(valuationView?.amount) }}
         </div>
         <div class="metric-band__sub">
-          <span>{{ todayDisplay?.label }}</span>
+          <span>{{ valuationView?.statusLabel }}</span>
+          <span v-if="valuationView?.statusSubLabel"> · {{ valuationView.statusSubLabel }}</span>
         </div>
       </div>
       <div class="metric-band__item">
@@ -813,8 +842,22 @@ function selectCurveTab(value: string): void {
           <span class="compare-sheet__value">{{ fund.imported_daily_profit ? signedMoney(fund.imported_daily_profit.amount) : '—' }}</span>
         </div>
         <div class="compare-sheet__row">
-          <span class="compare-sheet__label">净值日期</span>
+          <span class="compare-sheet__label">净值所属日</span>
           <span class="compare-sheet__value">{{ formatMonthDay(fund.nav_date, '未记录') }}</span>
+        </div>
+        <div
+          v-if="fund.today_nav_update?.first_seen_at"
+          class="compare-sheet__row"
+        >
+          <span class="compare-sheet__label">系统收到</span>
+          <span class="compare-sheet__value">{{ formatDateTime(fund.today_nav_update.first_seen_at, '—') }}</span>
+        </div>
+        <div
+          v-if="fund.nav_tracking?.latest?.updated_at"
+          class="compare-sheet__row"
+        >
+          <span class="compare-sheet__label">核对完成</span>
+          <span class="compare-sheet__value">{{ formatDateTime(fund.nav_tracking.latest.updated_at, '—') }}</span>
         </div>
         <div
           v-if="fund.is_fund_asset"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { HoldingRow } from '@/api/types'
+import type { DisplaySession, HoldingRow, MarketSessionStatus } from '@/api/types'
 import Drawer from '@/components/ui/Drawer.vue'
 import FundDetailPanel from '@/components/FundDetailPanel.vue'
 import FundIdentityHeader from '@/components/FundIdentityHeader.vue'
@@ -7,11 +7,17 @@ import FundIdentityHeader from '@/components/FundIdentityHeader.vue'
 interface Props {
   show: boolean
   fund: HoldingRow | null
+  displaySession?: DisplaySession | null
+  todayDate?: string | null
+  marketSessionStatus?: MarketSessionStatus | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
   show: false,
   fund: null,
+  displaySession: null,
+  todayDate: null,
+  marketSessionStatus: null,
 })
 
 const emit = defineEmits<{
@@ -44,6 +50,9 @@ const emit = defineEmits<{
     <FundDetailPanel
       v-if="fund"
       :fund="fund"
+      :display-session="displaySession"
+      :today-date="todayDate"
+      :market-session-status="marketSessionStatus"
     />
   </Drawer>
 </template>

@@ -364,6 +364,11 @@ body {
   color: var(--status-info);
 }
 
+.inline-badge.is-error {
+  background: var(--status-error-bg);
+  color: var(--status-error);
+}
+
 /* ---------- Stage / rail ---------- */
 
 .stage {
@@ -2456,8 +2461,8 @@ tr:focus-within .row-action,
   .fund-mobile-list__head,
   .fund-mobile-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(64px, 0.85fr) minmax(84px, 1fr);
-    column-gap: 6px;
+    grid-template-columns: minmax(0, 1fr) minmax(88px, auto);
+    column-gap: 12px;
     align-items: center;
     width: 100%;
     min-width: 0;
@@ -2470,17 +2475,24 @@ tr:focus-within .row-action,
     border-bottom: 1px solid var(--border-subtle);
   }
 
+  .fund-mobile-list__head-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
   .fund-mobile-list__head button {
     min-width: 0;
     min-height: 44px;
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 13px;
     text-align: left;
     display: inline-flex;
     align-items: center;
   }
 
-  .fund-mobile-list__head button:not(:first-child) {
+  .fund-mobile-list__head > button:last-child {
     justify-content: flex-end;
     text-align: right;
   }

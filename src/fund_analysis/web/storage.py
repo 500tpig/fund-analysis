@@ -421,6 +421,76 @@ class LocalStorage:
         )""")
         conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_holding_nav_active
             ON holding_nav_baselines(holding_id) WHERE invalidated_at IS NULL""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS fund_nav_updates (
+            code TEXT NOT NULL, nav_date TEXT NOT NULL, first_seen_at TEXT NOT NULL,
+            PRIMARY KEY (code, nav_date)
+        )""")
+        conn.execute("""CREATE INDEX IF NOT EXISTS idx_fund_nav_updates_seen_at
+            ON fund_nav_updates(first_seen_at)""")
+
+    @staticmethod
+    def _record_nav_update(conn: sqlite3.Connection, code: str, day: str, now: str) -> None:
+        seen_at = datetime.fromisoformat(now).astimezone(CHINA_TZ)
+        latest = conn.execute("""SELECT MAX(nav_date) FROM (
+            SELECT nav_date FROM fund_market_snapshots WHERE code = ?
+            UNION ALL SELECT MAX(nav_date) FROM fund_unit_nav_observations WHERE code = ?
+            UNION ALL SELECT MAX(nav_date) FROM holding_nav_baselines WHERE code = ? AND invalidated_at IS NULL
+        )""", (code, code, code)).fetchone()[0]
+        # 首次建档和历史补录没有披露时间证据。
+        if latest and latest < day <= seen_at.date().isoformat():
+            conn.execute("""INSERT INTO fund_nav_updates(code, nav_date, first_seen_at)
+                VALUES (?, ?, ?) ON CONFLICT(code, nav_date) DO NOTHING""", (code, day, seen_at.isoformat()))
+
+    def get_fund_nav_updates(self, day: date) -> list[dict[str, Any]]:
+        with contextlib.closing(self._get_conn()) as conn:
+            return [dict(row) for row in conn.execute("""
+                SELECT u.code, u.nav_date, u.first_seen_at, (
+                    SELECT d.daily_profit FROM holding_nav_daily d
+                    JOIN holding_nav_baselines b ON b.id = d.baseline_id
+                    JOIN holdings h ON h.id = b.holding_id AND h.code = b.code
+                    WHERE b.code = u.code AND b.invalidated_at IS NULL AND d.nav_date = u.nav_date
+                    ORDER BY b.id DESC LIMIT 1
+                ) AS profit, (
+                    SELECT d.return_pct FROM holding_nav_daily d
+                    JOIN holding_nav_baselines b ON b.id = d.baseline_id
+                    JOIN holdings h ON h.id = b.holding_id AND h.code = b.code
+                    WHERE b.code = u.code AND b.invalidated_at IS NULL AND d.nav_date = u.nav_date
+                    ORDER BY b.id DESC LIMIT 1
+                ) AS verified_return_pct
+                FROM fund_nav_updates u WHERE u.first_seen_at >= ? AND u.first_seen_at < ?
+                """, (day.isoformat(), (day + timedelta(days=1)).isoformat()))]
+
+    def get_retroactive_verifications(self, day: date) -> list[dict[str, Any]]:
+        """返回今日完成核对、但净值首次收到日早于今日的跨日补核对记录。"""
+        with contextlib.closing(self._get_conn()) as conn:
+            rows = conn.execute("""
+                SELECT b.code, d.nav_date, u.first_seen_at, d.updated_at AS verified_at, d.daily_profit AS profit
+                FROM holding_nav_daily d
+                JOIN holding_nav_baselines b ON b.id = d.baseline_id
+                JOIN holdings h ON h.id = b.holding_id AND h.code = b.code
+                JOIN fund_nav_updates u ON u.code = b.code AND u.nav_date = d.nav_date
+                WHERE b.invalidated_at IS NULL AND b.status = 'ready' AND u.first_seen_at < ?
+                ORDER BY d.nav_date DESC, b.code ASC
+                """, (day.isoformat(),)).fetchall()
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            verified_raw = str(row["verified_at"] or "").strip()
+            if not verified_raw:
+                continue
+            try:
+                verified_day = datetime.fromisoformat(verified_raw.replace("Z", "+00:00")).astimezone(CHINA_TZ).date()
+            except ValueError:
+                continue
+            if verified_day != day:
+                continue
+            results.append({
+                "code": str(row["code"]),
+                "nav_date": str(row["nav_date"]),
+                "first_seen_date": str(row["first_seen_at"] or "")[:10] or None,
+                "verified_at": verified_raw,
+                "profit": str(row["profit"]),
+            })
+        return results
 
     @staticmethod
     def _record_unit_nav(conn: sqlite3.Connection, code: str, day: str, nav: Any,
@@ -523,7 +593,7 @@ class LocalStorage:
 
     def apply_nav_history(self, baseline_id: int, rows: Sequence[Mapping[str, Any]]) -> str | None:
         """网络请求在事务外；事务内重读有效基准，日记录与当前持仓一起提交。"""
-        now = datetime.now().astimezone().isoformat()
+        now = datetime.now(CHINA_TZ).isoformat()
         with contextlib.closing(self._get_conn()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             baseline = conn.execute("""SELECT b.* FROM holding_nav_baselines b
@@ -552,6 +622,8 @@ class LocalStorage:
                 if any(start_date < day <= max_incoming_date and day not in incoming_dates for day in existing_dates):
                     reason = "history_gap_detected"
             evidence = json.dumps(list(rows), ensure_ascii=False)
+            if validated_rows:
+                self._record_nav_update(conn, baseline["code"], validated_rows[-1]["FSRQ"], now)
             for row in validated_rows:
                 self._record_unit_nav(conn, baseline["code"], row["FSRQ"], row["DWJZ"], row.get("JZZZL"), row, now)
             if reason:
@@ -568,7 +640,14 @@ class LocalStorage:
                      previous_nav = excluded.previous_nav, previous_nav_date = excluded.previous_nav_date,
                      amount = excluded.amount, daily_profit = excluded.daily_profit,
                      holding_profit = excluded.holding_profit, return_pct = excluded.return_pct,
-                     evidence_json = excluded.evidence_json, updated_at = excluded.updated_at""",
+                     evidence_json = excluded.evidence_json, updated_at = excluded.updated_at
+                    WHERE holding_nav_daily.nav IS NOT excluded.nav
+                     OR holding_nav_daily.previous_nav IS NOT excluded.previous_nav
+                     OR holding_nav_daily.previous_nav_date IS NOT excluded.previous_nav_date
+                     OR holding_nav_daily.amount IS NOT excluded.amount
+                     OR holding_nav_daily.daily_profit IS NOT excluded.daily_profit
+                     OR holding_nav_daily.holding_profit IS NOT excluded.holding_profit
+                     OR holding_nav_daily.return_pct IS NOT excluded.return_pct""",
                      {**row, "baseline_id": baseline_id, "evidence": day_evidence, "now": now})
             conn.execute("""UPDATE holding_nav_baselines SET status = ?, reason = ?,
                 last_history_json = ?, last_checked_at = ? WHERE id = ?""",
@@ -972,11 +1051,14 @@ class LocalStorage:
         payload.pop("historical_nav", None)
         now = datetime.now().astimezone().isoformat()
         with contextlib.closing(self._get_conn()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
             nav = _decimal_or_none(data.latest_nav)
             rate = _decimal_or_none(data.daily_return_pct)
             day = _nav_date_key(data.nav_date)
-            if day and nav is not None and nav > 0 and rate is not None:
-                self._record_unit_nav(conn, data.code, day, nav, rate, payload, now)
+            if day and nav is not None and nav > 0:
+                self._record_nav_update(conn, data.code, day, now)
+                if rate is not None:
+                    self._record_unit_nav(conn, data.code, day, nav, rate, payload, now)
             conn.execute(
                 """
                 INSERT INTO fund_market_snapshots (
