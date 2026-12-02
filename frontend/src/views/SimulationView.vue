@@ -26,6 +26,8 @@ import type {
 } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
 import HeroMetrics, { type HeroMetric } from '@/components/HeroMetrics.vue'
+import SimulationAnalysis from '@/components/SimulationAnalysis.vue'
+import SimulationComparison from '@/components/SimulationComparison.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import WorkbenchPageHeader from '@/components/WorkbenchPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
@@ -44,22 +46,12 @@ import {
   formatDecimal,
   formatRatio,
   formatSignedDecimal,
+  newIdempotencyKey,
   reasonLabel,
   weekdayLabel,
 } from '@/shared/simulation'
 
 const CREATE_KEY_STORAGE = 'fundpilot.simulation.create-key'
-
-/**
- * 幂等键由前端生成。`crypto.randomUUID` 只在安全上下文可用：手机经局域网 IP 走 http 时它是
- * undefined，直接调用会在 try 之外抛错，按钮会一直停在加载态且请求发不出去。这里回退到
- * `crypto.getRandomValues`，它在非安全上下文同样可用。
- */
-function newIdempotencyKey(): string {
-  if (typeof crypto.randomUUID === 'function') return `web-${crypto.randomUUID()}`
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return `web-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`
-}
 
 const accounts = ref<SimulationAccountsResponse | null>(null)
 const account = ref<SimulationAccount | null>(null)
@@ -455,7 +447,16 @@ onMounted(() => {
         </div>
       </template>
       <template #actions>
-        <div class="header-actions flex shrink-0 items-center gap-3">
+        <div
+          class="header-actions flex shrink-0 items-center gap-3"
+          :class="{ 'flex-wrap': accounts?.analysis_enabled }"
+        >
+          <SimulationAnalysis
+            v-if="account && accounts?.analysis_enabled"
+            :key="account.id"
+            :account-id="account.id"
+            :positions="positions"
+          />
           <Button
             v-if="account && !account.archived_at && (canPause || canResume)"
             :variant="canResume ? 'secondary' : 'ghost'"
@@ -540,6 +541,7 @@ onMounted(() => {
         当前查看的是已归档实验，仅供追溯。
       </p>
 
+      <SimulationComparison v-if="accounts?.comparison_enabled" />
       <HeroMetrics :items="heroItems" />
 
       <dl class="sim-balances">

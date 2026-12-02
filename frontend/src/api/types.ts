@@ -868,6 +868,8 @@ export interface SimulationAccountSummary {
 }
 
 export interface SimulationAccountsResponse {
+  analysis_enabled?: boolean
+  comparison_enabled?: boolean
   environment: 'fixture' | 'production'
   items: SimulationAccountSummary[]
 }
@@ -1076,4 +1078,183 @@ export interface SimulationMetrics {
     daily_close_samples: number
   }
   runs: { count: number; first_cycle: string | null; last_cycle: string | null }
+}
+
+export interface AnalysisCoverage {
+  priced: number
+  total: number
+  amount_ratio: string | null
+}
+
+export interface AnalysisFact {
+  metric: string
+  label: string
+  value: string | null
+  unit: string
+  basis: string
+  date: string | null
+  coverage: AnalysisCoverage | null
+  evidence_ids: string[]
+}
+
+export interface AnalysisEvidence {
+  source: string
+  record: string
+  obtained_at: string | null
+  status: string
+  url: string | null
+  details: Record<string, string | number>
+}
+
+export interface AnalysisGap {
+  reason: string
+  label: string
+  code: string | null
+  detail: string | null
+  evidence_ids: string[]
+}
+
+interface AnalysisRelation {
+  text: string
+  evidence_ids: string[]
+  gap_ids: string[]
+}
+
+export type AnalysisTopic = 'pending' | 'coverage' | 'drawdown'
+
+export interface AnalysisAnswer {
+  status: string
+  topic: AnalysisTopic | null
+  generated_at: string | null
+  selection: {
+    fact_ids: string[]
+    gap_ids: string[]
+    explanations: AnalysisRelation[]
+    hypotheses: AnalysisRelation[]
+    learning: { title: string; text: string; example: string | null } | null
+  } | null
+}
+
+export interface AnalysisCandidatePlan {
+  events: { label: string; evidence_ids: string[] }[]
+  personal_gaps: string[]
+  funds: {
+    code: string
+    candidates: {
+      label: string
+      status: string
+      basis: string
+      counterargument: string
+      fees: string
+      constraints: string
+      window: string | null
+      invalidation: string
+      evidence_ids: string[]
+    }[]
+  }[]
+}
+
+export interface AnalysisReport {
+  id: string
+  scope: { code: string | null; label: string }
+  as_of: string
+  valid_until: string
+  server_time: string
+  expired: boolean
+  facts: Record<string, AnalysisFact>
+  evidence: Record<string, AnalysisEvidence>
+  candidate_plan?: AnalysisCandidatePlan
+  gaps: Record<string, AnalysisGap>
+  coverage: AnalysisCoverage
+  analysis: AnalysisAnswer
+  follow_up: AnalysisAnswer | null
+  previous_answer: AnalysisAnswer | null
+  topics: Record<AnalysisTopic, string>
+}
+
+export interface AnalysisReportSummary {
+  id: string
+  code: string | null
+  started_at: string
+}
+
+export interface SimulationComparisonAccount {
+  account: SimulationAccount
+  total: string | null
+  return_rate: string | null
+  cash_ratio: string | null
+  max_drawdown: string | null
+  turnover: string | null
+  fees: string
+  run_count: number
+  skip_count: number
+  orders: number
+  confirmed: number
+}
+
+export interface SimulationComparisonRun {
+  day: string
+  status: string
+  disposition: string | null
+  order_status: SimulationOrderStatus | null
+  order_reason: string | null
+  as_of: string | null
+  valid_until: string | null
+  evidence: Record<string, { source?: string; date?: string; value?: string; fact?: string; symbol?: string }>
+  news: Record<string, { url: string | null }>
+  proposal: {
+    action: 'buy' | 'sell' | 'hold' | 'observe'
+    amount_cny?: string
+    shares?: string
+    reason: string
+    counter_reason: string
+    evidence_ids: string[]
+    counter_evidence_ids: string[]
+  } | null
+}
+
+export interface SimulationComparison {
+  fund_code: string
+  started_at: string
+  through: string | null
+  close_nav_date: string | null
+  paired_days: number
+  expected_days: number
+  fixed: SimulationComparisonAccount
+  ai: SimulationComparisonAccount
+  runs: SimulationComparisonRun[]
+  budget: {
+    attempts_today: number
+    daily_limit: number
+    settled_cents: number
+    reserved_cents: number
+    monthly_limit_cents: number
+  }
+}
+
+export interface JournalFacts {
+  code: string
+  name: string
+  side: 'buy' | 'sell'
+  applied_on: string | null
+  nav_date: string | null
+  nav_date_evidence: string | null
+  confirmed_on: string | null
+  received_on: string | null
+  paid_amount: string | null
+  received_amount: string | null
+  shares: string | null
+  reason: string | null
+  tags: string[]
+}
+
+export interface JournalEntry extends JournalFacts {
+  id: number
+  created_at: string
+  updated_at: string
+}
+
+export interface UnitNavPoint {
+  nav_date: string
+  unit_nav: string
 }

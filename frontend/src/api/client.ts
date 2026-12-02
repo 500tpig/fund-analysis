@@ -1,4 +1,10 @@
 import type {
+  JournalEntry,
+  JournalFacts,
+  UnitNavPoint,
+  AnalysisReport,
+  AnalysisReportSummary,
+  AnalysisTopic,
   FundsRefreshResponse,
   FundsResponse,
   FundPerformanceResponse,
@@ -16,6 +22,7 @@ import type {
   PortfolioRiskResponse,
   SimulationAccount,
   SimulationAccountsResponse,
+  SimulationComparison,
   SimulationMetrics,
   SimulationOrderDetail,
   SimulationOrdersResponse,
@@ -40,6 +47,7 @@ function errorDetail(payload: unknown): string | null {
   if (detail && typeof detail === 'object' && 'message' in detail) {
     return String((detail as { message: unknown }).message)
   }
+  if (Array.isArray(detail)) return detail.map(issue => issue.msg ?? '输入无效').join('，')
   return String(detail)
 }
 
@@ -202,4 +210,67 @@ export function setSimulationPause(
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
     body: JSON.stringify({ expected_version: expectedVersion }),
   })
+}
+
+const analysisPath = (id: string) => `/api/simulation/analysis/${encodeURIComponent(id)}`
+
+export function fetchAnalysisReports(id: string): Promise<{ items: AnalysisReportSummary[] }> {
+  return requestJson(analysisPath(id))
+}
+
+export function fetchAnalysisReport(id: string, reportId: string): Promise<AnalysisReport> {
+  return requestJson(`${analysisPath(id)}/${encodeURIComponent(reportId)}`)
+}
+
+export function submitAnalysis(id: string, key: string, input: { code: string | null } |
+  { reportId: string; topic: AnalysisTopic }): Promise<AnalysisReport> {
+  const path = analysisPath(id)
+  const followUp = 'reportId' in input
+  return requestJson(followUp ? `${path}/${encodeURIComponent(input.reportId)}/follow-up` : path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify(followUp ? { topic: input.topic } : input),
+  })
+}
+
+const comparisonPath = '/api/simulation/comparison'
+
+export function fetchSimulationComparison(): Promise<SimulationComparison> {
+  return requestJson(comparisonPath)
+}
+
+export function setComparisonPause(
+  side: 'fixed' | 'ai',
+  action: 'pause' | 'resume',
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<SimulationAccount> {
+  return requestJson(`${comparisonPath}/${side}/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify({ expected_version: expectedVersion }),
+  })
+}
+
+export function fetchJournal() {
+  return requestJson<{ items: JournalEntry[] }>('/api/personal-operations')
+}
+
+export function saveJournal(data: JournalFacts, confirmed: boolean, original: JournalEntry | null) {
+  const url = '/api/personal-operations' + (original ? `/${original.id}` : '')
+  return requestJson<{ id: number }>(url, {
+    method: original ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...data, confirmed, expected_updated_at: original?.updated_at }),
+  })
+}
+
+export function removeJournal(entry: JournalEntry) {
+  const query = new URLSearchParams({ expected_updated_at: entry.updated_at })
+  return requestJson<{ id: number }>(`/api/personal-operations/${entry.id}?${query}`, { method: 'DELETE' })
+}
+
+export function fetchUnitNavHistory(code: string, start: string, end: string) {
+  const query = new URLSearchParams({ start, end })
+  return requestJson<{ code: string; points: UnitNavPoint[] }>(`/api/funds/${code}/unit-nav-history?${query}`)
 }

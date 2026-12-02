@@ -31,7 +31,7 @@ interface Props {
   series: CurveSeries[]
   xMode: 'date' | 'time'
   sessionType?: TradingSessionType
-  valueKind?: 'percent' | 'money'
+  valueKind?: 'percent' | 'money' | 'nav'
   benchmarkOptions?: PerformanceBenchmarkOption[]
   benchmarkCode?: string
   refreshing?: boolean
@@ -113,12 +113,12 @@ const chart = computed(() => {
   const ys = allPoints.map((point) => point.y)
   const rawMinY = Math.min(...ys)
   const rawMaxY = Math.max(...ys)
-  const padding = Math.max((rawMaxY - rawMinY) * 0.12, 0.2)
+  const padding = Math.max((rawMaxY - rawMinY) * 0.12, props.valueKind === 'nav' ? rawMaxY * 0.005 : 0.2)
   const minY = rawMinY - padding
   const maxY = rawMaxY + padding
 
   const scaleY = (value: number) => (
-    plot.top + ((maxY - value) / Math.max(maxY - minY, 1)) * plotHeight.value
+    plot.top + ((maxY - value) / (props.valueKind === 'nav' ? maxY - minY : Math.max(maxY - minY, 1))) * plotHeight.value
   )
 
   if (isCnATradingSession.value) {
@@ -267,6 +267,7 @@ const legendItems = computed(() => chart.value?.lines.map((line) => ({
 })) ?? [])
 
 function formatValue(value: number): string {
+  if (props.valueKind === 'nav') return String(Number(value.toFixed(8)))
   if (props.valueKind === 'money') return signedMoney(value)
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`
 }
@@ -443,7 +444,7 @@ const benchmarkLine = computed(() => {
             </template>
             <strong
               v-if="item.point"
-              :class="item.point.value >= 0 ? 'value-rise' : 'value-fall'"
+              :class="valueKind === 'nav' ? '' : item.point.value >= 0 ? 'value-rise' : 'value-fall'"
             >
               {{ formatValue(item.point.value) }}
             </strong>
@@ -620,6 +621,11 @@ const benchmarkLine = computed(() => {
         </g>
       </svg>
 
+      <slot
+        name="markers"
+        :scale-x="chart.scaleX"
+        :scale-y="chart.scaleY"
+      />
       <!-- Y axis labels (HTML, fixed font size) -->
       <div
         class="curve-chart__y-labels"
@@ -715,7 +721,7 @@ const benchmarkLine = computed(() => {
               </span>
               <strong
                 class="font-numeric tooltip-value"
-                :class="item.value >= 0 ? 'value-rise' : 'value-fall'"
+                :class="valueKind === 'nav' ? '' : item.value >= 0 ? 'value-rise' : 'value-fall'"
               >
                 {{ formatValue(item.value) }}
               </strong>

@@ -1,0 +1,1348 @@
+{
+  "fingerprints": {
+    "files": [
+      "simulation.db",
+      "quotes.db"
+    ],
+    "before": [
+      "78b200a55981900afaf7c211e3431b7ca1dc7b04404d79741e407c52f6682e3d",
+      "6bb699b85a6fcab2e47b173e16b2fd78f5bdbd64c8e5eef9ccff21fed829d545"
+    ],
+    "after": [
+      "78b200a55981900afaf7c211e3431b7ca1dc7b04404d79741e407c52f6682e3d",
+      "6bb699b85a6fcab2e47b173e16b2fd78f5bdbd64c8e5eef9ccff21fed829d545"
+    ]
+  },
+  "captured_model_requests": [
+    {
+      "version": "simulation-analysis-v1",
+      "as_of": "2026-10-21T13:35:12.126646+00:00",
+      "timezone": "Asia/Shanghai",
+      "kind": "analysis",
+      "topic": null,
+      "fund_codes": [
+        "009860",
+        "016665"
+      ],
+      "facts": {
+        "f1": {
+          "metric": "assets",
+          "fund_code": null,
+          "unit": "元",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 2,
+            "amount_ratio": null
+          },
+          "evidence_ids": [
+            "e1",
+            "e2",
+            "e3",
+            "e4"
+          ],
+          "value": null
+        },
+        "f2": {
+          "metric": "profit",
+          "fund_code": null,
+          "unit": "元",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 2,
+            "amount_ratio": null
+          },
+          "evidence_ids": [
+            "e1",
+            "e2",
+            "e3",
+            "e4"
+          ],
+          "value": null
+        },
+        "f3": {
+          "metric": "drawdown",
+          "fund_code": null,
+          "unit": "比例",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 2,
+            "amount_ratio": null
+          },
+          "evidence_ids": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5"
+          ],
+          "value": null
+        },
+        "f4": {
+          "metric": "available_cash",
+          "fund_code": null,
+          "unit": "元",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e1"
+          ],
+          "value": "197500.00"
+        },
+        "f5": {
+          "metric": "receivable_cash",
+          "fund_code": null,
+          "unit": "元",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e1"
+          ],
+          "value": "128.05"
+        },
+        "f6": {
+          "metric": "priced_subtotal",
+          "fund_code": null,
+          "unit": "元",
+          "date": null,
+          "coverage": {
+            "priced": 1,
+            "total": 2,
+            "amount_ratio": null
+          },
+          "evidence_ids": [
+            "e1",
+            "e2",
+            "e3",
+            "e4"
+          ],
+          "value": "910.00"
+        },
+        "f7": {
+          "metric": "open_orders",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "2"
+        },
+        "f8": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "1"
+        },
+        "f9": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "1"
+        },
+        "f10": {
+          "metric": "payment_due",
+          "fund_code": "016665",
+          "unit": "时间",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "2026-11-02T10:00:00.000000+00:00"
+        },
+        "f11": {
+          "metric": "market_value",
+          "fund_code": "009860",
+          "unit": "元",
+          "date": "2026-10-20",
+          "coverage": {
+            "priced": 0,
+            "total": 1,
+            "amount_ratio": null
+          },
+          "evidence_ids": [
+            "e8",
+            "e2",
+            "e3"
+          ],
+          "value": null
+        },
+        "f12": {
+          "metric": "simulation_nav",
+          "fund_code": "009860",
+          "unit": "元/份",
+          "date": "2026-10-20",
+          "coverage": null,
+          "evidence_ids": [
+            "e2",
+            "e3"
+          ],
+          "value": null
+        },
+        "f13": {
+          "metric": "portfolio_weight",
+          "fund_code": "009860",
+          "unit": "比例",
+          "date": "2026-10-20",
+          "coverage": null,
+          "evidence_ids": [
+            "e8",
+            "e1",
+            "e2",
+            "e3",
+            "e4"
+          ],
+          "value": null
+        },
+        "f14": {
+          "metric": "subscription_status",
+          "fund_code": "009860",
+          "unit": "",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e9"
+          ],
+          "value": null
+        },
+        "f15": {
+          "metric": "daily_buy_limit",
+          "fund_code": "009860",
+          "unit": "元",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e9"
+          ],
+          "value": "1000.00"
+        },
+        "f16": {
+          "metric": "official_nav",
+          "fund_code": "009860",
+          "unit": "元/份",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e10"
+          ],
+          "value": null
+        },
+        "f17": {
+          "metric": "CSI_BANKS",
+          "fund_code": "009860",
+          "unit": "%",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e11"
+          ],
+          "value": "0.4444"
+        },
+        "f18": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e12",
+            "e4"
+          ],
+          "value": "910.00"
+        },
+        "f19": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "unit": "元/份",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e4"
+          ],
+          "value": "1.3000"
+        },
+        "f20": {
+          "metric": "portfolio_weight",
+          "fund_code": "016665",
+          "unit": "比例",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e12",
+            "e1",
+            "e2",
+            "e3",
+            "e4"
+          ],
+          "value": null
+        },
+        "f21": {
+          "metric": "daily_buy_limit",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e13"
+          ],
+          "value": "1000.00"
+        }
+      },
+      "relations": {
+        "r1": {
+          "topic": "drawdown",
+          "evidence_ids": [
+            "e5"
+          ],
+          "gap_ids": []
+        },
+        "r2": {
+          "topic": "coverage",
+          "evidence_ids": [
+            "e1",
+            "e2",
+            "e3",
+            "e4"
+          ],
+          "gap_ids": []
+        },
+        "r3": {
+          "topic": "pending",
+          "evidence_ids": [
+            "e6"
+          ],
+          "gap_ids": []
+        },
+        "r4": {
+          "topic": "market",
+          "evidence_ids": [
+            "e16",
+            "e17",
+            "e18",
+            "e19",
+            "e20",
+            "e21"
+          ],
+          "gap_ids": [
+            "g10"
+          ]
+        }
+      },
+      "gaps": {
+        "g1": "drawdown",
+        "g2": "nav_conflict",
+        "g3": "official_nav_pending",
+        "g4": "estimate_missing",
+        "g5": "official_nav_pending",
+        "g6": "estimate_basis",
+        "g7": "market_quality",
+        "g8": "market_quality",
+        "g9": "market_quality",
+        "g10": "fx_contribution",
+        "g11": "attribution"
+      }
+    },
+    {
+      "version": "simulation-analysis-v1",
+      "as_of": "2026-10-21T13:35:12.126646+00:00",
+      "timezone": "Asia/Shanghai",
+      "kind": "follow_up",
+      "topic": "pending",
+      "fund_codes": [
+        "009860",
+        "016665"
+      ],
+      "facts": {
+        "f7": {
+          "metric": "open_orders",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "2"
+        },
+        "f8": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "1"
+        },
+        "f9": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "1"
+        },
+        "f10": {
+          "metric": "payment_due",
+          "fund_code": "016665",
+          "unit": "时间",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "2026-11-02T10:00:00.000000+00:00"
+        }
+      },
+      "relations": {
+        "r3": {
+          "topic": "pending",
+          "evidence_ids": [
+            "e6"
+          ],
+          "gap_ids": []
+        }
+      },
+      "gaps": {
+        "g1": "drawdown",
+        "g2": "nav_conflict",
+        "g3": "official_nav_pending",
+        "g4": "estimate_missing",
+        "g5": "official_nav_pending",
+        "g6": "estimate_basis",
+        "g7": "market_quality",
+        "g8": "market_quality",
+        "g9": "market_quality",
+        "g10": "fx_contribution",
+        "g11": "attribution"
+      }
+    },
+    {
+      "version": "simulation-analysis-v1",
+      "as_of": "2026-10-21T13:35:12.126646+00:00",
+      "timezone": "Asia/Shanghai",
+      "kind": "follow_up",
+      "topic": "drawdown",
+      "fund_codes": [
+        "009860",
+        "016665"
+      ],
+      "facts": {
+        "f3": {
+          "metric": "drawdown",
+          "fund_code": null,
+          "unit": "比例",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 2,
+            "amount_ratio": null
+          },
+          "evidence_ids": [
+            "e1",
+            "e2",
+            "e3",
+            "e4",
+            "e5"
+          ],
+          "value": null
+        }
+      },
+      "relations": {
+        "r1": {
+          "topic": "drawdown",
+          "evidence_ids": [
+            "e5"
+          ],
+          "gap_ids": []
+        }
+      },
+      "gaps": {
+        "g1": "drawdown",
+        "g2": "nav_conflict",
+        "g3": "official_nav_pending",
+        "g4": "estimate_missing",
+        "g5": "official_nav_pending",
+        "g6": "estimate_basis",
+        "g7": "market_quality",
+        "g8": "market_quality",
+        "g9": "market_quality",
+        "g10": "fx_contribution",
+        "g11": "attribution"
+      }
+    },
+    {
+      "version": "simulation-analysis-v1",
+      "as_of": "2026-10-21T13:35:26.392113+00:00",
+      "timezone": "Asia/Shanghai",
+      "kind": "analysis",
+      "topic": null,
+      "fund_codes": [
+        "016665"
+      ],
+      "facts": {
+        "f1": {
+          "metric": "open_orders",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "2"
+        },
+        "f2": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "1"
+        },
+        "f3": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "1"
+        },
+        "f4": {
+          "metric": "payment_due",
+          "fund_code": "016665",
+          "unit": "时间",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e4"
+          ],
+          "value": "2026-11-02T10:00:00.000000+00:00"
+        },
+        "f5": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e5",
+            "e2"
+          ],
+          "value": "910.00"
+        },
+        "f6": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "unit": "元/份",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e2"
+          ],
+          "value": "1.3000"
+        },
+        "f7": {
+          "metric": "daily_buy_limit",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "1000.00"
+        },
+        "f8": {
+          "metric": "official_nav",
+          "fund_code": "016665",
+          "unit": "元/份",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "1.3"
+        },
+        "f9": {
+          "metric": "official_return",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "0.0"
+        },
+        "f10": {
+          "metric": "intraday_return",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e8"
+          ],
+          "value": "1.0"
+        },
+        "f11": {
+          "metric": "NDX",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e9"
+          ],
+          "value": "1.0"
+        },
+        "f12": {
+          "metric": "HSI",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e10"
+          ],
+          "value": "0.4785"
+        },
+        "f13": {
+          "metric": "USDCNY_PARITY",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e11"
+          ],
+          "value": "7.1"
+        },
+        "f14": {
+          "metric": "USDCNH",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e12"
+          ],
+          "value": "7.12"
+        },
+        "f15": {
+          "metric": "HKDCNY_PARITY",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e13"
+          ],
+          "value": null
+        },
+        "f16": {
+          "metric": "HKDCNH",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e14"
+          ],
+          "value": null
+        }
+      },
+      "relations": {
+        "r1": {
+          "topic": "pending",
+          "evidence_ids": [
+            "e3"
+          ],
+          "gap_ids": []
+        },
+        "r2": {
+          "topic": "market",
+          "evidence_ids": [
+            "e9",
+            "e10",
+            "e11",
+            "e12",
+            "e13",
+            "e14"
+          ],
+          "gap_ids": [
+            "g6"
+          ]
+        }
+      },
+      "gaps": {
+        "g1": "official_nav_pending",
+        "g2": "estimate_basis",
+        "g3": "market_quality",
+        "g4": "market_quality",
+        "g5": "market_quality",
+        "g6": "fx_contribution",
+        "g7": "attribution"
+      }
+    },
+    {
+      "version": "simulation-analysis-v1",
+      "as_of": "2026-10-21T13:35:26.392113+00:00",
+      "timezone": "Asia/Shanghai",
+      "kind": "follow_up",
+      "topic": "coverage",
+      "fund_codes": [
+        "016665"
+      ],
+      "facts": {
+        "f5": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e5",
+            "e2"
+          ],
+          "value": "910.00"
+        }
+      },
+      "relations": {},
+      "gaps": {
+        "g1": "official_nav_pending",
+        "g2": "estimate_basis",
+        "g3": "market_quality",
+        "g4": "market_quality",
+        "g5": "market_quality",
+        "g6": "fx_contribution",
+        "g7": "attribution"
+      }
+    }
+  ],
+  "attempts": [
+    {
+      "request_id": "web-2ff2fbba-813f-4789-8f80-95ae67db1b96",
+      "attempt": 1,
+      "started_at": "2026-10-21T13:35:12.131952+00:00",
+      "finished_at": "2026-10-21T13:35:12.132630+00:00",
+      "day": "2026-10-21",
+      "month": "2026-10",
+      "status": "ok",
+      "input_tokens": 3974,
+      "output_tokens": 307,
+      "rate_version": "fixture-v1",
+      "reserved_cents": 100,
+      "settled_cents": 12
+    },
+    {
+      "request_id": "web-9e217ed2-01a1-4ea0-b0bc-1751957e501e",
+      "attempt": 1,
+      "started_at": "2026-10-21T13:35:12.378946+00:00",
+      "finished_at": "2026-10-21T13:35:12.379737+00:00",
+      "day": "2026-10-21",
+      "month": "2026-10",
+      "status": "ok",
+      "input_tokens": 1057,
+      "output_tokens": 202,
+      "rate_version": "fixture-v1",
+      "reserved_cents": 100,
+      "settled_cents": 12
+    },
+    {
+      "request_id": "web-bc9726b1-c8a0-4508-877d-0af0e713dcc2",
+      "attempt": 1,
+      "started_at": "2026-10-21T13:35:12.546291+00:00",
+      "finished_at": "2026-10-21T13:35:12.547047+00:00",
+      "day": "2026-10-21",
+      "month": "2026-10",
+      "status": "invalid_output",
+      "input_tokens": 708,
+      "output_tokens": 20,
+      "rate_version": "fixture-v1",
+      "reserved_cents": 100,
+      "settled_cents": 12
+    },
+    {
+      "request_id": "web-c146137e-9d5b-4ee6-a034-6920acc19df6",
+      "attempt": 1,
+      "started_at": "2026-10-21T13:35:26.395410+00:00",
+      "finished_at": "2026-10-21T13:35:26.396103+00:00",
+      "day": "2026-10-21",
+      "month": "2026-10",
+      "status": "ok",
+      "input_tokens": 2725,
+      "output_tokens": 247,
+      "rate_version": "fixture-v1",
+      "reserved_cents": 100,
+      "settled_cents": 12
+    },
+    {
+      "request_id": "web-0b3211f1-c4a2-4c56-8ac6-ea109e81c923",
+      "attempt": 1,
+      "started_at": "2026-10-21T13:35:26.645352+00:00",
+      "finished_at": "2026-10-21T13:35:26.646070+00:00",
+      "day": "2026-10-21",
+      "month": "2026-10",
+      "status": "ok",
+      "input_tokens": 542,
+      "output_tokens": 146,
+      "rate_version": "fixture-v1",
+      "reserved_cents": 100,
+      "settled_cents": 12
+    }
+  ],
+  "reports": [
+    {
+      "id": "web-c146137e-9d5b-4ee6-a034-6920acc19df6",
+      "scope": {
+        "code": "016665",
+        "label": "天弘全球高端制造混合(QDII)C"
+      },
+      "as_of": "2026-10-21T13:35:26.392113+00:00",
+      "valid_until": "2026-10-21T13:54:00.000000+00:00",
+      "expired": true,
+      "coverage": {
+        "priced": 1,
+        "total": 1,
+        "amount_ratio": "1"
+      },
+      "analysis": {
+        "status": "ok",
+        "topic": null,
+        "generated_at": "2026-10-21T13:35:26.396103+00:00",
+        "selection": {
+          "fact_ids": [
+            "f2",
+            "f3",
+            "f5",
+            "f6"
+          ],
+          "gap_ids": [
+            "g1",
+            "g2",
+            "g3",
+            "g4"
+          ],
+          "explanations": [
+            {
+              "topic": "pending",
+              "text": "受理、净值披露、份额确认和赎回到账是不同账本状态，按订单当前状态统计。",
+              "evidence_ids": [
+                "e3"
+              ],
+              "gap_ids": []
+            }
+          ],
+          "hypotheses": [
+            {
+              "topic": "market",
+              "text": "016665 同时关联外币基准和汇率参考，仍需核对折算时点及实际敞口。",
+              "evidence_ids": [
+                "e9",
+                "e10",
+                "e11",
+                "e12",
+                "e13",
+                "e14"
+              ],
+              "gap_ids": [
+                "g6"
+              ]
+            }
+          ],
+          "learning": null
+        }
+      },
+      "follow_up": {
+        "status": "ok",
+        "topic": "coverage",
+        "generated_at": "2026-10-21T13:35:26.646070+00:00",
+        "selection": {
+          "fact_ids": [
+            "f5"
+          ],
+          "gap_ids": [
+            "g1",
+            "g2",
+            "g3",
+            "g4"
+          ],
+          "explanations": [],
+          "hypotheses": [],
+          "learning": {
+            "title": "部分覆盖",
+            "text": "覆盖只统计已取得可用数值的持仓，缺失部分保留未知。",
+            "example": "教学示例 · 三只基金中两只有可用估值，小计只包括这两只。"
+          }
+        }
+      },
+      "previous_answer": null,
+      "facts": {
+        "f2": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "label": "待确认",
+          "value": "1",
+          "unit": "笔",
+          "basis": "含已受理、待净值及待确认订单",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ]
+        },
+        "f3": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "label": "赎回待到账",
+          "value": "1",
+          "unit": "笔",
+          "basis": "确认完成且资金尚未入账",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ]
+        },
+        "f5": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "label": "016665 天弘全球高端制造混合(QDII)C · 模拟市值",
+          "value": "910.00",
+          "unit": "元",
+          "basis": "确认份额 × 模拟净值，按分取整",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e5",
+            "e2"
+          ]
+        },
+        "f6": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "label": "016665 模拟单位净值",
+          "value": "1.3000",
+          "unit": "元/份",
+          "basis": "模拟账本估值所用净值",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e2"
+          ]
+        }
+      },
+      "evidence": {
+        "e2": {
+          "source": "fixture_manual",
+          "record": "snapshots/snap_65816eecc6084adeb9d4",
+          "obtained_at": "2026-10-20T12:00:00.000000+00:00",
+          "status": "ok",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "净值日": "2026-10-19",
+            "单位净值": "1.3000"
+          }
+        },
+        "e3": {
+          "source": "模拟账本",
+          "record": "orders",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "订单记录": "ord_c29d0655cf294d04992c、ord_e795f75c3ad54e0fbfbf"
+          }
+        },
+        "e5": {
+          "source": "模拟持仓",
+          "record": "lots / ledger_events",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "持有份额": "700.00",
+            "成本": "875.00",
+            "账本证据": "e1"
+          }
+        }
+      }
+    },
+    {
+      "id": "web-2ff2fbba-813f-4789-8f80-95ae67db1b96",
+      "scope": {
+        "code": null,
+        "label": "模拟账户"
+      },
+      "as_of": "2026-10-21T13:35:12.126646+00:00",
+      "valid_until": "2026-10-21T13:54:00.000000+00:00",
+      "expired": true,
+      "coverage": {
+        "priced": 1,
+        "total": 2,
+        "amount_ratio": null
+      },
+      "analysis": {
+        "status": "ok",
+        "topic": null,
+        "generated_at": "2026-10-21T13:35:12.132630+00:00",
+        "selection": {
+          "fact_ids": [
+            "f1",
+            "f6",
+            "f8",
+            "f9"
+          ],
+          "gap_ids": [
+            "g1",
+            "g2",
+            "g3",
+            "g4"
+          ],
+          "explanations": [
+            {
+              "topic": "drawdown",
+              "text": "当前回撤使用完整资产与历史高点，覆盖不足时保留未知。",
+              "evidence_ids": [
+                "e5"
+              ],
+              "gap_ids": []
+            },
+            {
+              "topic": "coverage",
+              "text": "模拟持仓估值仅覆盖已取得可用净值的基金。缺失金额无法计入覆盖分母。",
+              "evidence_ids": [
+                "e1",
+                "e2",
+                "e3",
+                "e4"
+              ],
+              "gap_ids": []
+            }
+          ],
+          "hypotheses": [
+            {
+              "topic": "market",
+              "text": "016665 同时关联外币基准和汇率参考，仍需核对折算时点及实际敞口。",
+              "evidence_ids": [
+                "e16",
+                "e17",
+                "e18",
+                "e19",
+                "e20",
+                "e21"
+              ],
+              "gap_ids": [
+                "g10"
+              ]
+            }
+          ],
+          "learning": null
+        }
+      },
+      "follow_up": {
+        "status": "invalid_output",
+        "topic": "drawdown",
+        "generated_at": "2026-10-21T13:35:12.547047+00:00",
+        "selection": null
+      },
+      "previous_answer": {
+        "status": "ok",
+        "topic": "pending",
+        "generated_at": "2026-10-21T13:35:12.379737+00:00",
+        "selection": {
+          "fact_ids": [
+            "f7",
+            "f8",
+            "f9",
+            "f10"
+          ],
+          "gap_ids": [
+            "g1",
+            "g2",
+            "g3",
+            "g4"
+          ],
+          "explanations": [
+            {
+              "topic": "pending",
+              "text": "受理、净值披露、份额确认和赎回到账是不同账本状态，按订单当前状态统计。",
+              "evidence_ids": [
+                "e6"
+              ],
+              "gap_ids": []
+            }
+          ],
+          "hypotheses": [],
+          "learning": {
+            "title": "净值日与确认日",
+            "text": "净值日决定使用哪天的价格，确认日决定份额何时入账。",
+            "example": "教学示例 · 周一申请并以周一净值计价，周三才确认份额。"
+          }
+        }
+      },
+      "facts": {
+        "f1": {
+          "metric": "assets",
+          "fund_code": null,
+          "label": "模拟总资产",
+          "value": null,
+          "unit": "元",
+          "basis": "现金及应收加持仓模拟估值",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 2,
+            "amount_ratio": null
+          },
+          "evidence_ids": [
+            "e1",
+            "e2",
+            "e3",
+            "e4"
+          ]
+        },
+        "f6": {
+          "metric": "priced_subtotal",
+          "fund_code": null,
+          "label": "已估值持仓小计",
+          "value": "910.00",
+          "unit": "元",
+          "basis": "仅合计取得可用模拟净值的持仓",
+          "date": null,
+          "coverage": {
+            "priced": 1,
+            "total": 2,
+            "amount_ratio": null
+          },
+          "evidence_ids": [
+            "e1",
+            "e2",
+            "e3",
+            "e4"
+          ]
+        },
+        "f8": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "label": "待确认",
+          "value": "1",
+          "unit": "笔",
+          "basis": "含已受理、待净值及待确认订单",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ]
+        },
+        "f9": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "label": "赎回待到账",
+          "value": "1",
+          "unit": "笔",
+          "basis": "确认完成且资金尚未入账",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ]
+        },
+        "f11": {
+          "metric": "market_value",
+          "fund_code": "009860",
+          "label": "009860 境内银行指数样例 · 模拟市值",
+          "value": null,
+          "unit": "元",
+          "basis": "确认份额 × 模拟净值，按分取整",
+          "date": "2026-10-20",
+          "coverage": {
+            "priced": 0,
+            "total": 1,
+            "amount_ratio": null
+          },
+          "evidence_ids": [
+            "e8",
+            "e2",
+            "e3"
+          ]
+        },
+        "f12": {
+          "metric": "simulation_nav",
+          "fund_code": "009860",
+          "label": "009860 模拟单位净值",
+          "value": null,
+          "unit": "元/份",
+          "basis": "模拟账本估值所用净值",
+          "date": "2026-10-20",
+          "coverage": null,
+          "evidence_ids": [
+            "e2",
+            "e3"
+          ]
+        },
+        "f18": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "label": "016665 天弘全球高端制造混合(QDII)C · 模拟市值",
+          "value": "910.00",
+          "unit": "元",
+          "basis": "确认份额 × 模拟净值，按分取整",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e12",
+            "e4"
+          ]
+        },
+        "f19": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "label": "016665 模拟单位净值",
+          "value": "1.3000",
+          "unit": "元/份",
+          "basis": "模拟账本估值所用净值",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e4"
+          ]
+        }
+      },
+      "evidence": {
+        "e1": {
+          "source": "模拟账本",
+          "record": "ledger_events",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "事件起始 ID": 1,
+            "事件末尾 ID": 8,
+            "事件数": 8
+          }
+        },
+        "e2": {
+          "source": "境内净值样例 A",
+          "record": "snapshots/snap_3dc8eaba41524fd2b263",
+          "obtained_at": "2026-10-21T11:01:00.000000+00:00",
+          "status": "conflict",
+          "url": null,
+          "details": {
+            "基金": "009860",
+            "净值日": "2026-10-20",
+            "单位净值": "1.2600"
+          }
+        },
+        "e3": {
+          "source": "境内净值样例 B",
+          "record": "snapshots/snap_555efebe65b740a09176",
+          "obtained_at": "2026-10-21T11:02:00.000000+00:00",
+          "status": "conflict",
+          "url": null,
+          "details": {
+            "基金": "009860",
+            "净值日": "2026-10-20",
+            "单位净值": "1.2700"
+          }
+        },
+        "e4": {
+          "source": "fixture_manual",
+          "record": "snapshots/snap_65816eecc6084adeb9d4",
+          "obtained_at": "2026-10-20T12:00:00.000000+00:00",
+          "status": "ok",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "净值日": "2026-10-19",
+            "单位净值": "1.3000"
+          }
+        },
+        "e6": {
+          "source": "模拟账本",
+          "record": "orders",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "订单记录": "ord_c29d0655cf294d04992c、ord_e795f75c3ad54e0fbfbf"
+          }
+        },
+        "e8": {
+          "source": "模拟持仓",
+          "record": "lots / ledger_events",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "基金": "009860",
+            "持有份额": "800.00",
+            "成本": "1000.00",
+            "账本证据": "e1"
+          }
+        },
+        "e12": {
+          "source": "模拟持仓",
+          "record": "lots / ledger_events",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "持有份额": "700.00",
+            "成本": "875.00",
+            "账本证据": "e1"
+          }
+        }
+      }
+    }
+  ]
+}

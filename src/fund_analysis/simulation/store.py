@@ -394,8 +394,14 @@ class SimulationStore:
         return conn
 
     @contextlib.contextmanager
-    def read(self) -> Iterator[sqlite3.Connection]:
-        conn = self._connect()
+    def read(self, *, readonly: bool = False) -> Iterator[sqlite3.Connection]:
+        if readonly:
+            conn = sqlite3.connect(
+                f"{self.path.resolve().as_uri()}?mode=ro", uri=True, isolation_level=None
+            )
+            conn.row_factory = sqlite3.Row
+        else:
+            conn = self._connect()
         try:
             conn.execute("BEGIN")
             yield conn

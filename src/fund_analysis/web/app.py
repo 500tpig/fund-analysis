@@ -12,6 +12,10 @@ from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, Upl
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from ..ai_analysis.api import PREFIX as ANALYSIS_API_PREFIX, router as analysis_router
+from ..ai_analysis.comparison import Comparison
+from ..ai_analysis.comparison_api import PREFIX as COMPARISON_API_PREFIX, router as comparison_router
+from ..ai_analysis.service import AnalysisService
 from ..collection import collection_slot
 from ..fund_data import (
     CHINA_TZ,
@@ -58,7 +62,8 @@ from .holdings_entry import (
     validate_entry_request,
 )
 from .legacy_redirects import register_legacy_redirects
-from .storage import HoldingConflictError, LocalStorage
+from .personal_operations import OperationInput, OperationUpdate, calendar_day
+from .storage import HoldingConflictError, LocalStorage, OperationConflictError
 
 
 WEB_DIR = Path(__file__).parent
@@ -448,6 +453,50 @@ def _refresh_market_quotes(storage: LocalStorage, provider: Any) -> dict[str, An
     }
 
 
+@router.get("/api/personal-operations")
+def list_operations(request: Request, code: str | None = Query(None, pattern=r"^[0-9]{6}$")):
+    return {"items": _get_storage(request).personal_operations(code)}
+
+
+@router.post("/api/personal-operations", status_code=201)
+def create_operation(request: Request, payload: OperationInput):
+    return {"id": _get_storage(request).write_operation(payload.model_dump(exclude={"confirmed"}))}
+
+
+def _change_operation(request: Request, operation_id: int, expected: str, data: dict | None):
+    try:
+        return {"id": _get_storage(request).write_operation(data, operation_id, expected)}
+    except OperationConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(404, "日记不存在") from exc
+
+
+@router.put("/api/personal-operations/{operation_id}")
+def update_operation(request: Request, operation_id: int, payload: OperationUpdate):
+    return _change_operation(request, operation_id, payload.expected_updated_at,
+                             payload.model_dump(exclude={"confirmed", "expected_updated_at"}))
+
+
+@router.delete("/api/personal-operations/{operation_id}")
+def delete_operation(request: Request, operation_id: int, expected_updated_at: str = Query(..., min_length=1)):
+    return _change_operation(request, operation_id, expected_updated_at, None)
+
+
+@router.get("/api/funds/{code}/unit-nav-history")
+def unit_nav_history(request: Request, code: str, start: str, end: str):
+    try:
+        if len(code) != 6 or not code.isascii() or not code.isdigit() or calendar_day(start) > calendar_day(end):
+            raise ValueError("基金代码或净值日期区间无效")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        rows = request.app.state.market_provider.fetch_unit_nav_history(code, start, end)
+        return {"code": code, "points": [{"nav_date": row["FSRQ"], "unit_nav": str(row["DWJZ"])} for row in rows]}
+    except (FundDataFetchError, KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(502, "官方单位净值暂不可用") from exc
+
+
 @router.get("/api/holdings", response_class=JSONResponse)
 async def api_holdings(request: Request) -> dict[str, Any]:
     return _build_funds_api_payload(_get_storage(request))
@@ -823,12 +872,29 @@ def create_app(
     simulation_db_path: Path | str | None = None,
     simulation_service: Any | None = None,
     write_origin_hosts: Sequence[str] | None = None,
+    analysis_service: AnalysisService | None = None,
+    comparison: Comparison | None = None,
 ) -> FastAPI:
+    if analysis_service is not None and (
+        analysis_service.simulation is not simulation_service
+        or analysis_service.quotes_db != Path(db_path).resolve()
+    ):
+        raise ValueError("分析与模拟页需要使用同一组隔离数据源")
+    if comparison is not None and (
+        comparison.analysis.quotes_db != Path(db_path).resolve()
+        or (analysis_service is not None and comparison.analysis.records_db != analysis_service.records_db)
+    ):
+        raise ValueError("策略对照需要共用隔离行情和预算")
     web_app = FastAPI(title="基金估值")
 
     @web_app.middleware("http")
     async def check_write_origin(request: Request, call_next):
-        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        protected_analysis = analysis_service is not None and request.url.path.startswith(ANALYSIS_API_PREFIX + "/")
+        protected_comparison = comparison is not None and (
+            request.url.path == COMPARISON_API_PREFIX
+            or request.url.path.startswith(COMPARISON_API_PREFIX + "/")
+        )
+        if protected_analysis or protected_comparison or request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             # scheme 由 Uvicorn 仅对可信 loopback 代理采用转发值；不读取转发 Host。
             host = request.headers.get("host", "")
             target = f"{request.url.scheme}://{host}"
@@ -853,7 +919,10 @@ def create_app(
                 return JSONResponse(
                     status_code=403, content={"detail": "Cross-origin write request forbidden"}
                 )
-        return await call_next(request)
+        response = await call_next(request)
+        if protected_analysis or protected_comparison:
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     web_app.state.db_path = Path(db_path)
     web_app.state.storage = storage
@@ -877,6 +946,12 @@ def create_app(
         web_app.state.storage = LocalStorage(web_app.state.db_path)
     web_app.include_router(router)
     web_app.include_router(simulation_router)
+    if analysis_service is not None:
+        web_app.state.analysis_service = analysis_service
+        web_app.include_router(analysis_router)
+    if comparison is not None:
+        web_app.state.comparison = comparison
+        web_app.include_router(comparison_router)
     index_path = DIST_DIR / "index.html"
 
     @web_app.post("/api/import", include_in_schema=False)

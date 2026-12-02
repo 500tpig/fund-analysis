@@ -1,0 +1,2186 @@
+{
+  "fingerprints": {
+    "files": [
+      "simulation.db",
+      "quotes.db"
+    ],
+    "before": [
+      "57f816afaadb86f201c08e5bea81fd99d5df2cf5155318a5c58ff04435b2b3bc",
+      "d236790f88f2aebb8bca55cac13c5639aee1e469bfa23ffcce395dd7e1fb3837"
+    ],
+    "after": [
+      "57f816afaadb86f201c08e5bea81fd99d5df2cf5155318a5c58ff04435b2b3bc",
+      "d236790f88f2aebb8bca55cac13c5639aee1e469bfa23ffcce395dd7e1fb3837"
+    ]
+  },
+  "captured_model_requests": [
+    {
+      "version": "simulation-analysis-v1",
+      "as_of": "2026-12-01T13:35:00.000000+00:00",
+      "timezone": "Asia/Shanghai",
+      "kind": "analysis",
+      "topic": null,
+      "fund_codes": [
+        "016665"
+      ],
+      "facts": {
+        "f1": {
+          "metric": "open_orders",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "2"
+        },
+        "f2": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "1"
+        },
+        "f3": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "1"
+        },
+        "f4": {
+          "metric": "payment_due",
+          "fund_code": "016665",
+          "unit": "时间",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e4"
+          ],
+          "value": "2026-11-02T10:00:00.000000+00:00"
+        },
+        "f5": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e5",
+            "e2"
+          ],
+          "value": "910.00"
+        },
+        "f6": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "unit": "元/份",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e2"
+          ],
+          "value": "1.3000"
+        },
+        "f7": {
+          "metric": "daily_buy_limit",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-12-01",
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "1000.00"
+        },
+        "f8": {
+          "metric": "official_nav",
+          "fund_code": "016665",
+          "unit": "元/份",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "1.3"
+        },
+        "f9": {
+          "metric": "official_return",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "0.0"
+        },
+        "f10": {
+          "metric": "intraday_return",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e8"
+          ],
+          "value": "1.0"
+        },
+        "f11": {
+          "metric": "NDX",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e9"
+          ],
+          "value": "1.0"
+        },
+        "f12": {
+          "metric": "HSI",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e10"
+          ],
+          "value": "0.4785"
+        },
+        "f13": {
+          "metric": "USDCNY_PARITY",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e11"
+          ],
+          "value": "7.1"
+        },
+        "f14": {
+          "metric": "USDCNH",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e12"
+          ],
+          "value": "7.12"
+        },
+        "f15": {
+          "metric": "HKDCNY_PARITY",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e13"
+          ],
+          "value": null
+        },
+        "f16": {
+          "metric": "HKDCNH",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e14"
+          ],
+          "value": null
+        }
+      },
+      "relations": {
+        "r1": {
+          "topic": "pending",
+          "evidence_ids": [
+            "e3"
+          ],
+          "gap_ids": []
+        }
+      },
+      "gaps": {
+        "g1": "nav_missing",
+        "g2": "official_nav_unavailable",
+        "g3": "estimate_basis",
+        "g4": "market_quality",
+        "g5": "market_quality",
+        "g6": "market_quality",
+        "g7": "market_quality",
+        "g8": "market_quality",
+        "g9": "market_quality",
+        "g10": "fx_contribution",
+        "g11": "attribution"
+      }
+    },
+    {
+      "version": "simulation-analysis-v1",
+      "as_of": "2026-12-01T13:35:00.000000+00:00",
+      "timezone": "Asia/Shanghai",
+      "kind": "analysis",
+      "topic": null,
+      "fund_codes": [
+        "016665"
+      ],
+      "facts": {
+        "f1": {
+          "metric": "open_orders",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "2"
+        },
+        "f2": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "1"
+        },
+        "f3": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "1"
+        },
+        "f4": {
+          "metric": "payment_due",
+          "fund_code": "016665",
+          "unit": "时间",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e4"
+          ],
+          "value": "2026-11-02T10:00:00.000000+00:00"
+        },
+        "f5": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e5",
+            "e2"
+          ],
+          "value": "910.00"
+        },
+        "f6": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "unit": "元/份",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e2"
+          ],
+          "value": "1.3000"
+        },
+        "f7": {
+          "metric": "daily_buy_limit",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-12-01",
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "1000.00"
+        },
+        "f8": {
+          "metric": "official_nav",
+          "fund_code": "016665",
+          "unit": "元/份",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "1.3"
+        },
+        "f9": {
+          "metric": "official_return",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "0.0"
+        },
+        "f10": {
+          "metric": "intraday_return",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e8"
+          ],
+          "value": "1.0"
+        },
+        "f11": {
+          "metric": "NDX",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e9"
+          ],
+          "value": "1.0"
+        },
+        "f12": {
+          "metric": "HSI",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e10"
+          ],
+          "value": "0.4785"
+        },
+        "f13": {
+          "metric": "USDCNY_PARITY",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e11"
+          ],
+          "value": "7.1"
+        },
+        "f14": {
+          "metric": "USDCNH",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e12"
+          ],
+          "value": "7.12"
+        },
+        "f15": {
+          "metric": "HKDCNY_PARITY",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e13"
+          ],
+          "value": null
+        },
+        "f16": {
+          "metric": "HKDCNH",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e14"
+          ],
+          "value": null
+        }
+      },
+      "relations": {
+        "r1": {
+          "topic": "pending",
+          "evidence_ids": [
+            "e3"
+          ],
+          "gap_ids": []
+        }
+      },
+      "gaps": {
+        "g1": "nav_missing",
+        "g2": "official_nav_unavailable",
+        "g3": "estimate_basis",
+        "g4": "market_quality",
+        "g5": "market_quality",
+        "g6": "market_quality",
+        "g7": "market_quality",
+        "g8": "market_quality",
+        "g9": "market_quality",
+        "g10": "fx_contribution",
+        "g11": "attribution"
+      }
+    },
+    {
+      "version": "simulation-analysis-v1",
+      "as_of": "2026-12-01T13:37:00.000000+00:00",
+      "timezone": "Asia/Shanghai",
+      "kind": "analysis",
+      "topic": null,
+      "fund_codes": [
+        "016665"
+      ],
+      "facts": {
+        "f1": {
+          "metric": "open_orders",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "2"
+        },
+        "f2": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "1"
+        },
+        "f3": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "unit": "笔",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ],
+          "value": "1"
+        },
+        "f4": {
+          "metric": "payment_due",
+          "fund_code": "016665",
+          "unit": "时间",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e4"
+          ],
+          "value": "2026-11-02T10:00:00.000000+00:00"
+        },
+        "f5": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e5",
+            "e2"
+          ],
+          "value": "910.00"
+        },
+        "f6": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "unit": "元/份",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e2"
+          ],
+          "value": "1.3000"
+        },
+        "f7": {
+          "metric": "daily_buy_limit",
+          "fund_code": "016665",
+          "unit": "元",
+          "date": "2026-12-01",
+          "coverage": null,
+          "evidence_ids": [
+            "e6"
+          ],
+          "value": "1000.00"
+        },
+        "f8": {
+          "metric": "official_nav",
+          "fund_code": "016665",
+          "unit": "元/份",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "1.3"
+        },
+        "f9": {
+          "metric": "official_return",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e7"
+          ],
+          "value": "0.0"
+        },
+        "f10": {
+          "metric": "intraday_return",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e8"
+          ],
+          "value": "1.0"
+        },
+        "f11": {
+          "metric": "NDX",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e9"
+          ],
+          "value": "1.0"
+        },
+        "f12": {
+          "metric": "HSI",
+          "fund_code": "016665",
+          "unit": "%",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e10"
+          ],
+          "value": "0.4785"
+        },
+        "f13": {
+          "metric": "USDCNY_PARITY",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e11"
+          ],
+          "value": "7.1"
+        },
+        "f14": {
+          "metric": "USDCNH",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": "2026-10-21",
+          "coverage": null,
+          "evidence_ids": [
+            "e12"
+          ],
+          "value": "7.12"
+        },
+        "f15": {
+          "metric": "HKDCNY_PARITY",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e13"
+          ],
+          "value": null
+        },
+        "f16": {
+          "metric": "HKDCNH",
+          "fund_code": "016665",
+          "unit": "汇率",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e14"
+          ],
+          "value": null
+        }
+      },
+      "relations": {
+        "r1": {
+          "topic": "pending",
+          "evidence_ids": [
+            "e3"
+          ],
+          "gap_ids": []
+        }
+      },
+      "gaps": {
+        "g1": "nav_missing",
+        "g2": "official_nav_unavailable",
+        "g3": "estimate_basis",
+        "g4": "market_quality",
+        "g5": "market_quality",
+        "g6": "market_quality",
+        "g7": "market_quality",
+        "g8": "market_quality",
+        "g9": "market_quality",
+        "g10": "fx_contribution",
+        "g11": "attribution"
+      }
+    }
+  ],
+  "attempts": [
+    {
+      "request_id": "web-63ddd9f7-7ef0-48f6-88c2-fdb33a47f8d2",
+      "attempt": 1,
+      "started_at": "2026-12-01T13:35:00.000000+00:00",
+      "finished_at": "2026-12-01T13:35:00.000000+00:00",
+      "day": "2026-12-01",
+      "month": "2026-12",
+      "status": "ok",
+      "input_tokens": 2723,
+      "output_tokens": 158,
+      "rate_version": "fixture-v1",
+      "reserved_cents": 100,
+      "settled_cents": 12
+    },
+    {
+      "request_id": "web-1d5949e2-9752-452f-8572-252c1239ce77",
+      "attempt": 1,
+      "started_at": "2026-12-01T13:35:00.000000+00:00",
+      "finished_at": "2026-12-01T13:35:00.000000+00:00",
+      "day": "2026-12-01",
+      "month": "2026-12",
+      "status": "ok",
+      "input_tokens": 2723,
+      "output_tokens": 158,
+      "rate_version": "fixture-v1",
+      "reserved_cents": 100,
+      "settled_cents": 12
+    },
+    {
+      "request_id": "web-ced412df-2baa-4c7e-8b65-346498f45bf8",
+      "attempt": 1,
+      "started_at": "2026-12-01T13:37:00.000000+00:00",
+      "finished_at": "2026-12-01T13:37:00.000000+00:00",
+      "day": "2026-12-01",
+      "month": "2026-12",
+      "status": "ok",
+      "input_tokens": 2723,
+      "output_tokens": 158,
+      "rate_version": "fixture-v1",
+      "reserved_cents": 100,
+      "settled_cents": 12
+    }
+  ],
+  "reports": [
+    {
+      "id": "web-ced412df-2baa-4c7e-8b65-346498f45bf8",
+      "scope": {
+        "code": "016665",
+        "label": "天弘全球高端制造混合(QDII)C"
+      },
+      "as_of": "2026-12-01T13:37:00.000000+00:00",
+      "valid_until": "2026-12-01T13:53:00.000000+00:00",
+      "expired": true,
+      "coverage": {
+        "priced": 1,
+        "total": 1,
+        "amount_ratio": "1"
+      },
+      "analysis": {
+        "status": "ok",
+        "topic": null,
+        "generated_at": "2026-12-01T13:37:00.000000+00:00",
+        "selection": {
+          "fact_ids": [
+            "f2",
+            "f3",
+            "f5",
+            "f6"
+          ],
+          "gap_ids": [
+            "g1",
+            "g2",
+            "g3",
+            "g4"
+          ],
+          "explanations": [
+            {
+              "topic": "pending",
+              "text": "受理、净值披露、份额确认和赎回到账是不同账本状态，按订单当前状态统计。",
+              "evidence_ids": [
+                "e3"
+              ],
+              "gap_ids": []
+            }
+          ],
+          "hypotheses": [],
+          "learning": null
+        }
+      },
+      "follow_up": null,
+      "previous_answer": null,
+      "facts": {
+        "f2": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "label": "待确认",
+          "value": "1",
+          "unit": "笔",
+          "basis": "含已受理、待净值及待确认订单",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ]
+        },
+        "f3": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "label": "赎回待到账",
+          "value": "1",
+          "unit": "笔",
+          "basis": "确认完成且资金尚未入账",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ]
+        },
+        "f5": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "label": "016665 天弘全球高端制造混合(QDII)C · 模拟市值",
+          "value": "910.00",
+          "unit": "元",
+          "basis": "确认份额 × 模拟净值，按分取整",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e5",
+            "e2"
+          ]
+        },
+        "f6": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "label": "016665 模拟单位净值",
+          "value": "1.3000",
+          "unit": "元/份",
+          "basis": "模拟账本估值所用净值",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e2"
+          ]
+        }
+      },
+      "evidence": {
+        "e2": {
+          "source": "fixture_manual",
+          "record": "snapshots/snap_810ae82a0e0b419bac05",
+          "obtained_at": "2026-10-20T12:00:00.000000+00:00",
+          "status": "stale",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "净值日": "2026-10-19",
+            "单位净值": "1.3000"
+          }
+        },
+        "e3": {
+          "source": "模拟账本",
+          "record": "orders",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "订单记录": "ord_b06866b723e5424a8c78、ord_93341dffd29d42cf91fe"
+          }
+        },
+        "e5": {
+          "source": "模拟持仓",
+          "record": "lots / ledger_events",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "持有份额": "700.00",
+            "成本": "875.00",
+            "账本证据": "e1"
+          }
+        },
+        "e6": {
+          "source": "模拟规则",
+          "record": "rule_versions/fixture_qdii_c_v1",
+          "obtained_at": "2026-10-13T01:00:00.000000+00:00",
+          "status": "verified",
+          "url": null,
+          "details": {
+            "生效日": "2025-11-13",
+            "当日限额": "1000.00"
+          }
+        },
+        "e15": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "conflict",
+          "url": "http://127.0.0.1:8769/stage9-source",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e16": {
+          "source": "隔离样例 · 来源 B",
+          "record": "同一指标 · 101",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "conflict",
+          "url": "http://127.0.0.1:8769/stage9-source?edition=b",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e17": {
+          "source": "国家统计局",
+          "record": "制造业 PMI · 49.4（环比 +0.1 个百分点）",
+          "obtained_at": "2026-12-01T13:19:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.stats.gov.cn/sj/zxfbhjd/202611/t20261130_1965955.html",
+          "details": {
+            "发布时间": "2026-11-30T09:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e18": {
+          "source": "国家统计局",
+          "record": "生产指数 · 50.5",
+          "obtained_at": "2026-12-01T13:19:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.stats.gov.cn/sj/zxfbhjd/202611/t20261130_1965955.html",
+          "details": {
+            "发布时间": "2026-11-30T09:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e19": {
+          "source": "美联储",
+          "record": "联邦基金目标区间 · 3.75%–4.00%",
+          "obtained_at": "2026-12-01T13:22:00.000000+00:00",
+          "status": "news_related",
+          "url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20261028.htm",
+          "details": {
+            "发布时间": "2026-11-18T14:00:00-05:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e20": {
+          "source": "香港金管局",
+          "record": "住宅按揭批核 · 306 亿港元，环比 -3.9%",
+          "obtained_at": "2026-12-01T13:20:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.info.gov.hk/gia/general/202611/30/P2026113000473.htm",
+          "details": {
+            "发布时间": "2026-11-30T16:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e21": {
+          "source": "日本银行",
+          "record": "货币政策背景 · 按经济、物价和金融条件调整政策利率",
+          "obtained_at": "2026-12-01T13:22:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.boj.or.jp/en/about/press/koen_2026/ko261130a.htm",
+          "details": {
+            "发布时间": "2026-11-30",
+            "时间精度": "日期",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e22": {
+          "source": "天弘基金 · 三季报",
+          "record": "季末股票及存托凭证 · 美国 34.42%、中国内地 30.02%、中国香港 8.95%、日本 7.22%",
+          "obtained_at": "2026-12-01T13:22:00.000000+00:00",
+          "status": "news_historical",
+          "url": "https://static.99fund.com/announcement/public/2026/10/27/846404213080.PDF",
+          "details": {
+            "发布时间": "2026-10-27",
+            "时间精度": "日期",
+            "持仓披露时点": "2026-09-30",
+            "关联": "基金披露 · 016665",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e23": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "news_background",
+          "url": "http://127.0.0.1:8769/stage9-source",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e24": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:36:00.000000+00:00",
+          "status": "news_related",
+          "url": "http://127.0.0.1:8769/stage9-source",
+          "details": {
+            "发布时间": "2026-12-01T21:36:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e25": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:37:00.000000+00:00",
+          "status": "news_related",
+          "url": "http://127.0.0.1:8769/stage9-source",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e26": {
+          "source": "天弘基金 · 限额公告",
+          "record": "限额调整 · 04-27 生效的历史规则",
+          "obtained_at": "2026-12-01T13:20:00.000000+00:00",
+          "status": "stale",
+          "url": "https://cdn-thweb.tianhongjijin.com.cn/fundnotice/b68ac05be07b1702edf35824eaf8c955.pdf",
+          "details": {
+            "发布时间": "2026-04-24",
+            "时间精度": "日期",
+            "适用日期": "2026-04-27",
+            "关联": "基金披露 · 016665",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e27": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "news_blocked",
+          "url": "http://127.0.0.1:8769/stage9-source?edition=blocked",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "原文未能读取",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        }
+      },
+      "candidate_plan": {
+        "events": [
+          {
+            "label": "隔离样例 · 美国基准事件",
+            "evidence_ids": [
+              "e15",
+              "e16"
+            ]
+          },
+          {
+            "label": "11 月中国制造业 PMI",
+            "evidence_ids": [
+              "e17",
+              "e18"
+            ]
+          },
+          {
+            "label": "美国 10 月 FOMC 会议纪要",
+            "evidence_ids": [
+              "e19"
+            ]
+          },
+          {
+            "label": "香港 10 月按揭统计",
+            "evidence_ids": [
+              "e20"
+            ]
+          },
+          {
+            "label": "日本银行 11 月讲话",
+            "evidence_ids": [
+              "e21"
+            ]
+          },
+          {
+            "label": "016665 三季报",
+            "evidence_ids": [
+              "e22"
+            ]
+          },
+          {
+            "label": "隔离样例 · 其他基金同名报道",
+            "evidence_ids": [
+              "e23"
+            ]
+          },
+          {
+            "label": "隔离样例 · 截止后发布",
+            "evidence_ids": [
+              "e24"
+            ]
+          },
+          {
+            "label": "隔离样例 · 截止后取得",
+            "evidence_ids": [
+              "e25"
+            ]
+          },
+          {
+            "label": "016665 历史限额公告",
+            "evidence_ids": [
+              "e26"
+            ]
+          },
+          {
+            "label": "隔离样例 · 原文不可读",
+            "evidence_ids": [
+              "e27"
+            ]
+          }
+        ],
+        "personal_gaps": [
+          "投资期限、用款日期及金额",
+          "扣除在途申赎、定投和预留后的可用资金",
+          "当前仓位、目标区间及行业和地区集中度上限",
+          "可接受回撤和触发后的处理方式",
+          "支付宝当次费率、开放状态、限额及确认到账日期",
+          "份额类别、可赎回批次、份额和费龄"
+        ],
+        "funds": [
+          {
+            "code": "016665",
+            "candidates": [
+              {
+                "label": "持有",
+                "status": "待确认条件",
+                "basis": "目标区间内且期限相容时，可比较维持现有仓位。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "继续承担行业、汇率和回撤风险。",
+                "fees": "本候选新增申赎费为 0，已持份额继续承担基金运作费。",
+                "constraints": "目标仓位、当前权重及回撤待确认。",
+                "invalidation": "个人风险线、用款计划或基金投资范围变化时重评。",
+                "window": null,
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e24",
+                  "e25",
+                  "e6"
+                ]
+              },
+              {
+                "label": "加仓",
+                "status": "待确认条件",
+                "basis": "现有仓位低于目标下沿时，可比较补仓。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "当期敞口未知，加仓会放大重叠暴露。",
+                "fees": "模拟申购费率 0.00%。新增份额仍承担运作费，实际费率按支付宝核对。",
+                "constraints": "可用现金、仓位上限、申购起点及剩余额度待确认。",
+                "invalidation": "定投使仓位达标、申购暂停或额度耗尽时失效。",
+                "window": "若当次申购截止时间更早，以该截止时间为准。",
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e24",
+                  "e25",
+                  "e6"
+                ]
+              },
+              {
+                "label": "减仓",
+                "status": "待确认条件",
+                "basis": "仓位或回撤超限、用款日期确定时，可比较减少敞口。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "可能承担赎回费并错过回升，到账日期也可能晚于用款。",
+                "fees": "模拟赎回费率按确认批次计，0 天起至不足 7 天 1.50%、7 天起至不足 30 天 0.50%、30 天起 0.00%。实际金额及费龄待核。",
+                "constraints": "可卖批次、最小剩余份额、到账时间待确认。",
+                "invalidation": "费龄、份额、到账日改变或回到目标区间时重评。",
+                "window": "若当次赎回截止时间更早，以该截止时间为准。",
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e24",
+                  "e25",
+                  "e6"
+                ]
+              },
+              {
+                "label": "分批建仓",
+                "status": "待确认条件",
+                "basis": "同类敞口不足且长期期限相容时，可比较分批投入。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "分批仍承担下跌风险，上涨时后续批次成本可能更高。",
+                "fees": "模拟申购费率 0.00%。新增份额仍承担运作费，实际费率按支付宝核对。",
+                "constraints": "总投入、批次及下一批条件待确认，每批复核费率与额度。",
+                "invalidation": "目标、资金或集中度变化时停止，后续每批重新分析。",
+                "window": "若当次申购截止时间更早，以该截止时间为准。",
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e24",
+                  "e25",
+                  "e6"
+                ]
+              },
+              {
+                "label": "观察",
+                "status": "可观察",
+                "basis": "渠道状态和个人约束尚未齐备，可先核对证据。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "等待可能错过价格变化，已有仓位仍暴露在原风险中。",
+                "fees": "本候选新增申赎费为 0，已持份额继续承担基金运作费。",
+                "constraints": "核对最新净值日、基金披露、支付宝交易页和个人输入。",
+                "invalidation": "新证据补齐或来源更正时重评。",
+                "window": null,
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e24",
+                  "e25",
+                  "e6"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-1d5949e2-9752-452f-8572-252c1239ce77",
+      "scope": {
+        "code": "016665",
+        "label": "天弘全球高端制造混合(QDII)C"
+      },
+      "as_of": "2026-12-01T13:35:00.000000+00:00",
+      "valid_until": "2026-12-01T13:53:00.000000+00:00",
+      "expired": true,
+      "coverage": {
+        "priced": 1,
+        "total": 1,
+        "amount_ratio": "1"
+      },
+      "analysis": {
+        "status": "ok",
+        "topic": null,
+        "generated_at": "2026-12-01T13:35:00.000000+00:00",
+        "selection": {
+          "fact_ids": [
+            "f2",
+            "f3",
+            "f5",
+            "f6"
+          ],
+          "gap_ids": [
+            "g1",
+            "g2",
+            "g3",
+            "g4"
+          ],
+          "explanations": [
+            {
+              "topic": "pending",
+              "text": "受理、净值披露、份额确认和赎回到账是不同账本状态，按订单当前状态统计。",
+              "evidence_ids": [
+                "e3"
+              ],
+              "gap_ids": []
+            }
+          ],
+          "hypotheses": [],
+          "learning": null
+        }
+      },
+      "follow_up": null,
+      "previous_answer": null,
+      "facts": {
+        "f2": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "label": "待确认",
+          "value": "1",
+          "unit": "笔",
+          "basis": "含已受理、待净值及待确认订单",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ]
+        },
+        "f3": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "label": "赎回待到账",
+          "value": "1",
+          "unit": "笔",
+          "basis": "确认完成且资金尚未入账",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ]
+        },
+        "f5": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "label": "016665 天弘全球高端制造混合(QDII)C · 模拟市值",
+          "value": "910.00",
+          "unit": "元",
+          "basis": "确认份额 × 模拟净值，按分取整",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e5",
+            "e2"
+          ]
+        },
+        "f6": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "label": "016665 模拟单位净值",
+          "value": "1.3000",
+          "unit": "元/份",
+          "basis": "模拟账本估值所用净值",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e2"
+          ]
+        }
+      },
+      "evidence": {
+        "e2": {
+          "source": "fixture_manual",
+          "record": "snapshots/snap_810ae82a0e0b419bac05",
+          "obtained_at": "2026-10-20T12:00:00.000000+00:00",
+          "status": "stale",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "净值日": "2026-10-19",
+            "单位净值": "1.3000"
+          }
+        },
+        "e3": {
+          "source": "模拟账本",
+          "record": "orders",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "订单记录": "ord_b06866b723e5424a8c78、ord_93341dffd29d42cf91fe"
+          }
+        },
+        "e5": {
+          "source": "模拟持仓",
+          "record": "lots / ledger_events",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "持有份额": "700.00",
+            "成本": "875.00",
+            "账本证据": "e1"
+          }
+        },
+        "e6": {
+          "source": "模拟规则",
+          "record": "rule_versions/fixture_qdii_c_v1",
+          "obtained_at": "2026-10-13T01:00:00.000000+00:00",
+          "status": "verified",
+          "url": null,
+          "details": {
+            "生效日": "2025-11-13",
+            "当日限额": "1000.00"
+          }
+        },
+        "e15": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "conflict",
+          "url": "http://127.0.0.1:8769/stage9-source",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e16": {
+          "source": "隔离样例 · 来源 B",
+          "record": "同一指标 · 101",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "conflict",
+          "url": "http://127.0.0.1:8769/stage9-source?edition=b",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e17": {
+          "source": "国家统计局",
+          "record": "制造业 PMI · 49.4（环比 +0.1 个百分点）",
+          "obtained_at": "2026-12-01T13:19:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.stats.gov.cn/sj/zxfbhjd/202611/t20261130_1965955.html",
+          "details": {
+            "发布时间": "2026-11-30T09:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e18": {
+          "source": "国家统计局",
+          "record": "生产指数 · 50.5",
+          "obtained_at": "2026-12-01T13:19:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.stats.gov.cn/sj/zxfbhjd/202611/t20261130_1965955.html",
+          "details": {
+            "发布时间": "2026-11-30T09:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e19": {
+          "source": "美联储",
+          "record": "联邦基金目标区间 · 3.75%–4.00%",
+          "obtained_at": "2026-12-01T13:22:00.000000+00:00",
+          "status": "news_related",
+          "url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20261028.htm",
+          "details": {
+            "发布时间": "2026-11-18T14:00:00-05:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e20": {
+          "source": "香港金管局",
+          "record": "住宅按揭批核 · 306 亿港元，环比 -3.9%",
+          "obtained_at": "2026-12-01T13:20:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.info.gov.hk/gia/general/202611/30/P2026113000473.htm",
+          "details": {
+            "发布时间": "2026-11-30T16:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e21": {
+          "source": "日本银行",
+          "record": "货币政策背景 · 按经济、物价和金融条件调整政策利率",
+          "obtained_at": "2026-12-01T13:22:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.boj.or.jp/en/about/press/koen_2026/ko261130a.htm",
+          "details": {
+            "发布时间": "2026-11-30",
+            "时间精度": "日期",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e22": {
+          "source": "天弘基金 · 三季报",
+          "record": "季末股票及存托凭证 · 美国 34.42%、中国内地 30.02%、中国香港 8.95%、日本 7.22%",
+          "obtained_at": "2026-12-01T13:22:00.000000+00:00",
+          "status": "news_historical",
+          "url": "https://static.99fund.com/announcement/public/2026/10/27/846404213080.PDF",
+          "details": {
+            "发布时间": "2026-10-27",
+            "时间精度": "日期",
+            "持仓披露时点": "2026-09-30",
+            "关联": "基金披露 · 016665",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e23": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "news_background",
+          "url": "http://127.0.0.1:8769/stage9-source",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e24": {
+          "source": "天弘基金 · 限额公告",
+          "record": "限额调整 · 04-27 生效的历史规则",
+          "obtained_at": "2026-12-01T13:20:00.000000+00:00",
+          "status": "stale",
+          "url": "https://cdn-thweb.tianhongjijin.com.cn/fundnotice/b68ac05be07b1702edf35824eaf8c955.pdf",
+          "details": {
+            "发布时间": "2026-04-24",
+            "时间精度": "日期",
+            "适用日期": "2026-04-27",
+            "关联": "基金披露 · 016665",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e25": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "news_blocked",
+          "url": "http://127.0.0.1:8769/stage9-source?edition=blocked",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "原文未能读取",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        }
+      },
+      "candidate_plan": {
+        "events": [
+          {
+            "label": "隔离样例 · 美国基准事件",
+            "evidence_ids": [
+              "e15",
+              "e16"
+            ]
+          },
+          {
+            "label": "11 月中国制造业 PMI",
+            "evidence_ids": [
+              "e17",
+              "e18"
+            ]
+          },
+          {
+            "label": "美国 10 月 FOMC 会议纪要",
+            "evidence_ids": [
+              "e19"
+            ]
+          },
+          {
+            "label": "香港 10 月按揭统计",
+            "evidence_ids": [
+              "e20"
+            ]
+          },
+          {
+            "label": "日本银行 11 月讲话",
+            "evidence_ids": [
+              "e21"
+            ]
+          },
+          {
+            "label": "016665 三季报",
+            "evidence_ids": [
+              "e22"
+            ]
+          },
+          {
+            "label": "隔离样例 · 其他基金同名报道",
+            "evidence_ids": [
+              "e23"
+            ]
+          },
+          {
+            "label": "016665 历史限额公告",
+            "evidence_ids": [
+              "e24"
+            ]
+          },
+          {
+            "label": "隔离样例 · 原文不可读",
+            "evidence_ids": [
+              "e25"
+            ]
+          }
+        ],
+        "personal_gaps": [
+          "投资期限、用款日期及金额",
+          "扣除在途申赎、定投和预留后的可用资金",
+          "当前仓位、目标区间及行业和地区集中度上限",
+          "可接受回撤和触发后的处理方式",
+          "支付宝当次费率、开放状态、限额及确认到账日期",
+          "份额类别、可赎回批次、份额和费龄"
+        ],
+        "funds": [
+          {
+            "code": "016665",
+            "candidates": [
+              {
+                "label": "持有",
+                "status": "待确认条件",
+                "basis": "目标区间内且期限相容时，可比较维持现有仓位。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "继续承担行业、汇率和回撤风险。",
+                "fees": "本候选新增申赎费为 0，已持份额继续承担基金运作费。",
+                "constraints": "目标仓位、当前权重及回撤待确认。",
+                "invalidation": "个人风险线、用款计划或基金投资范围变化时重评。",
+                "window": null,
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              },
+              {
+                "label": "加仓",
+                "status": "待确认条件",
+                "basis": "现有仓位低于目标下沿时，可比较补仓。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "当期敞口未知，加仓会放大重叠暴露。",
+                "fees": "模拟申购费率 0.00%。新增份额仍承担运作费，实际费率按支付宝核对。",
+                "constraints": "可用现金、仓位上限、申购起点及剩余额度待确认。",
+                "invalidation": "定投使仓位达标、申购暂停或额度耗尽时失效。",
+                "window": "若当次申购截止时间更早，以该截止时间为准。",
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              },
+              {
+                "label": "减仓",
+                "status": "待确认条件",
+                "basis": "仓位或回撤超限、用款日期确定时，可比较减少敞口。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "可能承担赎回费并错过回升，到账日期也可能晚于用款。",
+                "fees": "模拟赎回费率按确认批次计，0 天起至不足 7 天 1.50%、7 天起至不足 30 天 0.50%、30 天起 0.00%。实际金额及费龄待核。",
+                "constraints": "可卖批次、最小剩余份额、到账时间待确认。",
+                "invalidation": "费龄、份额、到账日改变或回到目标区间时重评。",
+                "window": "若当次赎回截止时间更早，以该截止时间为准。",
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              },
+              {
+                "label": "分批建仓",
+                "status": "待确认条件",
+                "basis": "同类敞口不足且长期期限相容时，可比较分批投入。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "分批仍承担下跌风险，上涨时后续批次成本可能更高。",
+                "fees": "模拟申购费率 0.00%。新增份额仍承担运作费，实际费率按支付宝核对。",
+                "constraints": "总投入、批次及下一批条件待确认，每批复核费率与额度。",
+                "invalidation": "目标、资金或集中度变化时停止，后续每批重新分析。",
+                "window": "若当次申购截止时间更早，以该截止时间为准。",
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              },
+              {
+                "label": "观察",
+                "status": "可观察",
+                "basis": "渠道状态和个人约束尚未齐备，可先核对证据。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "等待可能错过价格变化，已有仓位仍暴露在原风险中。",
+                "fees": "本候选新增申赎费为 0，已持份额继续承担基金运作费。",
+                "constraints": "核对最新净值日、基金披露、支付宝交易页和个人输入。",
+                "invalidation": "新证据补齐或来源更正时重评。",
+                "window": null,
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "web-63ddd9f7-7ef0-48f6-88c2-fdb33a47f8d2",
+      "scope": {
+        "code": "016665",
+        "label": "天弘全球高端制造混合(QDII)C"
+      },
+      "as_of": "2026-12-01T13:35:00.000000+00:00",
+      "valid_until": "2026-12-01T13:53:00.000000+00:00",
+      "expired": true,
+      "coverage": {
+        "priced": 1,
+        "total": 1,
+        "amount_ratio": "1"
+      },
+      "analysis": {
+        "status": "ok",
+        "topic": null,
+        "generated_at": "2026-12-01T13:35:00.000000+00:00",
+        "selection": {
+          "fact_ids": [
+            "f2",
+            "f3",
+            "f5",
+            "f6"
+          ],
+          "gap_ids": [
+            "g1",
+            "g2",
+            "g3",
+            "g4"
+          ],
+          "explanations": [
+            {
+              "topic": "pending",
+              "text": "受理、净值披露、份额确认和赎回到账是不同账本状态，按订单当前状态统计。",
+              "evidence_ids": [
+                "e3"
+              ],
+              "gap_ids": []
+            }
+          ],
+          "hypotheses": [],
+          "learning": null
+        }
+      },
+      "follow_up": null,
+      "previous_answer": null,
+      "facts": {
+        "f2": {
+          "metric": "pending_confirmation",
+          "fund_code": null,
+          "label": "待确认",
+          "value": "1",
+          "unit": "笔",
+          "basis": "含已受理、待净值及待确认订单",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ]
+        },
+        "f3": {
+          "metric": "pending_payment",
+          "fund_code": null,
+          "label": "赎回待到账",
+          "value": "1",
+          "unit": "笔",
+          "basis": "确认完成且资金尚未入账",
+          "date": null,
+          "coverage": null,
+          "evidence_ids": [
+            "e3"
+          ]
+        },
+        "f5": {
+          "metric": "market_value",
+          "fund_code": "016665",
+          "label": "016665 天弘全球高端制造混合(QDII)C · 模拟市值",
+          "value": "910.00",
+          "unit": "元",
+          "basis": "确认份额 × 模拟净值，按分取整",
+          "date": "2026-10-19",
+          "coverage": {
+            "priced": 1,
+            "total": 1,
+            "amount_ratio": "1"
+          },
+          "evidence_ids": [
+            "e5",
+            "e2"
+          ]
+        },
+        "f6": {
+          "metric": "simulation_nav",
+          "fund_code": "016665",
+          "label": "016665 模拟单位净值",
+          "value": "1.3000",
+          "unit": "元/份",
+          "basis": "模拟账本估值所用净值",
+          "date": "2026-10-19",
+          "coverage": null,
+          "evidence_ids": [
+            "e2"
+          ]
+        }
+      },
+      "evidence": {
+        "e2": {
+          "source": "fixture_manual",
+          "record": "snapshots/snap_810ae82a0e0b419bac05",
+          "obtained_at": "2026-10-20T12:00:00.000000+00:00",
+          "status": "stale",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "净值日": "2026-10-19",
+            "单位净值": "1.3000"
+          }
+        },
+        "e3": {
+          "source": "模拟账本",
+          "record": "orders",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "订单记录": "ord_b06866b723e5424a8c78、ord_93341dffd29d42cf91fe"
+          }
+        },
+        "e5": {
+          "source": "模拟持仓",
+          "record": "lots / ledger_events",
+          "obtained_at": "2026-10-21T10:00:00.000000+00:00",
+          "status": "recorded",
+          "url": null,
+          "details": {
+            "基金": "016665",
+            "持有份额": "700.00",
+            "成本": "875.00",
+            "账本证据": "e1"
+          }
+        },
+        "e6": {
+          "source": "模拟规则",
+          "record": "rule_versions/fixture_qdii_c_v1",
+          "obtained_at": "2026-10-13T01:00:00.000000+00:00",
+          "status": "verified",
+          "url": null,
+          "details": {
+            "生效日": "2025-11-13",
+            "当日限额": "1000.00"
+          }
+        },
+        "e15": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "conflict",
+          "url": "http://127.0.0.1:8769/stage9-source",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e16": {
+          "source": "隔离样例 · 来源 B",
+          "record": "同一指标 · 101",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "conflict",
+          "url": "http://127.0.0.1:8769/stage9-source?edition=b",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e17": {
+          "source": "国家统计局",
+          "record": "制造业 PMI · 49.4（环比 +0.1 个百分点）",
+          "obtained_at": "2026-12-01T13:19:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.stats.gov.cn/sj/zxfbhjd/202611/t20261130_1965955.html",
+          "details": {
+            "发布时间": "2026-11-30T09:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e18": {
+          "source": "国家统计局",
+          "record": "生产指数 · 50.5",
+          "obtained_at": "2026-12-01T13:19:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.stats.gov.cn/sj/zxfbhjd/202611/t20261130_1965955.html",
+          "details": {
+            "发布时间": "2026-11-30T09:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e19": {
+          "source": "美联储",
+          "record": "联邦基金目标区间 · 3.75%–4.00%",
+          "obtained_at": "2026-12-01T13:22:00.000000+00:00",
+          "status": "news_related",
+          "url": "https://www.federalreserve.gov/monetarypolicy/fomcminutes20261028.htm",
+          "details": {
+            "发布时间": "2026-11-18T14:00:00-05:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e20": {
+          "source": "香港金管局",
+          "record": "住宅按揭批核 · 306 亿港元，环比 -3.9%",
+          "obtained_at": "2026-12-01T13:20:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.info.gov.hk/gia/general/202611/30/P2026113000473.htm",
+          "details": {
+            "发布时间": "2026-11-30T16:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e21": {
+          "source": "日本银行",
+          "record": "货币政策背景 · 按经济、物价和金融条件调整政策利率",
+          "obtained_at": "2026-12-01T13:22:00.000000+00:00",
+          "status": "news_background",
+          "url": "https://www.boj.or.jp/en/about/press/koen_2026/ko261130a.htm",
+          "details": {
+            "发布时间": "2026-11-30",
+            "时间精度": "日期",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e22": {
+          "source": "天弘基金 · 三季报",
+          "record": "季末股票及存托凭证 · 美国 34.42%、中国内地 30.02%、中国香港 8.95%、日本 7.22%",
+          "obtained_at": "2026-12-01T13:22:00.000000+00:00",
+          "status": "news_historical",
+          "url": "https://static.99fund.com/announcement/public/2026/10/27/846404213080.PDF",
+          "details": {
+            "发布时间": "2026-10-27",
+            "时间精度": "日期",
+            "持仓披露时点": "2026-09-30",
+            "关联": "基金披露 · 016665",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e23": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "news_background",
+          "url": "http://127.0.0.1:8769/stage9-source",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "市场背景 · 缺少基金关联证据",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e24": {
+          "source": "天弘基金 · 限额公告",
+          "record": "限额调整 · 04-27 生效的历史规则",
+          "obtained_at": "2026-12-01T13:20:00.000000+00:00",
+          "status": "stale",
+          "url": "https://cdn-thweb.tianhongjijin.com.cn/fundnotice/b68ac05be07b1702edf35824eaf8c955.pdf",
+          "details": {
+            "发布时间": "2026-04-24",
+            "时间精度": "日期",
+            "适用日期": "2026-04-27",
+            "关联": "基金披露 · 016665",
+            "访问结果": "可读",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        },
+        "e25": {
+          "source": "隔离样例 · 来源 A",
+          "record": "同一指标 · 100",
+          "obtained_at": "2026-12-01T13:31:00.000000+00:00",
+          "status": "news_blocked",
+          "url": "http://127.0.0.1:8769/stage9-source?edition=blocked",
+          "details": {
+            "发布时间": "2026-12-01T21:30:00+08:00",
+            "时间精度": "时点",
+            "关联": "已核验基准背景 · 016665",
+            "基准标的": "NDX",
+            "访问结果": "原文未能读取",
+            "引用条件": "原文链接与独立核实的事实"
+          }
+        }
+      },
+      "candidate_plan": {
+        "events": [
+          {
+            "label": "隔离样例 · 美国基准事件",
+            "evidence_ids": [
+              "e15",
+              "e16"
+            ]
+          },
+          {
+            "label": "11 月中国制造业 PMI",
+            "evidence_ids": [
+              "e17",
+              "e18"
+            ]
+          },
+          {
+            "label": "美国 10 月 FOMC 会议纪要",
+            "evidence_ids": [
+              "e19"
+            ]
+          },
+          {
+            "label": "香港 10 月按揭统计",
+            "evidence_ids": [
+              "e20"
+            ]
+          },
+          {
+            "label": "日本银行 11 月讲话",
+            "evidence_ids": [
+              "e21"
+            ]
+          },
+          {
+            "label": "016665 三季报",
+            "evidence_ids": [
+              "e22"
+            ]
+          },
+          {
+            "label": "隔离样例 · 其他基金同名报道",
+            "evidence_ids": [
+              "e23"
+            ]
+          },
+          {
+            "label": "016665 历史限额公告",
+            "evidence_ids": [
+              "e24"
+            ]
+          },
+          {
+            "label": "隔离样例 · 原文不可读",
+            "evidence_ids": [
+              "e25"
+            ]
+          }
+        ],
+        "personal_gaps": [
+          "投资期限、用款日期及金额",
+          "扣除在途申赎、定投和预留后的可用资金",
+          "当前仓位、目标区间及行业和地区集中度上限",
+          "可接受回撤和触发后的处理方式",
+          "支付宝当次费率、开放状态、限额及确认到账日期",
+          "份额类别、可赎回批次、份额和费龄"
+        ],
+        "funds": [
+          {
+            "code": "016665",
+            "candidates": [
+              {
+                "label": "持有",
+                "status": "待确认条件",
+                "basis": "目标区间内且期限相容时，可比较维持现有仓位。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "继续承担行业、汇率和回撤风险。",
+                "fees": "本候选新增申赎费为 0，已持份额继续承担基金运作费。",
+                "constraints": "目标仓位、当前权重及回撤待确认。",
+                "invalidation": "个人风险线、用款计划或基金投资范围变化时重评。",
+                "window": null,
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              },
+              {
+                "label": "加仓",
+                "status": "待确认条件",
+                "basis": "现有仓位低于目标下沿时，可比较补仓。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "当期敞口未知，加仓会放大重叠暴露。",
+                "fees": "模拟申购费率 0.00%。新增份额仍承担运作费，实际费率按支付宝核对。",
+                "constraints": "可用现金、仓位上限、申购起点及剩余额度待确认。",
+                "invalidation": "定投使仓位达标、申购暂停或额度耗尽时失效。",
+                "window": "若当次申购截止时间更早，以该截止时间为准。",
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              },
+              {
+                "label": "减仓",
+                "status": "待确认条件",
+                "basis": "仓位或回撤超限、用款日期确定时，可比较减少敞口。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "可能承担赎回费并错过回升，到账日期也可能晚于用款。",
+                "fees": "模拟赎回费率按确认批次计，0 天起至不足 7 天 1.50%、7 天起至不足 30 天 0.50%、30 天起 0.00%。实际金额及费龄待核。",
+                "constraints": "可卖批次、最小剩余份额、到账时间待确认。",
+                "invalidation": "费龄、份额、到账日改变或回到目标区间时重评。",
+                "window": "若当次赎回截止时间更早，以该截止时间为准。",
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              },
+              {
+                "label": "分批建仓",
+                "status": "待确认条件",
+                "basis": "同类敞口不足且长期期限相容时，可比较分批投入。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "分批仍承担下跌风险，上涨时后续批次成本可能更高。",
+                "fees": "模拟申购费率 0.00%。新增份额仍承担运作费，实际费率按支付宝核对。",
+                "constraints": "总投入、批次及下一批条件待确认，每批复核费率与额度。",
+                "invalidation": "目标、资金或集中度变化时停止，后续每批重新分析。",
+                "window": "若当次申购截止时间更早，以该截止时间为准。",
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              },
+              {
+                "label": "观察",
+                "status": "可观察",
+                "basis": "渠道状态和个人约束尚未齐备，可先核对证据。同一事件的来源说法冲突，方向保持未知。",
+                "counterargument": "等待可能错过价格变化，已有仓位仍暴露在原风险中。",
+                "fees": "本候选新增申赎费为 0，已持份额继续承担基金运作费。",
+                "constraints": "核对最新净值日、基金披露、支付宝交易页和个人输入。",
+                "invalidation": "新证据补齐或来源更正时重评。",
+                "window": null,
+                "evidence_ids": [
+                  "e15",
+                  "e16",
+                  "e19",
+                  "e22",
+                  "e6"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

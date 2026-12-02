@@ -37,6 +37,8 @@
 
 - `README.md` 描述当前可用能力和运行方式。
 - `docs/project-roadmap.md` 是唯一有效的产品规划。
+- 接手个人资金安排、市场判断或基金买卖研究时，先读[资金规划与基金决策研究](docs/project-roadmap.md#资金规划与基金决策研究)和本机 `data/financial-planning-constraints.md`。沿用已确认答案，按研究时点核对实际持仓。
+- 个人档案与真实组合报告保留在 Git 忽略的 `data/`。同机其他工作树可以读取本人指定的原工作区文件，其他设备由本人提供私人副本。
 - `docs/p0a-mobile-remote-access-plan.md` 是 P0-A 手机安全远程访问的实施与验收方案；核心验收已于 2026-11-05 补齐，保留非阻塞的 24 小时到期观察，待阶段 7 一并迁移稳定使用说明。
 - `docs/holdings-entry-plan.md` 记录阶段 3 已完成契约和验收结果。
 - `docs/mobile-responsive-plan.md` 是当前移动端改造规范。

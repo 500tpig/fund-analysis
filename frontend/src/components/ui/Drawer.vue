@@ -39,7 +39,9 @@ function focusables(): HTMLElement[] {
   if (!panelRef.value) return []
   return [...panelRef.value.querySelectorAll<HTMLElement>(
     'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])',
-  )].filter((node) => !node.hasAttribute('disabled') && node.getAttribute('aria-disabled') !== 'true')
+  )].filter((node) => !node.hasAttribute('disabled')
+    && node.getAttribute('aria-disabled') !== 'true'
+    && !node.closest('details:not([open]) > :not(summary)'))
 }
 
 function onPanelKeydown(event: KeyboardEvent) {

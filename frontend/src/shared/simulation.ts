@@ -141,3 +141,14 @@ export function reasonLabel(code: string | null | undefined): string {
   if (!code) return ''
   return REASONS[code] ?? code
 }
+
+/**
+ * 幂等键由前端生成。`crypto.randomUUID` 只在安全上下文可用：手机经局域网 IP 走 http 时它是
+ * undefined，直接调用会在 try 之外抛错，按钮会一直停在加载态且请求发不出去。这里回退到
+ * `crypto.getRandomValues`，它在非安全上下文同样可用。
+ */
+export function newIdempotencyKey(): string {
+  if (typeof crypto.randomUUID === 'function') return `web-${crypto.randomUUID()}`
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return `web-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`
+}

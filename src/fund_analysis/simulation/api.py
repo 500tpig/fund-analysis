@@ -70,7 +70,12 @@ async def _expected_version(request: Request) -> object:
 @router.get("/accounts")
 def list_accounts(request: Request) -> dict[str, Any]:
     service = _service(request)
-    return {"environment": service.store.environment, "items": _call(service.list_accounts)}
+    result = {"environment": service.store.environment, "items": _call(service.list_accounts)}
+    if getattr(request.app.state, "analysis_service", None) is not None:
+        result["analysis_enabled"] = True
+    if getattr(request.app.state, "comparison", None) is not None:
+        result["comparison_enabled"] = True
+    return result
 
 
 @router.post("/accounts", status_code=201)

@@ -55,6 +55,7 @@ INITIAL_CASH = Decimal("200000.00")
 SINGLE_FUND_LIMIT = Decimal("0.25")
 INDEX_GROUP_LIMIT = Decimal("0.40")
 DRAWDOWN_LIMIT = Decimal("0.15")
+MANUAL_ALL_ORDERS = "manual_all_orders"
 RATIO_QUANTUM = Decimal("0.000001")
 # 阶段 7 调度默认值：每日结算检查时刻（北京时间）、23:30 日终快照与 missed 回溯上限。
 SETTLE_SLOTS = ((8, 30), (18, 30), (21, 30), (23, 30), (0, 30))
@@ -799,6 +800,7 @@ class SimulationService:
                 valuation.total is not None
                 and valuation.total <= peak * (Decimal(1) - DRAWDOWN_LIMIT)
                 and account["status"] in ("active", "paused")
+                and account["pause_reason"] != MANUAL_ALL_ORDERS
             ):
                 self._set_status(conn, account["id"], "risk_paused", "drawdown")
         return {
@@ -914,12 +916,16 @@ class SimulationService:
             return self._account_view(conn, account_id, now), True
 
     def pause(
-        self, account_id: str, idempotency_key: str, expected_version: object, *, now: datetime | None = None
+        self, account_id: str, idempotency_key: str, expected_version: object, *,
+        now: datetime | None = None, all_orders: bool = False
     ) -> dict[str, Any]:
         validate_key(idempotency_key)
         version = self._expected_version(expected_version)
         now = self._now(now)
-        digest = request_hash({"operation": "pause", "expected_version": version})
+        payload = {"operation": "pause", "expected_version": version}
+        if all_orders:
+            payload["all_orders"] = True
+        digest = request_hash(payload)
         with self._write(now) as conn:
             account = self._account(conn, account_id)
             if self._idem(conn, account_id, "pause", idempotency_key, digest) is not None:
@@ -928,8 +934,9 @@ class SimulationService:
                 raise SimulationError("version_conflict", "账户状态已变更")
             if account["status"] == "archived":
                 raise SimulationError("account_archived", "账户已归档")
-            if account["status"] == "active":
-                self._set_status(conn, account_id, "paused", "manual")
+            if account["status"] == "active" or (all_orders and account["status"] == "risk_paused"):
+                reason = MANUAL_ALL_ORDERS if all_orders else "manual"
+                self._set_status(conn, account_id, "paused", reason)
             self._save_idem(conn, account_id, "pause", idempotency_key, digest, account_id, now)
             return self._account_view(conn, account_id, now)
 
@@ -1827,6 +1834,8 @@ class SimulationService:
         """
         if account["status"] == "archived":
             return d.reject("account_archived", "账户已归档")
+        if account["status"] == "paused" and account["pause_reason"] == MANUAL_ALL_ORDERS:
+            return d.reject("account_paused", "账户已暂停新增申购和赎回")
         if d.side == "buy" and account["status"] in ("paused", "risk_paused"):
             return d.reject("account_paused", "账户已暂停新增买入")
         local = now.astimezone(SHANGHAI)
@@ -2639,31 +2648,36 @@ class SimulationService:
         now = self._now(None)
         with self.store.read() as conn:
             self._account(conn, account_id)
-            holdings = self._holdings(conn, account_id)
-            names = self._rule_names(conn)
-            items: list[dict[str, Any]] = []
-            for code in sorted(holdings):
-                info = holdings[code]
-                issues, nav, nav_date, _ = self._code_issues(conn, code, now)
-                _, rule_id, reason = self._rule_for(conn, code, _local_date(now))
-                items.append(
-                    {
-                        "code": code,
-                        "name": names.get(code, code),
-                        "shares": decimal_text(info["shares"]),
-                        "frozen_shares": decimal_text(info["frozen"]),
-                        "available_shares": decimal_text(info["shares"] - info["frozen"]),
-                        "net_cost": money_text(info["cost"]),
-                        "lot_count": int(info["lots"]),
-                        "nav": decimal_text(nav) if nav is not None else None,
-                        "nav_date": nav_date,
-                        "value": money_text(round_money(info["shares"] * nav)) if nav is not None else None,
-                        "rule_id": rule_id,
-                        "rule_status": reason or "verified",
-                        "issues": issues,
-                    }
-                )
-            return items
+            return self._positions_view(conn, account_id, now)
+
+    def _positions_view(
+        self, conn: sqlite3.Connection, account_id: str, now: datetime
+    ) -> list[dict[str, Any]]:
+        holdings = self._holdings(conn, account_id)
+        names = self._rule_names(conn)
+        items: list[dict[str, Any]] = []
+        for code in sorted(holdings):
+            info = holdings[code]
+            issues, nav, nav_date, _ = self._code_issues(conn, code, now)
+            _, rule_id, reason = self._rule_for(conn, code, _local_date(now))
+            items.append(
+                {
+                    "code": code,
+                    "name": names.get(code, code),
+                    "shares": decimal_text(info["shares"]),
+                    "frozen_shares": decimal_text(info["frozen"]),
+                    "available_shares": decimal_text(info["shares"] - info["frozen"]),
+                    "net_cost": money_text(info["cost"]),
+                    "lot_count": int(info["lots"]),
+                    "nav": decimal_text(nav) if nav is not None else None,
+                    "nav_date": nav_date,
+                    "value": money_text(round_money(info["shares"] * nav)) if nav is not None else None,
+                    "rule_id": rule_id,
+                    "rule_status": reason or "verified",
+                    "issues": issues,
+                }
+            )
+        return items
 
     def list_orders(
         self,

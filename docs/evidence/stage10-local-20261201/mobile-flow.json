@@ -1,0 +1,69 @@
+{
+  "390": {
+    "drawerOverflow": false,
+    "height": 844,
+    "pageOverflow": false,
+    "summaryHeight": 44,
+    "theme": "dark",
+    "width": 390,
+    "before": {
+      "ai": "active",
+      "attempts": 1,
+      "fixed": "active",
+      "orders": 3,
+      "paired": 10
+    },
+    "paused": {
+      "ai": "paused",
+      "attempts": 1,
+      "fixed": "active",
+      "orders": 3,
+      "paired": 10
+    },
+    "pauseFocus": {
+      "height": 44,
+      "name": "恢复 AI 策略"
+    },
+    "resumed": {
+      "ai": "active",
+      "attempts": 1,
+      "fixed": "active",
+      "orders": 3,
+      "paired": 10
+    },
+    "escape": {
+      "focus": "策略对照",
+      "path": "/simulation"
+    },
+    "browserErrors": []
+  },
+  "430": {
+    "drawerOverflow": false,
+    "height": 932,
+    "pageOverflow": false,
+    "summaryHeight": 44,
+    "theme": "light",
+    "width": 430,
+    "proposal": {
+      "evidence": "隔离反对证据 · 海外波动指标 · 100",
+      "height": 44,
+      "localSource": true,
+      "refutation": true,
+      "state": true
+    },
+    "browserErrors": []
+  },
+  "360": {
+    "drawerOverflow": false,
+    "height": 800,
+    "pageOverflow": false,
+    "summaryHeight": 44,
+    "theme": "light",
+    "width": 360,
+    "back": {
+      "focus": "策略对照",
+      "path": "/simulation"
+    },
+    "browserErrors": []
+  }
+}

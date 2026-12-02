@@ -1,0 +1,1374 @@
+{
+  "id": "41c6a2d54114cf21964f",
+  "fund_code": "016665",
+  "started_at": "2026-10-21T01:00:00.000000+00:00",
+  "through": "2026-10-30",
+  "close_nav_date": "2026-10-29",
+  "paired_days": 10,
+  "expected_days": 10,
+  "fixed": {
+    "account": {
+      "id": "acct_e85ed48788d04913b341",
+      "experiment_id": "exp_41b5ee83201e4b478718",
+      "environment": "fixture",
+      "status": "active",
+      "pause_reason": null,
+      "version": 1,
+      "created_at": "2026-10-21T01:00:00.000000+00:00",
+      "archived_at": null,
+      "initial_cash": "200000.00",
+      "as_of": "2026-10-30T15:30:00.000000+00:00",
+      "balances": {
+        "available": "199002.71",
+        "frozen": "0.00",
+        "receivable": "0.00",
+        "dividend_receivable": "0.00",
+        "holdings_value": "1017.01",
+        "total": "200019.72"
+      },
+      "profit": "19.72",
+      "profit_rate": "0.000099",
+      "peak": "200019.72",
+      "drawdown": "0.000000",
+      "quality": "complete",
+      "missing": [],
+      "nav_date_range": {
+        "min": "2026-10-29",
+        "max": "2026-10-29"
+      },
+      "pending_order_count": 0,
+      "latest_valuation": {
+        "observed_at": "2026-10-30T15:30:00.000000+00:00",
+        "quality": "complete"
+      }
+    },
+    "total": "200019.72",
+    "return_rate": "0.000099",
+    "cash_ratio": "0.994915",
+    "max_drawdown": "0.000182",
+    "turnover": "0.005000",
+    "fees": "0.00",
+    "run_count": 2,
+    "skip_count": 0,
+    "orders": 2,
+    "confirmed": 2
+  },
+  "ai": {
+    "account": {
+      "id": "acct_785522d5dd5c44c1b33d",
+      "experiment_id": "exp_3abcfa7ca7d74933bfad",
+      "environment": "fixture",
+      "status": "active",
+      "pause_reason": null,
+      "version": 1,
+      "created_at": "2026-10-21T01:00:00.000000+00:00",
+      "archived_at": null,
+      "initial_cash": "200000.00",
+      "as_of": "2026-10-30T15:30:00.000000+00:00",
+      "balances": {
+        "available": "199534.56",
+        "frozen": "0.00",
+        "receivable": "0.00",
+        "dividend_receivable": "0.00",
+        "holdings_value": "476.95",
+        "total": "200011.51"
+      },
+      "profit": "11.51",
+      "profit_rate": "0.000058",
+      "peak": "200011.51",
+      "drawdown": "0.000000",
+      "quality": "complete",
+      "missing": [],
+      "nav_date_range": {
+        "min": "2026-10-29",
+        "max": "2026-10-29"
+      },
+      "pending_order_count": 0,
+      "latest_valuation": {
+        "observed_at": "2026-10-30T15:30:00.000000+00:00",
+        "quality": "complete"
+      }
+    },
+    "total": "200011.51",
+    "return_rate": "0.000058",
+    "cash_ratio": "0.997615",
+    "max_drawdown": "0.000182",
+    "turnover": "0.007686",
+    "fees": "8.05",
+    "run_count": 10,
+    "skip_count": 3,
+    "orders": 3,
+    "confirmed": 3
+  },
+  "runs": [
+    {
+      "day": "2026-10-30",
+      "order_id": null,
+      "status": "ok",
+      "disposition": "observe",
+      "finished_at": "2026-10-30T06:00:00.000000+00:00",
+      "signature": "35052e5d985aaa07e1b80fbea3070d661489d713610546b9c52c677198d6baad",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": {
+        "action": "observe",
+        "fund_code": "016665",
+        "reason": "依据冻结净值和渠道规则提出模拟申请",
+        "counter_reason": "海外市场和汇率波动仍可能改变结果",
+        "evidence_ids": [
+          "nav",
+          "rule"
+        ],
+        "counter_evidence_ids": [],
+        "invalid_if": [
+          "nav_invalid",
+          "rule_changed"
+        ]
+      },
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-28",
+          "value": "2.2509"
+        },
+        "market-HSI": {
+          "symbol": "HSI",
+          "change_pct": 0.4785,
+          "quoted_at": "2026-10-19T16:00:00+08:00",
+          "trade_date": "2026-10-19",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-NDX": {
+          "symbol": "NDX",
+          "change_pct": 1.0,
+          "quoted_at": "2026-10-21T09:34:00-04:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNH": {
+          "symbol": "USDCNH",
+          "change_pct": 0.2817,
+          "quoted_at": "2026-10-21T21:34:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNY_PARITY": {
+          "symbol": "USDCNY_PARITY",
+          "change_pct": -0.1406,
+          "quoted_at": "2026-10-21T09:15:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "news-1": {
+          "source": "隔离反对证据",
+          "fact": "海外波动指标 · 100",
+          "status": "news_related",
+          "obtained_at": "2026-10-27T03:00:00.000000+00:00"
+        }
+      },
+      "news": {
+        "news-1": {
+          "source": "隔离反对证据",
+          "fact": "海外波动指标 · 100",
+          "obtained_at": "2026-10-27T03:00:00.000000+00:00",
+          "status": "news_related",
+          "url": "http://127.0.0.1:8770/stage9-source",
+          "发布时间": "2026-10-27T10:00:00+08:00",
+          "时间精度": "时点",
+          "持仓披露时点": null,
+          "适用日期": null,
+          "关联": "基金披露 · 016665",
+          "基准标的": null,
+          "访问结果": "可读",
+          "引用条件": "原文链接与独立核实的事实"
+        }
+      },
+      "as_of": "2026-10-30T06:00:00.000000+00:00",
+      "valid_until": "2026-10-30T06:10:00.000000+00:00",
+      "order_status": null,
+      "order_reason": null
+    },
+    {
+      "day": "2026-10-29",
+      "order_id": null,
+      "status": "ok",
+      "disposition": "observe",
+      "finished_at": "2026-10-29T06:00:00.000000+00:00",
+      "signature": "d5b41c20fb0cc5644e619376f1880038022eed3010526b954d3e089610b7e480",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": {
+        "action": "observe",
+        "fund_code": "016665",
+        "reason": "依据冻结净值和渠道规则提出模拟申请",
+        "counter_reason": "海外市场和汇率波动仍可能改变结果",
+        "evidence_ids": [
+          "nav",
+          "rule"
+        ],
+        "counter_evidence_ids": [],
+        "invalid_if": [
+          "nav_invalid",
+          "rule_changed"
+        ]
+      },
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-27",
+          "value": "2.1479"
+        },
+        "market-HSI": {
+          "symbol": "HSI",
+          "change_pct": 0.4785,
+          "quoted_at": "2026-10-19T16:00:00+08:00",
+          "trade_date": "2026-10-19",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-NDX": {
+          "symbol": "NDX",
+          "change_pct": 1.0,
+          "quoted_at": "2026-10-21T09:34:00-04:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNH": {
+          "symbol": "USDCNH",
+          "change_pct": 0.2817,
+          "quoted_at": "2026-10-21T21:34:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNY_PARITY": {
+          "symbol": "USDCNY_PARITY",
+          "change_pct": -0.1406,
+          "quoted_at": "2026-10-21T09:15:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "news-1": {
+          "source": "隔离反对证据",
+          "fact": "海外波动指标 · 100",
+          "status": "news_related",
+          "obtained_at": "2026-10-27T03:00:00.000000+00:00"
+        }
+      },
+      "news": {
+        "news-1": {
+          "source": "隔离反对证据",
+          "fact": "海外波动指标 · 100",
+          "obtained_at": "2026-10-27T03:00:00.000000+00:00",
+          "status": "news_related",
+          "url": "http://127.0.0.1:8770/stage9-source",
+          "发布时间": "2026-10-27T10:00:00+08:00",
+          "时间精度": "时点",
+          "持仓披露时点": null,
+          "适用日期": null,
+          "关联": "基金披露 · 016665",
+          "基准标的": null,
+          "访问结果": "可读",
+          "引用条件": "原文链接与独立核实的事实"
+        }
+      },
+      "as_of": "2026-10-29T06:00:00.000000+00:00",
+      "valid_until": "2026-10-29T06:10:00.000000+00:00",
+      "order_status": null,
+      "order_reason": null
+    },
+    {
+      "day": "2026-10-28",
+      "order_id": null,
+      "status": "invalid_output",
+      "disposition": null,
+      "finished_at": "2026-10-28T06:00:00.000000+00:00",
+      "signature": "a936e416f21f8a55db222bca9dd9f30ed0d3d8dc10606451758d59e942a5e286",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": null,
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-26",
+          "value": "2.1166"
+        },
+        "market-HSI": {
+          "symbol": "HSI",
+          "change_pct": 0.4785,
+          "quoted_at": "2026-10-19T16:00:00+08:00",
+          "trade_date": "2026-10-19",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-NDX": {
+          "symbol": "NDX",
+          "change_pct": 1.0,
+          "quoted_at": "2026-10-21T09:34:00-04:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNH": {
+          "symbol": "USDCNH",
+          "change_pct": 0.2817,
+          "quoted_at": "2026-10-21T21:34:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNY_PARITY": {
+          "symbol": "USDCNY_PARITY",
+          "change_pct": -0.1406,
+          "quoted_at": "2026-10-21T09:15:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "news-1": {
+          "source": "隔离反对证据",
+          "fact": "海外波动指标 · 100",
+          "status": "news_related",
+          "obtained_at": "2026-10-27T03:00:00.000000+00:00"
+        }
+      },
+      "news": {
+        "news-1": {
+          "source": "隔离反对证据",
+          "fact": "海外波动指标 · 100",
+          "obtained_at": "2026-10-27T03:00:00.000000+00:00",
+          "status": "news_related",
+          "url": "http://127.0.0.1:8770/stage9-source",
+          "发布时间": "2026-10-27T10:00:00+08:00",
+          "时间精度": "时点",
+          "持仓披露时点": null,
+          "适用日期": null,
+          "关联": "基金披露 · 016665",
+          "基准标的": null,
+          "访问结果": "可读",
+          "引用条件": "原文链接与独立核实的事实"
+        }
+      },
+      "as_of": "2026-10-28T06:00:00.000000+00:00",
+      "valid_until": "2026-10-28T06:10:00.000000+00:00",
+      "order_status": null,
+      "order_reason": null
+    },
+    {
+      "day": "2026-10-27",
+      "order_id": "ord_6aaa4030dfe44aab92bd",
+      "status": "ok",
+      "disposition": "accepted",
+      "finished_at": "2026-10-27T06:00:00.000000+00:00",
+      "signature": "10f891011c86598963e842efe14138decf3005ab1820af3105d953f0a8f9c8a9",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": {
+        "action": "sell",
+        "fund_code": "016665",
+        "reason": "依据冻结净值和渠道规则提出模拟申请",
+        "counter_reason": "海外市场和汇率波动仍可能改变结果",
+        "evidence_ids": [
+          "nav",
+          "rule"
+        ],
+        "counter_evidence_ids": [
+          "news-1"
+        ],
+        "invalid_if": [
+          "nav_invalid",
+          "rule_changed"
+        ],
+        "shares": "250.00"
+      },
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-23",
+          "value": "2.1336"
+        },
+        "market-HSI": {
+          "symbol": "HSI",
+          "change_pct": 0.4785,
+          "quoted_at": "2026-10-19T16:00:00+08:00",
+          "trade_date": "2026-10-19",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-NDX": {
+          "symbol": "NDX",
+          "change_pct": 1.0,
+          "quoted_at": "2026-10-21T09:34:00-04:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNH": {
+          "symbol": "USDCNH",
+          "change_pct": 0.2817,
+          "quoted_at": "2026-10-21T21:34:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNY_PARITY": {
+          "symbol": "USDCNY_PARITY",
+          "change_pct": -0.1406,
+          "quoted_at": "2026-10-21T09:15:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "news-1": {
+          "source": "隔离反对证据",
+          "fact": "海外波动指标 · 100",
+          "status": "news_related",
+          "obtained_at": "2026-10-27T03:00:00.000000+00:00"
+        }
+      },
+      "news": {
+        "news-1": {
+          "source": "隔离反对证据",
+          "fact": "海外波动指标 · 100",
+          "obtained_at": "2026-10-27T03:00:00.000000+00:00",
+          "status": "news_related",
+          "url": "http://127.0.0.1:8770/stage9-source",
+          "发布时间": "2026-10-27T10:00:00+08:00",
+          "时间精度": "时点",
+          "持仓披露时点": null,
+          "适用日期": null,
+          "关联": "基金披露 · 016665",
+          "基准标的": null,
+          "访问结果": "可读",
+          "引用条件": "原文链接与独立核实的事实"
+        }
+      },
+      "as_of": "2026-10-27T06:00:00.000000+00:00",
+      "valid_until": "2026-10-27T06:10:00.000000+00:00",
+      "order_status": "settled",
+      "order_reason": null
+    },
+    {
+      "day": "2026-10-26",
+      "order_id": null,
+      "status": "ok",
+      "disposition": "observe",
+      "finished_at": "2026-10-26T06:00:00.000000+00:00",
+      "signature": "83d25c3a9deefe2e3236c7390042c7d1da4ea672a69b6abf27705221378ae6fe",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": {
+        "action": "observe",
+        "fund_code": "016665",
+        "reason": "依据冻结净值和渠道规则提出模拟申请",
+        "counter_reason": "海外市场和汇率波动仍可能改变结果",
+        "evidence_ids": [
+          "nav",
+          "rule"
+        ],
+        "counter_evidence_ids": [],
+        "invalid_if": [
+          "nav_invalid",
+          "rule_changed"
+        ]
+      },
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-22",
+          "value": "2.1069"
+        },
+        "market-HSI": {
+          "symbol": "HSI",
+          "change_pct": 0.4785,
+          "quoted_at": "2026-10-19T16:00:00+08:00",
+          "trade_date": "2026-10-19",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-NDX": {
+          "symbol": "NDX",
+          "change_pct": 1.0,
+          "quoted_at": "2026-10-21T09:34:00-04:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNH": {
+          "symbol": "USDCNH",
+          "change_pct": 0.2817,
+          "quoted_at": "2026-10-21T21:34:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNY_PARITY": {
+          "symbol": "USDCNY_PARITY",
+          "change_pct": -0.1406,
+          "quoted_at": "2026-10-21T09:15:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        }
+      },
+      "news": {},
+      "as_of": "2026-10-26T06:00:00.000000+00:00",
+      "valid_until": "2026-10-26T06:10:00.000000+00:00",
+      "order_status": null,
+      "order_reason": null
+    },
+    {
+      "day": "2026-10-25",
+      "order_id": null,
+      "status": "not_open_day",
+      "disposition": null,
+      "finished_at": null,
+      "signature": "97cc1c001f1afa9078dfe963767d65cb58e3001f1d80cb791024e22f760fdd71",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": null,
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-22",
+          "value": "2.1069"
+        },
+        "market-HSI": {
+          "symbol": "HSI",
+          "change_pct": 0.4785,
+          "quoted_at": "2026-10-19T16:00:00+08:00",
+          "trade_date": "2026-10-19",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-NDX": {
+          "symbol": "NDX",
+          "change_pct": 1.0,
+          "quoted_at": "2026-10-21T09:34:00-04:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNH": {
+          "symbol": "USDCNH",
+          "change_pct": 0.2817,
+          "quoted_at": "2026-10-21T21:34:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNY_PARITY": {
+          "symbol": "USDCNY_PARITY",
+          "change_pct": -0.1406,
+          "quoted_at": "2026-10-21T09:15:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        }
+      },
+      "news": {},
+      "as_of": "2026-10-25T06:00:00.000000+00:00",
+      "valid_until": "2026-10-25T06:10:00.000000+00:00",
+      "order_status": null,
+      "order_reason": null
+    },
+    {
+      "day": "2026-10-24",
+      "order_id": null,
+      "status": "not_open_day",
+      "disposition": null,
+      "finished_at": null,
+      "signature": "944e20f108f9ba3e8dbecabaf0d61003cd65a7d2c49ee2c17805438270fb110e",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": null,
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-22",
+          "value": "2.1069"
+        },
+        "market-HSI": {
+          "symbol": "HSI",
+          "change_pct": 0.4785,
+          "quoted_at": "2026-10-19T16:00:00+08:00",
+          "trade_date": "2026-10-19",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-NDX": {
+          "symbol": "NDX",
+          "change_pct": 1.0,
+          "quoted_at": "2026-10-21T09:34:00-04:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNH": {
+          "symbol": "USDCNH",
+          "change_pct": 0.2817,
+          "quoted_at": "2026-10-21T21:34:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNY_PARITY": {
+          "symbol": "USDCNY_PARITY",
+          "change_pct": -0.1406,
+          "quoted_at": "2026-10-21T09:15:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        }
+      },
+      "news": {},
+      "as_of": "2026-10-24T06:00:00.000000+00:00",
+      "valid_until": "2026-10-24T06:10:00.000000+00:00",
+      "order_status": null,
+      "order_reason": null
+    },
+    {
+      "day": "2026-10-23",
+      "order_id": null,
+      "status": "ok",
+      "disposition": "observe",
+      "finished_at": "2026-10-23T06:00:00.000000+00:00",
+      "signature": "c4f7657d76f633291afd0a3e32f9f5e29e2644764154b0d1ffa7f9d25f4b0a3c",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": {
+        "action": "observe",
+        "fund_code": "016665",
+        "reason": "依据冻结净值和渠道规则提出模拟申请",
+        "counter_reason": "海外市场和汇率波动仍可能改变结果",
+        "evidence_ids": [
+          "nav",
+          "rule"
+        ],
+        "counter_evidence_ids": [],
+        "invalid_if": [
+          "nav_invalid",
+          "rule_changed"
+        ]
+      },
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-21",
+          "value": "2.2722"
+        },
+        "market-HSI": {
+          "symbol": "HSI",
+          "change_pct": 0.4785,
+          "quoted_at": "2026-10-19T16:00:00+08:00",
+          "trade_date": "2026-10-19",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-NDX": {
+          "symbol": "NDX",
+          "change_pct": 1.0,
+          "quoted_at": "2026-10-21T09:34:00-04:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNH": {
+          "symbol": "USDCNH",
+          "change_pct": 0.2817,
+          "quoted_at": "2026-10-21T21:34:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNY_PARITY": {
+          "symbol": "USDCNY_PARITY",
+          "change_pct": -0.1406,
+          "quoted_at": "2026-10-21T09:15:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        }
+      },
+      "news": {},
+      "as_of": "2026-10-23T06:00:00.000000+00:00",
+      "valid_until": "2026-10-23T06:10:00.000000+00:00",
+      "order_status": null,
+      "order_reason": null
+    },
+    {
+      "day": "2026-10-22",
+      "order_id": "ord_3024bb3374ae4e16a1bd",
+      "status": "ok",
+      "disposition": "accepted",
+      "finished_at": "2026-10-22T06:00:00.000000+00:00",
+      "signature": "323ce5f6dbf3654f0461e50c97276aedd88ba9708771f4160b2686804fc4b330",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": {
+        "action": "buy",
+        "fund_code": "016665",
+        "reason": "依据冻结净值和渠道规则提出模拟申请",
+        "counter_reason": "海外市场和汇率波动仍可能改变结果",
+        "evidence_ids": [
+          "nav",
+          "rule"
+        ],
+        "counter_evidence_ids": [],
+        "invalid_if": [
+          "nav_invalid",
+          "rule_changed"
+        ],
+        "amount_cny": "500.00"
+      },
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-20",
+          "value": "2.2000"
+        },
+        "market-HSI": {
+          "symbol": "HSI",
+          "change_pct": 0.4785,
+          "quoted_at": "2026-10-19T16:00:00+08:00",
+          "trade_date": "2026-10-19",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-NDX": {
+          "symbol": "NDX",
+          "change_pct": 1.0,
+          "quoted_at": "2026-10-21T09:34:00-04:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNH": {
+          "symbol": "USDCNH",
+          "change_pct": 0.2817,
+          "quoted_at": "2026-10-21T21:34:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        },
+        "market-USDCNY_PARITY": {
+          "symbol": "USDCNY_PARITY",
+          "change_pct": -0.1406,
+          "quoted_at": "2026-10-21T09:15:00+08:00",
+          "trade_date": "2026-10-21",
+          "observed_at": "2026-10-21T21:34:30+08:00"
+        }
+      },
+      "news": {},
+      "as_of": "2026-10-22T06:00:00.000000+00:00",
+      "valid_until": "2026-10-22T06:10:00.000000+00:00",
+      "order_status": "settled",
+      "order_reason": null
+    },
+    {
+      "day": "2026-10-21",
+      "order_id": "ord_c4b177166fd943a590e5",
+      "status": "ok",
+      "disposition": "accepted",
+      "finished_at": "2026-10-21T06:00:00.000000+00:00",
+      "signature": "b9651f9897ef66a305ebaa4afd1d67de1d45c7dc0057700f487be794c4ee65b3",
+      "model": "local-stub-v1",
+      "config": "strategy-comparison-v1",
+      "proposal": {
+        "action": "buy",
+        "fund_code": "016665",
+        "reason": "依据冻结净值和渠道规则提出模拟申请",
+        "counter_reason": "海外市场和汇率波动仍可能改变结果",
+        "evidence_ids": [
+          "nav",
+          "rule"
+        ],
+        "counter_evidence_ids": [],
+        "invalid_if": [
+          "nav_invalid",
+          "rule_changed"
+        ],
+        "amount_cny": "500.00"
+      },
+      "evidence": {
+        "rule": {
+          "source": "隔离渠道规则",
+          "value": "fixture-stage10-016665"
+        },
+        "nav": {
+          "source": "官方净值样例",
+          "date": "2026-10-19",
+          "value": "2.2469"
+        }
+      },
+      "news": {},
+      "as_of": "2026-10-21T06:00:00.000000+00:00",
+      "valid_until": "2026-10-21T06:10:00.000000+00:00",
+      "order_status": "settled",
+      "order_reason": null
+    }
+  ],
+  "budget": {
+    "attempts_today": 1,
+    "daily_limit": 10,
+    "settled_cents": 96,
+    "reserved_cents": 0,
+    "monthly_limit_cents": 10000
+  },
+  "accounts": {
+    "fixed": {
+      "ledger": [
+        {
+          "id": 1,
+          "account_id": "acct_e85ed48788d04913b341",
+          "event_key": "acct_e85ed48788d04913b341:initial_deposit",
+          "event_type": "initial_deposit",
+          "order_id": null,
+          "dividend_id": null,
+          "code": null,
+          "lot_id": null,
+          "cash_available_delta": "200000.00",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-21",
+          "recorded_at": "2026-10-21T01:00:00.000000+00:00"
+        },
+        {
+          "id": 2,
+          "account_id": "acct_e85ed48788d04913b341",
+          "event_key": "ord_062a6ae8041f44eb8e40:accept",
+          "event_type": "buy_accept",
+          "order_id": "ord_062a6ae8041f44eb8e40",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "-500.00",
+          "cash_frozen_delta": "500.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-21",
+          "recorded_at": "2026-10-21T06:00:00.000000+00:00"
+        },
+        {
+          "id": 3,
+          "account_id": "acct_e85ed48788d04913b341",
+          "event_key": "ord_062a6ae8041f44eb8e40:confirm",
+          "event_type": "buy_confirm",
+          "order_id": "ord_062a6ae8041f44eb8e40",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": "lot_5a1a73ecae634728be65",
+          "cash_available_delta": "0.00",
+          "cash_frozen_delta": "-500.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "220.05",
+          "fee": "0.00",
+          "rounding_delta": "-0.002390",
+          "effective_date": "2026-10-23",
+          "recorded_at": "2026-10-23T10:30:00.000000+00:00"
+        },
+        {
+          "id": 4,
+          "account_id": "acct_e85ed48788d04913b341",
+          "event_key": "div_5cc8b39dc1b545cdb9c0:ex",
+          "event_type": "dividend_ex",
+          "order_id": null,
+          "dividend_id": "div_5cc8b39dc1b545cdb9c0",
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "0.00",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "2.71",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-27",
+          "recorded_at": "2026-10-27T00:30:00.000000+00:00"
+        },
+        {
+          "id": 5,
+          "account_id": "acct_e85ed48788d04913b341",
+          "event_key": "ord_24f793e65fd3481aafaf:accept",
+          "event_type": "buy_accept",
+          "order_id": "ord_24f793e65fd3481aafaf",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "-500.00",
+          "cash_frozen_delta": "500.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-28",
+          "recorded_at": "2026-10-28T06:00:00.000000+00:00"
+        },
+        {
+          "id": 6,
+          "account_id": "acct_e85ed48788d04913b341",
+          "event_key": "ord_24f793e65fd3481aafaf:confirm",
+          "event_type": "buy_confirm",
+          "order_id": "ord_24f793e65fd3481aafaf",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": "lot_9ab66fc0999e48c79f28",
+          "cash_available_delta": "0.00",
+          "cash_frozen_delta": "-500.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "222.13",
+          "fee": "0.00",
+          "rounding_delta": "-0.007583",
+          "effective_date": "2026-10-30",
+          "recorded_at": "2026-10-30T10:30:00.000000+00:00"
+        },
+        {
+          "id": 7,
+          "account_id": "acct_e85ed48788d04913b341",
+          "event_key": "div_5cc8b39dc1b545cdb9c0:pay",
+          "event_type": "dividend_pay",
+          "order_id": null,
+          "dividend_id": "div_5cc8b39dc1b545cdb9c0",
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "2.71",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "-2.71",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-30",
+          "recorded_at": "2026-10-30T10:30:00.000000+00:00"
+        }
+      ],
+      "orders": [
+        {
+          "id": "ord_24f793e65fd3481aafaf",
+          "account_id": "acct_e85ed48788d04913b341",
+          "side": "buy",
+          "code": "016665",
+          "status": "settled",
+          "reason_code": null,
+          "reason_detail": null,
+          "blocked_reason": null,
+          "version": 3,
+          "requested_amount": "500.00",
+          "accepted_amount": "500.00",
+          "requested_shares": null,
+          "confirmed_shares": "222.13",
+          "nav_date": "2026-10-28",
+          "nav_value": "2.2509",
+          "fee": "0.00",
+          "gross_amount": null,
+          "net_amount": "500.00",
+          "rounding_delta": "-0.007583",
+          "submitted_at": "2026-10-28T06:00:00.000000+00:00",
+          "cancel_deadline_at": "2026-10-28T07:00:00.000000+00:00",
+          "confirmation_due_date": "2026-10-30",
+          "confirmation_due_at": "2026-10-30T10:00:00.000000+00:00",
+          "confirmed_at": "2026-10-30T10:30:00.000000+00:00",
+          "payment_due_date": null,
+          "payment_due_at": null,
+          "paid_at": null,
+          "nav_observed_at": "2026-10-29T11:00:00.000000+00:00",
+          "run_id": "run_07d045207f2d415a8e45",
+          "rule_id": "fixture-stage10-016665",
+          "created_at": "2026-10-28T06:00:00.000000+00:00",
+          "updated_at": "2026-10-30T10:30:00.000000+00:00",
+          "name": "天弘全球高端制造混合(QDII)C"
+        },
+        {
+          "id": "ord_062a6ae8041f44eb8e40",
+          "account_id": "acct_e85ed48788d04913b341",
+          "side": "buy",
+          "code": "016665",
+          "status": "settled",
+          "reason_code": null,
+          "reason_detail": null,
+          "blocked_reason": null,
+          "version": 3,
+          "requested_amount": "500.00",
+          "accepted_amount": "500.00",
+          "requested_shares": null,
+          "confirmed_shares": "220.05",
+          "nav_date": "2026-10-21",
+          "nav_value": "2.2722",
+          "fee": "0.00",
+          "gross_amount": null,
+          "net_amount": "500.00",
+          "rounding_delta": "-0.002390",
+          "submitted_at": "2026-10-21T06:00:00.000000+00:00",
+          "cancel_deadline_at": "2026-10-21T07:00:00.000000+00:00",
+          "confirmation_due_date": "2026-10-23",
+          "confirmation_due_at": "2026-10-23T10:00:00.000000+00:00",
+          "confirmed_at": "2026-10-23T10:30:00.000000+00:00",
+          "payment_due_date": null,
+          "payment_due_at": null,
+          "paid_at": null,
+          "nav_observed_at": "2026-10-22T11:00:00.000000+00:00",
+          "run_id": "run_27fa4b13ddbc4dbb8dd3",
+          "rule_id": "fixture-stage10-016665",
+          "created_at": "2026-10-21T06:00:00.000000+00:00",
+          "updated_at": "2026-10-23T10:30:00.000000+00:00",
+          "name": "天弘全球高端制造混合(QDII)C"
+        }
+      ]
+    },
+    "ai": {
+      "ledger": [
+        {
+          "id": 1,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "acct_785522d5dd5c44c1b33d:initial_deposit",
+          "event_type": "initial_deposit",
+          "order_id": null,
+          "dividend_id": null,
+          "code": null,
+          "lot_id": null,
+          "cash_available_delta": "200000.00",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-21",
+          "recorded_at": "2026-10-21T01:00:00.000000+00:00"
+        },
+        {
+          "id": 2,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "ord_c4b177166fd943a590e5:accept",
+          "event_type": "buy_accept",
+          "order_id": "ord_c4b177166fd943a590e5",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "-500.00",
+          "cash_frozen_delta": "500.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-21",
+          "recorded_at": "2026-10-21T06:00:00.000000+00:00"
+        },
+        {
+          "id": 3,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "ord_3024bb3374ae4e16a1bd:accept",
+          "event_type": "buy_accept",
+          "order_id": "ord_3024bb3374ae4e16a1bd",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "-500.00",
+          "cash_frozen_delta": "500.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-22",
+          "recorded_at": "2026-10-22T06:00:00.000000+00:00"
+        },
+        {
+          "id": 4,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "ord_c4b177166fd943a590e5:confirm",
+          "event_type": "buy_confirm",
+          "order_id": "ord_c4b177166fd943a590e5",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": "lot_462925f1d5bc4f1180a2",
+          "cash_available_delta": "0.00",
+          "cash_frozen_delta": "-500.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "220.05",
+          "fee": "0.00",
+          "rounding_delta": "-0.002390",
+          "effective_date": "2026-10-23",
+          "recorded_at": "2026-10-23T10:30:00.000000+00:00"
+        },
+        {
+          "id": 5,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "ord_3024bb3374ae4e16a1bd:confirm",
+          "event_type": "buy_confirm",
+          "order_id": "ord_3024bb3374ae4e16a1bd",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": "lot_e31730f4282c481a93f8",
+          "cash_available_delta": "0.00",
+          "cash_frozen_delta": "-500.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "237.32",
+          "fee": "0.00",
+          "rounding_delta": "0.009508",
+          "effective_date": "2026-10-26",
+          "recorded_at": "2026-10-26T10:30:00.000000+00:00"
+        },
+        {
+          "id": 6,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "div_b3ef1e0c383a4048a6bb:ex",
+          "event_type": "dividend_ex",
+          "order_id": null,
+          "dividend_id": "div_b3ef1e0c383a4048a6bb",
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "0.00",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "5.63",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-27",
+          "recorded_at": "2026-10-27T00:30:00.000000+00:00"
+        },
+        {
+          "id": 7,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "ord_6aaa4030dfe44aab92bd:confirm:lot_462925f1d5bc4f1180a2",
+          "event_type": "sell_confirm_lot",
+          "order_id": "ord_6aaa4030dfe44aab92bd",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": "lot_462925f1d5bc4f1180a2",
+          "cash_available_delta": "0.00",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "-220.05",
+          "fee": "7.09",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-29",
+          "recorded_at": "2026-10-29T10:30:00.000000+00:00"
+        },
+        {
+          "id": 8,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "ord_6aaa4030dfe44aab92bd:confirm:lot_e31730f4282c481a93f8",
+          "event_type": "sell_confirm_lot",
+          "order_id": "ord_6aaa4030dfe44aab92bd",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": "lot_e31730f4282c481a93f8",
+          "cash_available_delta": "0.00",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "0.00",
+          "shares_delta": "-29.95",
+          "fee": "0.96",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-29",
+          "recorded_at": "2026-10-29T10:30:00.000000+00:00"
+        },
+        {
+          "id": 9,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "ord_6aaa4030dfe44aab92bd:confirm",
+          "event_type": "sell_confirm",
+          "order_id": "ord_6aaa4030dfe44aab92bd",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "0.00",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "528.93",
+          "dividend_delta": "0.00",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0.005000",
+          "effective_date": "2026-10-29",
+          "recorded_at": "2026-10-29T10:30:00.000000+00:00"
+        },
+        {
+          "id": 10,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "ord_6aaa4030dfe44aab92bd:payment",
+          "event_type": "sell_payment",
+          "order_id": "ord_6aaa4030dfe44aab92bd",
+          "dividend_id": null,
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "528.93",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "-528.93",
+          "dividend_delta": "0.00",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-30",
+          "recorded_at": "2026-10-30T10:30:00.000000+00:00"
+        },
+        {
+          "id": 11,
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "event_key": "div_b3ef1e0c383a4048a6bb:pay",
+          "event_type": "dividend_pay",
+          "order_id": null,
+          "dividend_id": "div_b3ef1e0c383a4048a6bb",
+          "code": "016665",
+          "lot_id": null,
+          "cash_available_delta": "5.63",
+          "cash_frozen_delta": "0.00",
+          "receivable_delta": "0.00",
+          "dividend_delta": "-5.63",
+          "shares_delta": "0",
+          "fee": "0.00",
+          "rounding_delta": "0",
+          "effective_date": "2026-10-30",
+          "recorded_at": "2026-10-30T10:30:00.000000+00:00"
+        }
+      ],
+      "orders": [
+        {
+          "id": "ord_6aaa4030dfe44aab92bd",
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "side": "sell",
+          "code": "016665",
+          "status": "settled",
+          "reason_code": null,
+          "reason_detail": null,
+          "blocked_reason": null,
+          "version": 4,
+          "requested_amount": null,
+          "accepted_amount": null,
+          "requested_shares": "250.00",
+          "confirmed_shares": "250.00",
+          "nav_date": "2026-10-27",
+          "nav_value": "2.1479",
+          "fee": "8.05",
+          "gross_amount": "536.98",
+          "net_amount": "528.93",
+          "rounding_delta": "0.005000",
+          "submitted_at": "2026-10-27T06:00:00.000000+00:00",
+          "cancel_deadline_at": "2026-10-27T07:00:00.000000+00:00",
+          "confirmation_due_date": "2026-10-29",
+          "confirmation_due_at": "2026-10-29T10:00:00.000000+00:00",
+          "confirmed_at": "2026-10-29T10:30:00.000000+00:00",
+          "payment_due_date": "2026-10-30",
+          "payment_due_at": "2026-10-30T10:00:00.000000+00:00",
+          "paid_at": "2026-10-30T10:30:00.000000+00:00",
+          "nav_observed_at": "2026-10-28T12:00:00.000000+00:00",
+          "run_id": null,
+          "rule_id": "fixture-stage10-016665",
+          "created_at": "2026-10-27T06:00:00.000000+00:00",
+          "updated_at": "2026-10-30T10:30:00.000000+00:00",
+          "name": "天弘全球高端制造混合(QDII)C"
+        },
+        {
+          "id": "ord_3024bb3374ae4e16a1bd",
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "side": "buy",
+          "code": "016665",
+          "status": "settled",
+          "reason_code": null,
+          "reason_detail": null,
+          "blocked_reason": null,
+          "version": 3,
+          "requested_amount": "500.00",
+          "accepted_amount": "500.00",
+          "requested_shares": null,
+          "confirmed_shares": "237.32",
+          "nav_date": "2026-10-22",
+          "nav_value": "2.1069",
+          "fee": "0.00",
+          "gross_amount": null,
+          "net_amount": "500.00",
+          "rounding_delta": "0.009508",
+          "submitted_at": "2026-10-22T06:00:00.000000+00:00",
+          "cancel_deadline_at": "2026-10-22T07:00:00.000000+00:00",
+          "confirmation_due_date": "2026-10-26",
+          "confirmation_due_at": "2026-10-26T10:00:00.000000+00:00",
+          "confirmed_at": "2026-10-26T10:30:00.000000+00:00",
+          "payment_due_date": null,
+          "payment_due_at": null,
+          "paid_at": null,
+          "nav_observed_at": "2026-10-23T12:00:00.000000+00:00",
+          "run_id": null,
+          "rule_id": "fixture-stage10-016665",
+          "created_at": "2026-10-22T06:00:00.000000+00:00",
+          "updated_at": "2026-10-26T10:30:00.000000+00:00",
+          "name": "天弘全球高端制造混合(QDII)C"
+        },
+        {
+          "id": "ord_c4b177166fd943a590e5",
+          "account_id": "acct_785522d5dd5c44c1b33d",
+          "side": "buy",
+          "code": "016665",
+          "status": "settled",
+          "reason_code": null,
+          "reason_detail": null,
+          "blocked_reason": null,
+          "version": 3,
+          "requested_amount": "500.00",
+          "accepted_amount": "500.00",
+          "requested_shares": null,
+          "confirmed_shares": "220.05",
+          "nav_date": "2026-10-21",
+          "nav_value": "2.2722",
+          "fee": "0.00",
+          "gross_amount": null,
+          "net_amount": "500.00",
+          "rounding_delta": "-0.002390",
+          "submitted_at": "2026-10-21T06:00:00.000000+00:00",
+          "cancel_deadline_at": "2026-10-21T07:00:00.000000+00:00",
+          "confirmation_due_date": "2026-10-23",
+          "confirmation_due_at": "2026-10-23T10:00:00.000000+00:00",
+          "confirmed_at": "2026-10-23T10:30:00.000000+00:00",
+          "payment_due_date": null,
+          "payment_due_at": null,
+          "paid_at": null,
+          "nav_observed_at": "2026-10-22T11:00:00.000000+00:00",
+          "run_id": null,
+          "rule_id": "fixture-stage10-016665",
+          "created_at": "2026-10-21T06:00:00.000000+00:00",
+          "updated_at": "2026-10-23T10:30:00.000000+00:00",
+          "name": "天弘全球高端制造混合(QDII)C"
+        }
+      ]
+    }
+  },
+  "protected_fingerprints": {
+    "files": [
+      "simulation.db",
+      "quotes.db"
+    ],
+    "before": [
+      "791996c7a0fcc5dc6ef1ac13b5e423c79a2f1aa75f39e1cce201b0f35cc4c9db",
+      "ad3eaa06a6f3fed4cdb516ce8dbb0801a8ff65cb2e44068f5ebb2c1e3975a443"
+    ],
+    "after": [
+      "791996c7a0fcc5dc6ef1ac13b5e423c79a2f1aa75f39e1cce201b0f35cc4c9db",
+      "ad3eaa06a6f3fed4cdb516ce8dbb0801a8ff65cb2e44068f5ebb2c1e3975a443"
+    ]
+  },
+  "verify": {
+    "fixed": [],
+    "ai": []
+  }
+}

@@ -21,7 +21,7 @@ export const appShellChildren = [
   {
     path: 'holdings',
     name: 'holdings',
-    component: () => import('@/views/HoldingsView.vue'),
+    component: () => import('@/views/HoldingsWorkspace.vue'),
     meta: {
       section: 'holdings',
       navLevel: 'primary',

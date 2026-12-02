@@ -1,0 +1,154 @@
+{
+  "date": "2026-12-01",
+  "mobile_flows": [
+    {
+      "original_path": "/stage9-source",
+      "original_fact": "同一指标 100",
+      "before": {
+        "activeIsLink": true,
+        "candidateOpen": true,
+        "clientWidth": 390,
+        "hitHeight": 44,
+        "labels": [
+          "依据",
+          "反对理由",
+          "费用",
+          "约束",
+          "有效期",
+          "失效条件"
+        ],
+        "linkTarget": "_blank",
+        "linkTop": 434.5,
+        "personalGaps": 6,
+        "scrollTop": 840,
+        "scrollWidth": 390,
+        "sourcesOpen": true,
+        "theme": "dark",
+        "url": "/simulation",
+        "viewport": [
+          390,
+          844
+        ]
+      },
+      "after": {
+        "activeIsLink": true,
+        "candidateOpen": true,
+        "clientWidth": 390,
+        "hitHeight": 44,
+        "labels": [
+          "依据",
+          "反对理由",
+          "费用",
+          "约束",
+          "有效期",
+          "失效条件"
+        ],
+        "linkTarget": "_blank",
+        "linkTop": 434.5,
+        "personalGaps": 6,
+        "scrollTop": 840,
+        "scrollWidth": 390,
+        "sourcesOpen": true,
+        "theme": "dark",
+        "url": "/simulation",
+        "viewport": [
+          390,
+          844
+        ]
+      }
+    },
+    {
+      "original_path": "/stage9-source",
+      "original_fact": "同一指标 100",
+      "before": {
+        "activeIsLink": true,
+        "candidateOpen": true,
+        "clientWidth": 430,
+        "hitHeight": 44,
+        "labels": [
+          "依据",
+          "反对理由",
+          "费用",
+          "约束",
+          "有效期",
+          "失效条件"
+        ],
+        "linkTarget": "_blank",
+        "linkTop": 887.5,
+        "personalGaps": 6,
+        "scrollTop": 365,
+        "scrollWidth": 430,
+        "sourcesOpen": true,
+        "theme": "light",
+        "url": "/simulation",
+        "viewport": [
+          430,
+          932
+        ]
+      },
+      "after": {
+        "activeIsLink": true,
+        "candidateOpen": true,
+        "clientWidth": 430,
+        "hitHeight": 44,
+        "labels": [
+          "依据",
+          "反对理由",
+          "费用",
+          "约束",
+          "有效期",
+          "失效条件"
+        ],
+        "linkTarget": "_blank",
+        "linkTop": 887.5,
+        "personalGaps": 6,
+        "scrollTop": 365,
+        "scrollWidth": 430,
+        "sourcesOpen": true,
+        "theme": "light",
+        "url": "/simulation",
+        "viewport": [
+          430,
+          932
+        ]
+      }
+    }
+  ],
+  "second_source": {
+    "viewport": [
+      430,
+      932
+    ],
+    "activation": "pointer",
+    "original_path": "/stage9-source?edition=b",
+    "original_fact": "同一指标 101"
+  },
+  "additional_layout_checks": [
+    {
+      "viewport": [
+        768,
+        1024
+      ],
+      "client_width": 768,
+      "scroll_width": 768
+    },
+    {
+      "viewport": [
+        1440,
+        900
+      ],
+      "client_width": 620,
+      "scroll_width": 620
+    }
+  ],
+  "snapshot_clock": {
+    "timezone": "Asia/Shanghai",
+    "initial_as_of": "2026-12-01T21:35:00+08:00",
+    "initial_event_count": 9,
+    "next_as_of": "2026-12-01T21:37:00+08:00",
+    "next_event_count": 11,
+    "initial_events_unchanged_after_new_evidence": true,
+    "valid_until": "2026-12-01T21:53:00+08:00",
+    "expired_candidate_still_readable": true
+  }
+}

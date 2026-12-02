@@ -35,6 +35,10 @@ from .holdings_entry import ENTRY_OPTIONAL_FIELDS, entry_differs, validate_profi
 CNY_QUANT = Decimal("0.01")
 
 
+class OperationConflictError(RuntimeError):
+    pass
+
+
 class HoldingConflictError(RuntimeError):
     """持仓财务字段在编辑期间已在后台更新时抛出。"""
 
@@ -141,6 +145,13 @@ class LocalStorage:
             )
             if conn.execute("SELECT version FROM schema_version").fetchone() is None:
                 conn.execute("INSERT INTO schema_version (version) VALUES (1)")
+            conn.execute("""CREATE TABLE IF NOT EXISTS personal_operations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, name TEXT NOT NULL,
+                side TEXT NOT NULL, applied_on TEXT, nav_date TEXT, nav_date_evidence TEXT,
+                confirmed_on TEXT, received_on TEXT, paid_amount TEXT, received_amount TEXT,
+                shares TEXT, reason TEXT, tags TEXT NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )""")
             self._create_holdings_table(conn)
             self._ensure_holding_columns(conn)
             self._create_fund_market_snapshots_table(conn)
@@ -749,6 +760,41 @@ class LocalStorage:
             row["amount_nav_date"] = None
             row["amount_basis_source"] = None
         return row
+
+    def personal_operations(self, code: str | None = None) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM personal_operations"
+        if code is not None:
+            sql += " WHERE code = ?"
+        with contextlib.closing(self._get_conn()) as conn:
+            rows = conn.execute(sql + " ORDER BY created_at DESC, id DESC", (code,) if code is not None else ())
+            return [{**row, "tags": json.loads(row["tags"])} for row in rows]
+
+    def write_operation(self, data: dict[str, Any] | None, operation_id: int | None = None,
+                        expected: str | None = None) -> int:
+        with contextlib.closing(self._get_conn()) as conn, conn:
+            if data is not None:
+                now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+                values = {**data, "tags": json.dumps(data["tags"], ensure_ascii=False), "updated_at": now}
+                # 字段取自校验后的模型，客户端不能指定 SQL 列名。
+                if operation_id is None:
+                    values["created_at"] = now
+                    columns = ", ".join(values)
+                    placeholders = ", ".join("?" for _ in values)
+                    return _lastrowid(conn.execute(
+                        f"INSERT INTO personal_operations ({columns}) VALUES ({placeholders})",
+                        tuple(values.values())))
+                assignments = ", ".join(f"{key} = ?" for key in values)
+                cursor = conn.execute(f"UPDATE personal_operations SET {assignments} WHERE id = ? AND updated_at = ?",
+                                      (*values.values(), operation_id, expected))
+            else:
+                cursor = conn.execute("DELETE FROM personal_operations WHERE id = ? AND updated_at = ?",
+                                      (operation_id, expected))
+            if not cursor.rowcount:
+                if conn.execute("SELECT 1 FROM personal_operations WHERE id = ?", (operation_id,)).fetchone():
+                    raise OperationConflictError("日记已被修正，请重新打开最新记录")
+                raise KeyError(operation_id)
+            assert operation_id is not None
+            return operation_id
 
     def get_all_holdings(self) -> list[dict[str, Any]]:
         with contextlib.closing(self._get_conn()) as conn:

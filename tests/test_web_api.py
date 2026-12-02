@@ -272,6 +272,9 @@ class WebApiTest(unittest.TestCase):
         self.assertEqual(
             set(paths),
             {
+                "/api/personal-operations",
+                "/api/personal-operations/{operation_id}",
+                "/api/funds/{code}/unit-nav-history",
                 "/api/holdings",
                 "/api/holdings/{holding_id}",
                 "/api/funds",
@@ -297,7 +300,7 @@ class WebApiTest(unittest.TestCase):
                 "/api/simulation/runs/{run_id}",
             },
         )
-        self.assertEqual(sum(len(operations) for operations in paths.values()), 26)
+        self.assertEqual(sum(len(operations) for operations in paths.values()), 31)
 
     def test_funds_payload_embeds_latest_market_quotes(self) -> None:
         empty = self.client.get("/api/funds").json()["market_quotes"]

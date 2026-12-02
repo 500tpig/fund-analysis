@@ -348,6 +348,7 @@ useHotkeys((event) => {
         </Button>
       </template>
     </WorkbenchPageHeader>
+    <slot />
 
     <div
       v-if="error"
