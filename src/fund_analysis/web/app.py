@@ -50,7 +50,7 @@ from ..portfolio_analysis import (
     fetch_nav_histories,
 )
 from ..simulation.api import router as simulation_router
-from ..today_profit import assess_estimate_basis
+from ..today_profit import assess_estimate_basis, beijing_now
 from .api_payloads import (
     build_data_freshness_api_payload,
     build_holdings_api_payload,
@@ -188,8 +188,13 @@ def _get_storage(request: Request) -> LocalStorage:
     return storage
 
 
-def _build_funds_api_payload(storage: LocalStorage) -> dict[str, Any]:
-    as_of = datetime.now(CHINA_TZ)
+def _build_funds_api_payload(
+    storage: LocalStorage,
+    *,
+    as_of: datetime | None = None,
+) -> dict[str, Any]:
+    now_bj = beijing_now(as_of if as_of is not None else datetime.now(CHINA_TZ))
+    today = now_bj.date()
     latest_runs = storage.get_latest_data_source_runs()
     all_holdings = storage.get_valuation_holdings()
     estimates_by_code = storage.get_fund_intraday_estimates_by_code()
@@ -202,20 +207,21 @@ def _build_funds_api_payload(storage: LocalStorage) -> dict[str, Any]:
         all_holdings,
         storage.get_fund_market_snapshots_by_code(),
         estimates_by_code,
-        today=as_of.date(),
-        as_of=as_of,
+        today=today,
+        as_of=now_bj,
         estimate_failures_by_code=estimate_failures_from_runs(latest_runs),
         snapshot_failures_by_code=snapshot_failures_from_runs(latest_runs),
         accuracy_by_code=storage.get_accuracy_summaries_by_code(estimate_sources_by_code),
         metadata_by_code=storage.get_all_fund_metadata(),
         official_daily_profits_by_code=storage.get_official_daily_profit_map(),
-        nav_updates=storage.get_fund_nav_updates(as_of.date()),
-        retroactive_verifications=storage.get_retroactive_verifications(as_of.date()),
+        nav_updates=storage.get_fund_nav_updates(today),
+        retroactive_verifications=storage.get_retroactive_verifications(today),
     )
-    payload["data_freshness"] = build_data_freshness_api_payload(latest_runs)
+    payload["data_freshness"] = build_data_freshness_api_payload(latest_runs, today=today)
     market_quotes = build_market_quotes_payload(
         storage.get_market_quote_snapshots(),
         latest_runs,
+        now=now_bj,
     )
     payload["market_quotes"] = market_quotes
     quotes_by_symbol = {

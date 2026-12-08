@@ -35,11 +35,15 @@ BASIS_UNVERIFIED_LEGACY = "unverified_legacy"
 OVERSEAS_MARKETS = {"US", "GLOBAL"}
 
 
-def beijing_today(now: datetime | None = None) -> date:
+def beijing_now(now: datetime | None = None) -> datetime:
     stamp = now or datetime.now(CN_TZ)
     if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=CN_TZ)
-    return stamp.astimezone(CN_TZ).date()
+        return stamp.replace(tzinfo=CN_TZ)
+    return stamp.astimezone(CN_TZ)
+
+
+def beijing_today(now: datetime | None = None) -> date:
+    return beijing_now(now).date()
 
 
 def parse_iso_date(value: Any) -> date | None:

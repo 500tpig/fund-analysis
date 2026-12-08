@@ -16,6 +16,7 @@ from typing import Any
 from ..holding_nav import money, number
 from ..market_quotes import build_market_quotes_payload
 from ..portfolio_analysis import build_portfolio_analysis
+from ..today_profit import beijing_now, beijing_today
 from ..web.api_payloads import (
     build_data_freshness_api_payload,
     build_holdings_api_payload,
@@ -161,16 +162,19 @@ def read_main_db_snapshot(
     now: datetime,
 ) -> dict[str, Any]:
     """Freeze a point-in-time read-only view of holdings, quotes, metadata, and operations."""
+    as_of = beijing_now(now)
+    today = beijing_today(as_of)
     resolved = Path(main_db_path).resolve()
     if not resolved.exists():
         empty_payload = build_holdings_api_payload(
             [],
             {},
             {},
-            today=now.date(),
+            today=today,
+            as_of=as_of,
         )
-        empty_quotes = build_market_quotes_payload([], [], now=now)
-        empty_payload["data_freshness"] = build_data_freshness_api_payload([], today=now.date())
+        empty_quotes = build_market_quotes_payload([], [], now=as_of)
+        empty_payload["data_freshness"] = build_data_freshness_api_payload([], today=today)
         empty_payload["market_quotes"] = empty_quotes
         if build_portfolio_market_linkage is not None:
             empty_payload["market_linkage"] = build_portfolio_market_linkage([], empty_quotes)
@@ -268,10 +272,11 @@ def read_main_db_snapshot(
         accuracy_by_code=accuracy_by_code,
         metadata_by_code=metadata_by_code,
         official_daily_profits_by_code=official_daily_profits,
-        today=now.date(),
+        today=today,
+        as_of=as_of,
     )
-    payload["data_freshness"] = build_data_freshness_api_payload(latest_runs, today=now.date())
-    market_quotes = build_market_quotes_payload(quote_rows, latest_runs, now=now)
+    payload["data_freshness"] = build_data_freshness_api_payload(latest_runs, today=today)
+    market_quotes = build_market_quotes_payload(quote_rows, latest_runs, now=as_of)
     payload["market_quotes"] = market_quotes
     if build_row_market_linkage is not None and build_portfolio_market_linkage is not None:
         quotes_by_symbol = {

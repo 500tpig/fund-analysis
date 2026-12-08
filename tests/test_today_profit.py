@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fund_analysis.fund_data import EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME
+from fund_analysis.fund_metadata import INITIAL_FUND_METADATA
+from fund_analysis.today_profit import beijing_now, beijing_today
 from fund_analysis.web.api_payloads import (
     build_holdings_api_payload,
     build_official_daily_profit_api_payload,
@@ -919,6 +921,31 @@ class DisplaySessionContractTest(unittest.TestCase):
         self.assertIsNone(ds["profit"])
         self.assertEqual(ds["count"], 0)
         self.assertEqual(ds["total"], 1)
+
+    def test_utc_clock_before_beijing_0800_excludes_previous_day_estimate(self) -> None:
+        """UTC 23:30 对应北京时间次日 07:30：不得计入前一日盘中估值，目标净值日应为当日。"""
+        utc_now = datetime(2026, 12, 8, 23, 30, 0, tzinfo=timezone.utc)
+        as_of_bj = beijing_now(utc_now)
+        res = build_holdings_api_payload(
+            [holding("025422", 12000.0)],
+            {"025422": snapshot("2026-12-08", 1.64)},
+            {"025422": estimate(1.86, estimated_at="2026-12-08T15:00:00+08:00")},
+            today=beijing_today(as_of_bj),
+            as_of=as_of_bj,
+            metadata_by_code=INITIAL_FUND_METADATA,
+        )
+        ds = res["summary"]["today"]["display_session"]
+        self.assertEqual(ds["mode"], "latest_official")
+        self.assertEqual(ds["date"], "2026-12-08")
+        self.assertFalse(ds["is_today"])
+
+        row = res["rows"][0]
+        self.assertIsNone(row["estimated_return_pct"])
+        self.assertEqual(row["estimated_status"], "stale")
+        self.assertIsNone(row["monitoring_profit"]["amount"])
+        self.assertEqual(row["nav_update_status"], "pending")
+        self.assertEqual(row["target_nav_date"], "2026-12-09")
+        self.assertFalse(row["in_disclosure_window"])
 
 
 if __name__ == "__main__":

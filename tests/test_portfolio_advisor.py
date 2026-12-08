@@ -16,13 +16,15 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from fund_analysis.fund_data import FundMarketData
+from fund_analysis.fund_data import FundIntradayEstimate, FundMarketData
+from fund_analysis.fund_metadata import INITIAL_FUND_METADATA
 from fund_analysis.market_quotes import MarketQuote
 from fund_analysis.portfolio_advisor.public_catalog import (
     DEFAULT_PUBLIC_CATALOG,
     PublicCandidateSpec,
     PublicCatalog,
 )
+from fund_analysis.portfolio_advisor.readonly_main_db import read_main_db_snapshot
 from fund_analysis.portfolio_advisor.service import (
     PORTFOLIO_DB_ENV,
     PortfolioAnalysisService,
@@ -31,7 +33,7 @@ from fund_analysis.portfolio_advisor.service import (
 from fund_analysis.portfolio_advisor.stub_model import PublicModelReply
 from fund_analysis.simulation.service import SimulationService
 from fund_analysis.simulation.store import SimulationStore
-from fund_analysis.web.app import create_app
+from fund_analysis.web.app import _build_funds_api_payload, create_app
 from fund_analysis.web.storage import LocalStorage
 
 SHANGHAI_T1 = datetime(2026, 12, 2, 6, 20, 0, tzinfo=timezone.utc)  # 2026-12-02 14:20 +08:00
@@ -833,6 +835,164 @@ class PortfolioAnalysisTests(unittest.TestCase):
             # 历史列表按时间倒序
             items = client.get("/api/portfolio-analysis/reports").json()["items"]
             self.assertEqual([it["id"] for it in items], [r2["id"], r1["id"]])
+
+
+def _seed_clock_regression_db(
+    db_path: Path,
+    *,
+    nav_date: str = "2026-12-08",
+    daily_return_pct: float = 1.64,
+    estimated_at: str = "2026-12-08T15:00:00+08:00",
+    estimated_return_pct: float = 1.86,
+) -> LocalStorage:
+    storage = LocalStorage(db_path)
+    meta = INITIAL_FUND_METADATA["025422"]
+    storage.add_holding(
+        {
+            "code": "025422",
+            "name": meta.name,
+            "amount": 12000.0,
+            "asset_type": "fund",
+        }
+    )
+    storage.save_fund_market_snapshot(
+        FundMarketData(
+            code="025422",
+            name=meta.name,
+            nav_date=nav_date,
+            latest_nav=1.2,
+            daily_return_pct=daily_return_pct,
+            source="eastmoney_fundmobapi",
+            source_urls=["https://example.test/nav/025422"],
+            fetched_at=f"{nav_date}T20:00:00+08:00",
+            warnings=[],
+        )
+    )
+    storage.save_fund_intraday_estimate(
+        FundIntradayEstimate(
+            code="025422",
+            name=meta.name,
+            previous_nav=1.2,
+            previous_nav_date="2026-12-07",
+            estimated_nav=1.2223,
+            estimated_return_pct=estimated_return_pct,
+            estimated_at=estimated_at,
+            source="eastmoney_fund_core_diy",
+            source_url="https://example.test/est/025422",
+            fetched_at=estimated_at,
+            status="available",
+            warnings=[],
+            payload={},
+        )
+    )
+    storage.record_data_source_run(
+        source_key="eastmoney_fundmobapi",
+        job_type="fund_market_snapshot",
+        status="success",
+        started_at=f"{nav_date}T19:59:00+08:00",
+        completed_at=f"{nav_date}T20:00:00+08:00",
+        max_data_date=nav_date,
+        row_count=1,
+    )
+    storage.record_data_source_run(
+        source_key="fund_intraday_composite",
+        job_type="fund_intraday_estimate",
+        status="success",
+        started_at=estimated_at,
+        completed_at=estimated_at,
+        max_data_date=estimated_at[:10],
+        row_count=1,
+    )
+    return storage
+
+
+class ReadonlyMainDbClockTest(unittest.TestCase):
+    def _assert_payloads_aligned(self, readonly_payload: dict, api_payload: dict) -> None:
+        self.assertEqual(readonly_payload["summary"]["return_date"], api_payload["summary"]["return_date"])
+        self.assertEqual(
+            readonly_payload["summary"]["today"]["display_session"],
+            api_payload["summary"]["today"]["display_session"],
+        )
+        self.assertEqual(readonly_payload["data_freshness"], api_payload["data_freshness"])
+        self.assertEqual(len(readonly_payload["rows"]), len(api_payload["rows"]))
+        for ro_row, api_row in zip(readonly_payload["rows"], api_payload["rows"]):
+            for key in (
+                "code",
+                "estimated_return_pct",
+                "estimated_status",
+                "monitoring_profit",
+                "session_profit",
+                "today_profit",
+                "nav_update_status",
+                "target_nav_date",
+                "next_disclosure_date",
+                "in_disclosure_window",
+                "auto_refresh_eligible",
+            ):
+                self.assertEqual(ro_row[key], api_row[key], f"field mismatch: {key}")
+
+    def test_beijing_0730_excludes_previous_day_estimate_and_matches_funds_api(self) -> None:
+        # 2026-12-08T23:30:00Z == 北京时间 2026-12-09 07:30
+        clock_utc = datetime(2026, 12, 8, 23, 30, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            main_db = root / "fund_analysis.db"
+            storage = _seed_clock_regression_db(main_db)
+
+            readonly_payload = read_main_db_snapshot(main_db, now=clock_utc)["holdings_payload"]
+            api_payload = _build_funds_api_payload(storage, as_of=clock_utc)
+
+            ds = readonly_payload["summary"]["today"]["display_session"]
+            self.assertEqual(ds["mode"], "latest_official")
+            self.assertEqual(ds["date"], "2026-12-08")
+            self.assertFalse(ds["is_today"])
+
+            row = readonly_payload["rows"][0]
+            self.assertIsNone(row["estimated_return_pct"])
+            self.assertEqual(row["estimated_status"], "stale")
+            self.assertIsNone(row["monitoring_profit"]["amount"])
+            self.assertEqual(row["nav_update_status"], "pending")
+            self.assertEqual(row["target_nav_date"], "2026-12-09")
+            self.assertFalse(row["in_disclosure_window"])
+            self.assertEqual(readonly_payload["data_freshness"]["overall_status"], "stale")
+
+            self._assert_payloads_aligned(readonly_payload, api_payload)
+
+            missing_snapshot = read_main_db_snapshot(root / "missing.db", now=clock_utc)
+            self.assertFalse(missing_snapshot["db_exists"])
+            self.assertEqual(missing_snapshot["holdings_payload"]["summary"]["return_date"], "2026-12-09")
+
+    def test_beijing_daytime_keeps_today_estimate_and_matches_funds_api(self) -> None:
+        # 2026-12-08T06:30:00Z == 北京时间 2026-12-08 14:30（盘中未披露当日官方净值）
+        clock_intraday_utc = datetime(2026, 12, 8, 6, 30, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            main_db = Path(tmp) / "fund_analysis.db"
+            storage = _seed_clock_regression_db(
+                main_db,
+                nav_date="2026-12-07",
+                daily_return_pct=0.50,
+                estimated_at="2026-12-08T14:25:00+08:00",
+                estimated_return_pct=1.86,
+            )
+
+            readonly_payload = read_main_db_snapshot(main_db, now=clock_intraday_utc)["holdings_payload"]
+            api_payload = _build_funds_api_payload(storage, as_of=clock_intraday_utc)
+
+            ds = readonly_payload["summary"]["today"]["display_session"]
+            self.assertEqual(ds["mode"], "today")
+            self.assertEqual(ds["date"], "2026-12-08")
+            self.assertTrue(ds["is_today"])
+
+            row = readonly_payload["rows"][0]
+            self.assertEqual(row["estimated_return_pct"], 1.86)
+            self.assertEqual(row["estimated_status"], "available")
+            self.assertEqual(row["monitoring_profit"]["amount"], 223.2)
+            self.assertEqual(row["nav_update_status"], "pending")
+            self.assertEqual(row["target_nav_date"], "2026-12-08")
+            self.assertFalse(row["in_disclosure_window"])
+            self.assertEqual(readonly_payload["data_freshness"]["overall_status"], "fresh")
+
+            self._assert_payloads_aligned(readonly_payload, api_payload)
 
 
 if __name__ == "__main__":
