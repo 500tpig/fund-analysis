@@ -1074,7 +1074,9 @@ function closeMobileSearch() {
                 class="fund-mobile-row__profit-pct"
                 :class="rowAmountClass(rowValuationMap.get(row.id)?.returnPct, rowValuationMap.get(row.id)?.returnPctToneLevel)"
               >
-                {{ formatPercent(rowValuationMap.get(row.id)?.returnPct) }}
+                {{ formatPercent(rowValuationMap.get(row.id)?.returnPct, {
+                  preserveSmallChanges: rowValuationMap.get(row.id)?.preserveSmallChanges,
+                }) }}
               </span>
             </span>
           </button>
@@ -1246,6 +1248,7 @@ function closeMobileSearch() {
                   <MarketValue
                     :value="rowValuationMap.get(row.id)?.returnPct"
                     kind="percent"
+                    :preserve-small-changes="rowValuationMap.get(row.id)?.preserveSmallChanges"
                     :state="signedState(rowValuationMap.get(row.id)?.returnPct)"
                     :tone-level="rowValuationMap.get(row.id)?.returnPctToneLevel"
                   />

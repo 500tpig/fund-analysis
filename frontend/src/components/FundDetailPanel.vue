@@ -32,6 +32,7 @@ import {
   valueStateClass,
 } from '@/shared/formatters'
 import {
+  CDB_CURVE_ESTIMATE_SOURCE,
   accuracyReason,
   navTrackingReason,
   kindLabel,
@@ -882,7 +883,9 @@ function selectCurveTab(value: string): void {
           <span
             class="compare-sheet__value"
             :class="valueStateClass(estimateView?.state)"
-          >{{ formatPercent(estimateView?.pct) }}</span>
+          >{{ formatPercent(estimateView?.pct, {
+            preserveSmallChanges: estimateView?.source === CDB_CURVE_ESTIMATE_SOURCE,
+          }) }}</span>
         </div>
         <div
           v-if="estimateView?.overseas"

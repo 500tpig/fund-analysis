@@ -237,6 +237,16 @@ assert.ok(crossDaySummary.infoDetails.some((line) => line.includes('另补核对
 
 // 行视图：跨日已核对 vs 跨日待核对(官方测算) vs 未披露QDII(主位为 null 绝不冒充今日)
 const dsDec02 = { date: '2026-12-02', is_today: true, mode: 'today' }
+const cdbEstimate = rowValuationView({
+  ...base,
+  nav_update_status: 'pending',
+  next_disclosure_date: '2026-12-02',
+  monitoring_profit: { kind: 'estimate', amount: 0, return_pct: 0, source: 'cfets_cdb_curve_estimate' },
+}, dsDec02, '2026-12-02')
+assert.equal(cdbEstimate.amount, 0)
+assert.equal(cdbEstimate.statusLabel, '国开债曲线估算 · 待更新')
+assert.equal(cdbEstimate.mobileStatusLabel, '国开债曲线估算 · 待更新')
+
 const qdiiVerified = rowValuationView({
   ...base,
   today_nav_update: {
