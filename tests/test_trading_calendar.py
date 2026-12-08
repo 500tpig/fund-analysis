@@ -1,13 +1,20 @@
 """Tests for trading_calendar module."""
 
 import unittest
-from datetime import date
+from datetime import date, time
+from unittest import mock
 
 from fund_analysis.trading_calendar import (
     CALENDAR_CN_STOCK,
     CALENDAR_HK_STOCK,
     CALENDAR_US_STOCK,
+    CLOSE_STATUS_CLOSED_DAY,
+    CLOSE_STATUS_EARLY_CLOSE,
+    CLOSE_STATUS_REGULAR,
+    CLOSE_STATUS_UNVERIFIED,
+    UNVERIFIED_EARLY_CLOSES,
     get_latest_trading_day,
+    get_market_close_time,
     get_next_trading_day,
     get_previous_trading_day,
     is_trading_day,
@@ -63,11 +70,80 @@ class TestTradingCalendar(unittest.TestCase):
     def test_rejects_unknown_calendar_and_uncovered_year(self) -> None:
         with self.assertRaisesRegex(ValueError, "unsupported trading calendar"):
             is_trading_day("UNKNOWN", date(2026, 9, 2))
+        with self.assertRaisesRegex(ValueError, "unsupported trading calendar"):
+            get_market_close_time("UNKNOWN", date(2026, 9, 2))
         for calendar in (CALENDAR_CN_STOCK, CALENDAR_HK_STOCK, CALENDAR_US_STOCK):
             with self.subTest(calendar=calendar):
                 self.assertTrue(is_trading_day(calendar, date(2026, 12, 31)))
                 with self.assertRaisesRegex(ValueError, "year is not covered: 2027"):
                     get_next_trading_day(calendar, date(2026, 12, 31))
+                with self.assertRaisesRegex(ValueError, "year is not covered: 2027"):
+                    get_market_close_time(calendar, date(2027, 1, 4))
+
+    def test_verified_half_day_and_early_close_remain_trading_days(self) -> None:
+        # HKEX verified half-day sessions (CT/063/24, CT/075/25)
+        for hk_date in (
+            date(2025, 1, 28),
+            date(2025, 12, 24),
+            date(2025, 12, 31),
+            date(2026, 2, 16),
+            date(2026, 12, 24),
+            date(2026, 12, 31),
+        ):
+            with self.subTest(calendar=CALENDAR_HK_STOCK, date=hk_date):
+                self.assertTrue(is_trading_day(CALENDAR_HK_STOCK, hk_date))
+                info = get_market_close_time(CALENDAR_HK_STOCK, hk_date)
+                self.assertTrue(info.is_trading_day)
+                self.assertTrue(info.is_early_close)
+                self.assertEqual(info.status, CLOSE_STATUS_EARLY_CLOSE)
+                self.assertEqual(info.close_time, time(12, 0))
+                self.assertEqual(info.regular_close_time, time(16, 0))
+
+        # NYSE verified early-close sessions (2024-11-08 notice, 1:00 p.m. ET)
+        for us_date in (
+            date(2025, 7, 3),
+            date(2025, 11, 28),
+            date(2025, 12, 24),
+            date(2026, 11, 27),
+            date(2026, 12, 24),
+        ):
+            with self.subTest(calendar=CALENDAR_US_STOCK, date=us_date):
+                self.assertTrue(is_trading_day(CALENDAR_US_STOCK, us_date))
+                info = get_market_close_time(CALENDAR_US_STOCK, us_date)
+                self.assertTrue(info.is_trading_day)
+                self.assertTrue(info.is_early_close)
+                self.assertEqual(info.status, CLOSE_STATUS_EARLY_CLOSE)
+                self.assertEqual(info.close_time, time(13, 0))
+                self.assertEqual(info.regular_close_time, time(16, 0))
+
+    def test_regular_closed_and_unverified_close_times(self) -> None:
+        # Regular trading day controls
+        cn_regular = get_market_close_time(CALENDAR_CN_STOCK, date(2026, 12, 23))
+        hk_regular = get_market_close_time(CALENDAR_HK_STOCK, date(2026, 12, 23))
+        us_regular = get_market_close_time(CALENDAR_US_STOCK, date(2026, 12, 23))
+        self.assertEqual((cn_regular.status, cn_regular.close_time), (CLOSE_STATUS_REGULAR, time(15, 0)))
+        self.assertEqual((hk_regular.status, hk_regular.close_time), (CLOSE_STATUS_REGULAR, time(16, 0)))
+        self.assertEqual((us_regular.status, us_regular.close_time), (CLOSE_STATUS_REGULAR, time(16, 0)))
+        self.assertFalse(hk_regular.is_early_close)
+
+        # Holiday / weekend returns closed_day and None close_time
+        hk_holiday = get_market_close_time(CALENDAR_HK_STOCK, date(2026, 12, 25))
+        self.assertFalse(hk_holiday.is_trading_day)
+        self.assertEqual(hk_holiday.status, CLOSE_STATUS_CLOSED_DAY)
+        self.assertIsNone(hk_holiday.close_time)
+
+        # Unverified potential half-day reports close_time_unverified with candidate close time
+        with mock.patch.dict(
+            UNVERIFIED_EARLY_CLOSES[CALENDAR_HK_STOCK],
+            {"2026-12-23": time(12, 0)},
+        ):
+            unverified = get_market_close_time(CALENDAR_HK_STOCK, date(2026, 12, 23))
+            self.assertTrue(unverified.is_trading_day)
+            self.assertTrue(unverified.is_unverified)
+            self.assertFalse(unverified.is_early_close)
+            self.assertEqual(unverified.status, CLOSE_STATUS_UNVERIFIED)
+            self.assertEqual(unverified.close_time, time(12, 0))
+            self.assertEqual(unverified.regular_close_time, time(16, 0))
 
 
 if __name__ == "__main__":

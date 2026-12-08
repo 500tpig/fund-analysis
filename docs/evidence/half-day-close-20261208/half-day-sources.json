@@ -1,0 +1,110 @@
+{
+  "checked_at": "2026-12-08T18:19:00+08:00",
+  "retrieval_tool": "SourceMux",
+  "supported_years_unchanged": [
+    2025,
+    2026
+  ],
+  "sources": [
+    {
+      "id": "hkex_2025_circular",
+      "title": "HKEX CT/063/24 Hong Kong Securities Market Holiday Schedule for Year 2025",
+      "url": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2024/ce_SEHK_CT_063_2024.pdf",
+      "published_at": "2024-05-17",
+      "fetched_at": "2026-12-08T18:19:00+08:00",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "73d8b1b45e93b28bc82333f096e7d44fc7aa8c878aa36fbcc1c91a95ece32358",
+      "key_excerpt": "The following trading days are half-day trading day and non-settlement day: 28 January 2025 (Tuesday) - Eve of Lunar New Year; 24 December 2025 (Wednesday) - Eve of Christmas Day; 31 December 2025 (Wednesday) - Eve of New Year."
+    },
+    {
+      "id": "hkex_2026_circular",
+      "title": "HKEX CT/075/25 Hong Kong Securities Market Holiday Schedule for Year 2026",
+      "url": "https://www.hkex.com.hk/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2025/SEHK_CT_075_2025?sc_lang=en",
+      "published_at": "2025-06-02",
+      "fetched_at": "2026-12-08T18:19:00+08:00",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "ece3b418eb6895c5dc19f77dc4fa3801e09fc0dde8b14bb70b5ff1673b8fd974",
+      "key_excerpt": "The following trading days are half-day trading day and non-settlement day: 16 February 2026 (Monday) - Eve of Lunar New Year; 24 December 2026 (Thursday) - Eve of Christmas Day; 31 December 2026 (Thursday) - Eve of New Year."
+    },
+    {
+      "id": "hkex_trading_hours",
+      "title": "HKEX Securities Market Trading Hours",
+      "url": "https://www.hkex.com.hk/Services/Trading-hours-and-Severe-Weather-Arrangements/Trading-Hours/Securities-Market?sc_lang=en",
+      "published_at": "2018-08-20",
+      "fetched_at": "2026-12-08T18:19:00+08:00",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "b99dcda845aec72ac1f3eb0eda9fab90a5a7abc3552b0a3fd7c1c9d3a6037a99",
+      "key_excerpt": "Half Day Trading: Morning Session 9:30 a.m. - 12:00 noon; Extended Morning Session and Afternoon Session Not applicable; Closing Auction Session 12:00 noon to a random closing between 12:08 p.m. and 12:10 p.m. Note: There is no Extended Morning Session and Afternoon Session on the eves of Christmas, New Year and Lunar New Year."
+    },
+    {
+      "id": "nyse_2025_2027_calendar",
+      "title": "NYSE Group Announces 2025, 2026 and 2027 Holiday and Early Closings Calendar",
+      "url": "https://ir.theice.com/press/news-details/2024/NYSE-Group-Announces-2025-2026-and-2027-Holiday-and-Early-Closings-Calendar/default.aspx",
+      "published_at": "2024-11-08",
+      "fetched_at": "2026-12-08T18:18:00+08:00",
+      "retrieval_provider": "Firecrawl Scrape (acct-a)",
+      "fetched_content_sha256": "651c2d2dc44715ac66936a1ede578a6fe2b6c52f92d40267f627799ece899364",
+      "key_excerpt": "Each market will close early at 1:00 p.m. (1:15 p.m. for eligible options) Eastern Time on: Thursday, July 3, 2025; Friday, November 28, 2025; Wednesday, December 24, 2025; Friday, November 27, 2026; Thursday, December 24, 2026; Friday, November 26, 2027."
+    }
+  ],
+  "HK_STOCK": {
+    "sources": [
+      "hkex_2025_circular",
+      "hkex_2026_circular",
+      "hkex_trading_hours"
+    ],
+    "timezone": "Asia/Shanghai",
+    "regular_close_time": "16:00",
+    "early_close_time": "12:00",
+    "cas_note": "HKEX Closing Auction Session runs 16:00-16:08/16:10 (full day) and 12:00-12:08/12:10 (half day); codebase uses continuous-trading end (16:00 / 12:00) consistently.",
+    "verified_early_close_dates_loaded": {
+      "2025": [
+        "2025-01-28",
+        "2025-12-24",
+        "2025-12-31"
+      ],
+      "2026": [
+        "2026-02-16",
+        "2026-12-24",
+        "2026-12-31"
+      ]
+    },
+    "unverified_early_close_dates_loaded": [],
+    "deferred_2027_reference": "See docs/evidence/stage7-closeout-20261105/calendar-sources.json (not loaded in code)."
+  },
+  "US_STOCK": {
+    "sources": [
+      "nyse_2025_2027_calendar"
+    ],
+    "timezone": "America/New_York",
+    "regular_close_time": "16:00",
+    "early_close_time": "13:00",
+    "verified_early_close_dates_loaded": {
+      "2025": [
+        "2025-07-03",
+        "2025-11-28",
+        "2025-12-24"
+      ],
+      "2026": [
+        "2026-11-27",
+        "2026-12-24"
+      ]
+    },
+    "unverified_early_close_dates_loaded": [],
+    "deferred_2027_reference": "2027-11-26 verified in NYSE notice and docs/evidence/stage7-closeout-20261105/calendar-sources.json (not loaded in code)."
+  },
+  "CN_STOCK": {
+    "timezone": "Asia/Shanghai",
+    "regular_close_time": "15:00",
+    "verified_early_close_dates_loaded": {},
+    "unverified_early_close_dates_loaded": [],
+    "note": "SSE/SZSE have no routine half-day trading sessions in 2025-2026."
+  },
+  "observations_and_limitations": [
+    "本次不修改 is_trading_day() 与现有全天休市日集合；半日市仍视为交易日。",
+    "核对 HKEX CT/075/25 时发现其 2026 年全天休市表含 2026-04-07、2026-06-19 且未列 2026-10-02、2026-12-28，与现有 HK_STOCK_HOLIDAYS 存在差异；按任务范围未改动全天休市日集合，留作后续单独日历修订项。",
+    "2027 年数据未录入代码，2027 年继续按未覆盖年份报错。",
+    "美股以 NYSE 2025-2027 正式公告为准；NDX 属 Nasdaq 指数，常规与提前收市安排通常与 NYSE 同步，本次未另行抓取 Nasdaq 公告。",
+    "恶劣天气/临时停市等非计划提前收市无法由静态日历覆盖。"
+  ]
+}

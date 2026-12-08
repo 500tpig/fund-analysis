@@ -2,9 +2,15 @@ from __future__ import annotations
 
 import unittest
 from unittest import mock
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from io import BytesIO
 from zoneinfo import ZoneInfo
+
+from fund_analysis.trading_calendar import (
+    CALENDAR_HK_STOCK,
+    CALENDAR_US_STOCK,
+    UNVERIFIED_EARLY_CLOSES,
+)
 
 from fund_analysis.market_quotes import (
     CORE_MARKET_QUOTE_ORDER,
@@ -424,6 +430,7 @@ class MarketQuotePayloadTest(unittest.TestCase):
         gold_year_end = datetime(2026, 12, 31, 20, 30, tzinfo=ZoneInfo("Asia/Shanghai"))
 
         self.assertEqual(market_session("CSI_ALL_SHARE", future), ("unknown", "日历待更新"))
+        self.assertEqual(market_session("HSI", future), ("unknown", "日历待更新"))
         self.assertEqual(market_session("NDX", future), ("unknown", "日历待更新"))
         self.assertEqual(market_session("AU9999", future), ("unknown", "日历待更新"))
         self.assertEqual(market_session("AU9999", gold_year_end), ("unknown", "日历待更新"))
@@ -527,3 +534,187 @@ class MarketQuotePayloadTest(unittest.TestCase):
         # EOD bond at previous CN trading day (11-30) is fresh during 12-01 afternoon
         self.assertEqual(by_sym["CSI_AGG_BOND"]["status"], "fresh")
         self.assertFalse(by_sym["CSI_AGG_BOND"]["in_intraday_strip"])
+
+    def test_hk_half_day_sessions_and_staleness(self) -> None:
+        shanghai = ZoneInfo("Asia/Shanghai")
+        # Verified HKEX half-day dates: 2026-12-24 and 2026-12-31
+        for day in (24, 31):
+            for symbol in ("HSI", "CSI_HKC_INTERNET"):
+                with self.subTest(day=day, symbol=symbol):
+                    self.assertEqual(
+                        market_session(symbol, datetime(2026, 12, day, 11, 0, tzinfo=shanghai)),
+                        ("trading", "交易中"),
+                    )
+                    self.assertEqual(
+                        market_session(symbol, datetime(2026, 12, day, 12, 30, tzinfo=shanghai)),
+                        ("closed", "已收盘"),
+                    )
+                    self.assertEqual(
+                        market_session(symbol, datetime(2026, 12, day, 14, 0, tzinfo=shanghai)),
+                        ("closed", "已收盘"),
+                    )
+
+            # Same-day noon close quote is NOT flagged stale at 12:30 or 14:00
+            day_str = f"2026-12-{day:02d}"
+            same_day_snapshots = [{
+                "symbol": "HSI",
+                "trade_date": day_str,
+                "quoted_at": f"{day_str}T12:08:00+08:00",
+                "last_price": 22800.0,
+            }]
+            for hour, minute in ((12, 30), (14, 0)):
+                payload = build_market_quotes_payload(
+                    same_day_snapshots, [], now=datetime(2026, 12, day, hour, minute, tzinfo=shanghai),
+                )
+                hsi = next(item for item in payload["items"] if item["symbol"] == "HSI")
+                self.assertEqual(hsi["session_status"], "closed")
+                self.assertEqual(hsi["session_label"], "已收盘")
+                self.assertEqual(hsi["status"], "fresh")
+                self.assertIsNone(hsi["warning"])
+
+            # Previous-day quote becomes stale after early close
+            prev_day_str = f"2026-12-{day - 1:02d}"
+            stale_payload = build_market_quotes_payload(
+                [{
+                    "symbol": "HSI",
+                    "trade_date": prev_day_str,
+                    "quoted_at": f"{prev_day_str}T16:08:00+08:00",
+                    "last_price": 22700.0,
+                }],
+                [],
+                now=datetime(2026, 12, day, 14, 0, tzinfo=shanghai),
+            )
+            hsi_stale = next(item for item in stale_payload["items"] if item["symbol"] == "HSI")
+            self.assertEqual(hsi_stale["status"], "stale")
+            self.assertIn(day_str, hsi_stale["warning"])
+
+        # Regular HK trading day control (2026-12-23)
+        self.assertEqual(
+            market_session("HSI", datetime(2026, 12, 23, 11, 0, tzinfo=shanghai)),
+            ("trading", "交易中"),
+        )
+        self.assertEqual(
+            market_session("HSI", datetime(2026, 12, 23, 12, 30, tzinfo=shanghai)),
+            ("break", "午间休市"),
+        )
+        self.assertEqual(
+            market_session("HSI", datetime(2026, 12, 23, 14, 0, tzinfo=shanghai)),
+            ("trading", "交易中"),
+        )
+        regular_stale = build_market_quotes_payload(
+            [{
+                "symbol": "HSI",
+                "trade_date": "2026-12-23",
+                "quoted_at": "2026-12-23T12:08:00+08:00",
+                "last_price": 22700.0,
+            }],
+            [],
+            now=datetime(2026, 12, 23, 14, 0, tzinfo=shanghai),
+        )
+        hsi_reg = next(item for item in regular_stale["items"] if item["symbol"] == "HSI")
+        self.assertEqual(hsi_reg["status"], "stale")
+        self.assertEqual(hsi_reg["warning"], "行情超过 20 分钟未更新")
+
+    def test_us_early_close_session_and_staleness(self) -> None:
+        ny = ZoneInfo("America/New_York")
+        # Verified NYSE early close: 2026-12-24 13:00 ET
+        self.assertEqual(
+            market_session("NDX", datetime(2026, 12, 24, 12, 0, tzinfo=ny)),
+            ("trading", "交易中"),
+        )
+        self.assertEqual(
+            market_session("NDX", datetime(2026, 12, 24, 14, 0, tzinfo=ny)),
+            ("closed", "已收盘"),
+        )
+        # Same-day 13:00 ET quote is NOT stale at 14:00 ET
+        payload = build_market_quotes_payload(
+            [{
+                "symbol": "NDX",
+                "trade_date": "2026-12-24",
+                "quoted_at": "2026-12-24T13:00:00-05:00",
+                "last_price": 25000.0,
+            }],
+            [],
+            now=datetime(2026, 12, 24, 14, 0, tzinfo=ny),
+        )
+        ndx = next(item for item in payload["items"] if item["symbol"] == "NDX")
+        self.assertEqual((ndx["session_status"], ndx["session_label"]), ("closed", "已收盘"))
+        self.assertEqual(ndx["status"], "fresh")
+        self.assertIsNone(ndx["warning"])
+
+        # Regular US trading day control (2026-12-23)
+        self.assertEqual(
+            market_session("NDX", datetime(2026, 12, 23, 12, 0, tzinfo=ny)),
+            ("trading", "交易中"),
+        )
+        self.assertEqual(
+            market_session("NDX", datetime(2026, 12, 23, 14, 0, tzinfo=ny)),
+            ("trading", "交易中"),
+        )
+        regular_stale = build_market_quotes_payload(
+            [{
+                "symbol": "NDX",
+                "trade_date": "2026-12-23",
+                "quoted_at": "2026-12-23T13:00:00-05:00",
+                "last_price": 25000.0,
+            }],
+            [],
+            now=datetime(2026, 12, 23, 14, 0, tzinfo=ny),
+        )
+        ndx_reg = next(item for item in regular_stale["items"] if item["symbol"] == "NDX")
+        self.assertEqual(ndx_reg["status"], "stale")
+        self.assertEqual(ndx_reg["warning"], "行情超过 20 分钟未更新")
+
+    def test_unverified_half_day_shows_pending_label_without_stale_or_trading(self) -> None:
+        shanghai = ZoneInfo("Asia/Shanghai")
+        ny = ZoneInfo("America/New_York")
+        with mock.patch.dict(UNVERIFIED_EARLY_CLOSES[CALENDAR_HK_STOCK], {"2026-12-23": time(12, 0)}):
+            self.assertEqual(
+                market_session("HSI", datetime(2026, 12, 23, 11, 0, tzinfo=shanghai)),
+                ("trading", "交易中"),
+            )
+            for hour, minute in ((12, 30), (14, 0)):
+                now = datetime(2026, 12, 23, hour, minute, tzinfo=shanghai)
+                self.assertEqual(market_session("HSI", now), ("unknown", "收盘时间待核实"))
+                payload = build_market_quotes_payload(
+                    [{
+                        "symbol": "HSI",
+                        "trade_date": "2026-12-23",
+                        "quoted_at": "2026-12-23T11:55:00+08:00",
+                        "last_price": 22750.0,
+                    }],
+                    [],
+                    now=now,
+                )
+                hsi = next(item for item in payload["items"] if item["symbol"] == "HSI")
+                self.assertEqual(hsi["session_status"], "unknown")
+                self.assertEqual(hsi["session_label"], "收盘时间待核实")
+                self.assertEqual(hsi["status"], "fresh")
+                self.assertIsNone(hsi["warning"])
+            # After regular close (16:00), market is definitely closed
+            self.assertEqual(
+                market_session("HSI", datetime(2026, 12, 23, 16, 30, tzinfo=shanghai)),
+                ("closed", "已收盘"),
+            )
+
+        with mock.patch.dict(UNVERIFIED_EARLY_CLOSES[CALENDAR_US_STOCK], {"2026-12-23": time(13, 0)}):
+            self.assertEqual(
+                market_session("NDX", datetime(2026, 12, 23, 12, 0, tzinfo=ny)),
+                ("trading", "交易中"),
+            )
+            now_us = datetime(2026, 12, 23, 14, 0, tzinfo=ny)
+            self.assertEqual(market_session("NDX", now_us), ("unknown", "收盘时间待核实"))
+            payload = build_market_quotes_payload(
+                [{
+                    "symbol": "NDX",
+                    "trade_date": "2026-12-23",
+                    "quoted_at": "2026-12-23T12:55:00-05:00",
+                    "last_price": 25000.0,
+                }],
+                [],
+                now=now_us,
+            )
+            ndx = next(item for item in payload["items"] if item["symbol"] == "NDX")
+            self.assertEqual((ndx["session_status"], ndx["session_label"]), ("unknown", "收盘时间待核实"))
+            self.assertEqual(ndx["status"], "fresh")
+            self.assertIsNone(ndx["warning"])

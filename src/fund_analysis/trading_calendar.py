@@ -5,14 +5,84 @@ Pure-function trading calendar calculations without external network dependencie
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
-from typing import Final
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from typing import Final, Mapping
 
 # Market calendar identifiers
 CALENDAR_CN_STOCK: Final[str] = "CN_STOCK"
 CALENDAR_HK_STOCK: Final[str] = "HK_STOCK"
 CALENDAR_US_STOCK: Final[str] = "US_STOCK"
 SUPPORTED_CALENDAR_YEARS: Final[frozenset[int]] = frozenset({2025, 2026})
+
+# Market close-time verification statuses
+CLOSE_STATUS_CLOSED_DAY: Final[str] = "closed_day"
+CLOSE_STATUS_REGULAR: Final[str] = "regular"
+CLOSE_STATUS_EARLY_CLOSE: Final[str] = "early_close"
+CLOSE_STATUS_UNVERIFIED: Final[str] = "close_time_unverified"
+
+# Regular local closing times (continuous trading end, matching market_quotes.py)
+REGULAR_CLOSE_TIMES: Final[Mapping[str, time]] = {
+    CALENDAR_CN_STOCK: time(15, 0),
+    CALENDAR_HK_STOCK: time(16, 0),
+    CALENDAR_US_STOCK: time(16, 0),
+}
+
+# Officially verified early-close / half-day local close times (YYYY-MM-DD -> local time).
+# Sources (2025-2026):
+# - HK_STOCK: HKEX CT/063/24 (2025), HKEX CT/075/25 (2026), HKEX Securities Market Trading Hours
+# - US_STOCK: NYSE Group 2025, 2026 and 2027 Holiday and Early Closings Calendar (2024-11-08)
+# 2027 early-close dates are intentionally deferred until 2027 calendar coverage is enabled.
+VERIFIED_EARLY_CLOSES: Final[Mapping[str, Mapping[str, time]]] = {
+    CALENDAR_CN_STOCK: {},
+    CALENDAR_HK_STOCK: {
+        # 2025 (HKEX CT/063/24)
+        "2025-01-28": time(12, 0),
+        "2025-12-24": time(12, 0),
+        "2025-12-31": time(12, 0),
+        # 2026 (HKEX CT/075/25)
+        "2026-02-16": time(12, 0),
+        "2026-12-24": time(12, 0),
+        "2026-12-31": time(12, 0),
+    },
+    CALENDAR_US_STOCK: {
+        # 2025 (NYSE 2024-11-08 notice, 1:00 p.m. ET)
+        "2025-07-03": time(13, 0),
+        "2025-11-28": time(13, 0),
+        "2025-12-24": time(13, 0),
+        # 2026 (NYSE 2024-11-08 notice, 1:00 p.m. ET)
+        "2026-11-27": time(13, 0),
+        "2026-12-24": time(13, 0),
+    },
+}
+
+# Potential half-day dates lacking official exchange confirmation (candidate local close time).
+# All 2025-2026 HK/US half-day dates are officially verified above; keep empty unless unverified.
+UNVERIFIED_EARLY_CLOSES: Final[Mapping[str, Mapping[str, time]]] = {
+    CALENDAR_CN_STOCK: {},
+    CALENDAR_HK_STOCK: {},
+    CALENDAR_US_STOCK: {},
+}
+
+
+@dataclass(frozen=True)
+class MarketCloseTime:
+    """Local close-time schedule for a market calendar on a given date."""
+
+    calendar: str
+    trade_date: date
+    is_trading_day: bool
+    close_time: time | None
+    regular_close_time: time | None
+    status: str
+
+    @property
+    def is_early_close(self) -> bool:
+        return self.status == CLOSE_STATUS_EARLY_CLOSE
+
+    @property
+    def is_unverified(self) -> bool:
+        return self.status == CLOSE_STATUS_UNVERIFIED
 
 # Known holiday closures (YYYY-MM-DD) for 2025-2026
 CN_STOCK_HOLIDAYS: Final[frozenset[str]] = frozenset({
@@ -116,3 +186,53 @@ def get_latest_trading_day(
     if include_today and is_trading_day(calendar, d):
         return d
     return get_previous_trading_day(calendar, d)
+
+
+def get_market_close_time(calendar: str, query_date: date | str) -> MarketCloseTime:
+    """Return local close time and verification status for calendar on query_date.
+
+    Enforces the same calendar validation and SUPPORTED_CALENDAR_YEARS coverage
+    as is_trading_day(). Half-day / early-close sessions remain trading days.
+    """
+    d = _parse_date(query_date)
+    cal = str(calendar or "").upper()
+    trading = is_trading_day(cal, d)
+    regular_close = REGULAR_CLOSE_TIMES[cal]
+    if not trading:
+        return MarketCloseTime(
+            calendar=cal,
+            trade_date=d,
+            is_trading_day=False,
+            close_time=None,
+            regular_close_time=regular_close,
+            status=CLOSE_STATUS_CLOSED_DAY,
+        )
+    date_str = d.strftime("%Y-%m-%d")
+    early_close = VERIFIED_EARLY_CLOSES.get(cal, {}).get(date_str)
+    if early_close is not None:
+        return MarketCloseTime(
+            calendar=cal,
+            trade_date=d,
+            is_trading_day=True,
+            close_time=early_close,
+            regular_close_time=regular_close,
+            status=CLOSE_STATUS_EARLY_CLOSE,
+        )
+    unverified_close = UNVERIFIED_EARLY_CLOSES.get(cal, {}).get(date_str)
+    if unverified_close is not None:
+        return MarketCloseTime(
+            calendar=cal,
+            trade_date=d,
+            is_trading_day=True,
+            close_time=unverified_close,
+            regular_close_time=regular_close,
+            status=CLOSE_STATUS_UNVERIFIED,
+        )
+    return MarketCloseTime(
+        calendar=cal,
+        trade_date=d,
+        is_trading_day=True,
+        close_time=regular_close,
+        regular_close_time=regular_close,
+        status=CLOSE_STATUS_REGULAR,
+    )

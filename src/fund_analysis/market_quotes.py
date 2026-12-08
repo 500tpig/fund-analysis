@@ -16,7 +16,10 @@ from .trading_calendar import (
     CALENDAR_CN_STOCK,
     CALENDAR_HK_STOCK,
     CALENDAR_US_STOCK,
+    CLOSE_STATUS_UNVERIFIED,
+    MarketCloseTime,
     get_latest_trading_day,
+    get_market_close_time,
     get_next_trading_day,
     get_previous_trading_day,
     is_trading_day,
@@ -696,6 +699,46 @@ def _calendar_open(calendar: str, current_date: date) -> bool | None:
         return None
 
 
+def _calendar_close_time(calendar: str, current_date: date) -> MarketCloseTime | None:
+    try:
+        return get_market_close_time(calendar, current_date)
+    except ValueError:
+        return None
+
+
+def _equity_session(
+    clock: time,
+    close_info: MarketCloseTime | None,
+    *,
+    morning_open: time,
+    morning_close: time | None = None,
+    afternoon_open: time | None = None,
+) -> tuple[str, str]:
+    if close_info is None:
+        return "unknown", "日历待更新"
+    if not close_info.is_trading_day:
+        return "closed", "休市"
+    close_at = close_info.close_time
+    if close_at is None:
+        return "closed", "已收盘"
+    if morning_close is not None and afternoon_open is not None:
+        if close_at <= morning_close:
+            if morning_open <= clock < close_at:
+                return "trading", "交易中"
+        else:
+            if morning_open <= clock < morning_close or afternoon_open <= clock < close_at:
+                return "trading", "交易中"
+            if morning_close <= clock < afternoon_open:
+                return "break", "午间休市"
+    else:
+        if morning_open <= clock < close_at:
+            return "trading", "交易中"
+    if close_info.status == CLOSE_STATUS_UNVERIFIED and clock >= close_at:
+        if close_info.regular_close_time is None or clock < close_info.regular_close_time:
+            return "unknown", "收盘时间待核实"
+    return "closed", "已收盘"
+
+
 def _gold_night_session(local: datetime) -> tuple[str, str] | None:
     """SGE night session is 20:00-02:30.
 
@@ -737,37 +780,30 @@ def market_session(symbol: str, now: datetime | None = None) -> tuple[str, str]:
     current = now or datetime.now(timezone.utc)
     if symbol == "NDX":
         local = current.astimezone(ZoneInfo("America/New_York"))
-        open_day = _calendar_open(CALENDAR_US_STOCK, local.date())
-        if open_day is None:
-            return "unknown", "日历待更新"
-        if not open_day:
-            return "closed", "休市"
-        return ("trading", "交易中") if time(9, 30) <= local.time() < time(16) else ("closed", "已收盘")
+        return _equity_session(
+            local.time(),
+            _calendar_close_time(CALENDAR_US_STOCK, local.date()),
+            morning_open=time(9, 30),
+        )
 
     local = current.astimezone(ZoneInfo("Asia/Shanghai"))
     if symbol in CN_EQUITY_SYMBOLS:
-        open_day = _calendar_open(CALENDAR_CN_STOCK, local.date())
-        if open_day is None:
-            return "unknown", "日历待更新"
-        if not open_day:
-            return "closed", "休市"
-        if time(9, 30) <= local.time() < time(11, 30) or time(13) <= local.time() < time(15):
-            return "trading", "交易中"
-        if time(11, 30) <= local.time() < time(13):
-            return "break", "午间休市"
-        return "closed", "已收盘"
+        return _equity_session(
+            local.time(),
+            _calendar_close_time(CALENDAR_CN_STOCK, local.date()),
+            morning_open=time(9, 30),
+            morning_close=time(11, 30),
+            afternoon_open=time(13),
+        )
 
     if symbol in HK_EQUITY_SYMBOLS:
-        open_day = _calendar_open(CALENDAR_HK_STOCK, local.date())
-        if open_day is None:
-            return "unknown", "日历待更新"
-        if not open_day:
-            return "closed", "休市"
-        if time(9, 30) <= local.time() < time(12) or time(13) <= local.time() < time(16):
-            return "trading", "交易中"
-        if time(12) <= local.time() < time(13):
-            return "break", "午间休市"
-        return "closed", "已收盘"
+        return _equity_session(
+            local.time(),
+            _calendar_close_time(CALENDAR_HK_STOCK, local.date()),
+            morning_open=time(9, 30),
+            morning_close=time(12),
+            afternoon_open=time(13),
+        )
 
     if symbol in FX_PARITY_SYMBOLS:
         open_day = _calendar_open(CALENDAR_CN_STOCK, local.date())
@@ -838,18 +874,26 @@ def _stale_reason(
             return "行情超过 20 分钟未更新"
     if session_status in {"closed", "break"}:
         if spec.symbol in CN_EQUITY_SYMBOLS:
-            calendar, close_at = CALENDAR_CN_STOCK, time(15)
+            calendar = CALENDAR_CN_STOCK
         elif spec.symbol in HK_EQUITY_SYMBOLS:
-            calendar, close_at = CALENDAR_HK_STOCK, time(16)
+            calendar = CALENDAR_HK_STOCK
         elif spec.symbol == "NDX":
-            calendar, close_at = CALENDAR_US_STOCK, time(16)
+            calendar = CALENDAR_US_STOCK
         else:
             return None
         local = current.astimezone(ZoneInfo(spec.timezone_name))
+        close_info = _calendar_close_time(calendar, local.date())
+        if close_info is None:
+            return None
+        close_at = (
+            close_info.regular_close_time
+            if close_info.status == CLOSE_STATUS_UNVERIFIED
+            else close_info.close_time
+        )
         try:
             expected = get_latest_trading_day(
                 calendar, local.date(),
-                include_today=session_status == "break" or local.time() >= close_at,
+                include_today=session_status == "break" or (close_at is not None and local.time() >= close_at),
             )
         except ValueError:
             return None
