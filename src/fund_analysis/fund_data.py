@@ -5,13 +5,18 @@ import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from .trading_calendar import CALENDAR_CN_STOCK, get_latest_trading_day
+from .trading_calendar import (
+    CALENDAR_CN_STOCK,
+    get_latest_trading_day,
+    get_previous_trading_day,
+    is_trading_day,
+)
 
 
 EASTMONEY_SOURCE_NAME = "eastmoney_fundmobapi"
@@ -22,6 +27,12 @@ TIANTIAN_VALUATION_SOURCE_NAME = "tiantian_fund_valuation_last"
 TIANTIAN_VALUATION_URL = (
     "https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast"
 )
+CDB_CURVE_FUND_CODE = "021011"
+CDB_CURVE_ESTIMATE_SOURCE = "cfets_cdb_curve_estimate"
+CDB_CURVE_URL = "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/RtimeYldCurv"
+DOMESTIC_DATED_ESTIMATE_SOURCES = frozenset({
+    EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME, CDB_CURVE_ESTIMATE_SOURCE,
+})
 EASTMONEY_VALUATION_URL = (
     "https://fundcomapi.eastmoney.com/mm/newCore/FundValuationLast"
 )
@@ -608,6 +619,93 @@ class CompositeFundEstimateProvider:
         if not isinstance(payload, Mapping):
             raise FundDataFetchError(f"unexpected JSON payload from {url}")
         return payload
+
+
+def is_cdb_carry_forward(code: str, quote: Mapping[str, Any]) -> bool:
+    # 东财和天天基金的 021011 前值报零样本见 valuation-sampling-20261202。
+    return (
+        code == CDB_CURVE_FUND_CODE
+        and quote.get("source") in (EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME)
+        and quote.get("estimated_return_pct") == 0
+        and quote.get("estimated_nav") is not None
+        and (
+            quote.get("estimated_nav") == quote.get("previous_nav")
+            or (
+                (quote_date := _date_prefix(str(quote.get("estimated_at") or ""))) is not None
+                and quote_date == _date_prefix(str(quote.get("previous_nav_date") or ""))
+            )
+        )
+    )
+
+
+def cdb_curve_is_current(estimated_at: str, as_of: datetime) -> bool:
+    stamp = parse_estimate_datetime(estimated_at)
+    if stamp is None or stamp.tzinfo is None:
+        return False
+    stamp, now = stamp.astimezone(CHINA_TZ), as_of.astimezone(CHINA_TZ)
+    last_release = datetime.combine(now.date(), time(17, 10), CHINA_TZ)
+    # 公开行情实测晚约 10 分钟。再容许两次 5 分钟采集，收盘后保留尾盘点。
+    return (
+        stamp.date() == now.date()
+        and time(9, 30) <= stamp.time() <= time(17)
+        and stamp <= now
+        and min(now, last_release) - stamp <= timedelta(minutes=20)
+    )
+
+
+def _fetch_cdb_7y(day: str, clock: str, *, timeout: float) -> tuple[str, str, float]:
+    params = {"lang": "CN", "bondType": "230101", "qttndate": day, "qttntime": clock}
+    url = f"{CDB_CURVE_URL}?{urlencode(params)}"
+    try:
+        with urlopen(Request(url, headers={"Accept": "application/json"}), timeout=timeout) as response:
+            data = json.load(response)["data"]
+        # 页面曲线数组的第 4 列为标准期限，第 7 列为插值后的均值收益率（%）。
+        yield_pct = next(
+            value for row in data["data"]
+            if isinstance(row, list) and len(row) > 6 and str(row[3]) in {"7", "7.0"}
+            and (value := _float_or_none(row[6])) is not None
+        )
+        return str(data["date"]), str(data["time"]), yield_pct
+    except (OSError, ValueError, TypeError, KeyError, StopIteration) as exc:
+        raise FundDataFetchError("中国货币网未返回可用的 7 年期国开债收益率") from exc
+
+
+def fetch_cdb_curve_estimate(
+    official: FundMarketData, *, as_of: datetime, timeout: float = 6.0,
+) -> FundIntradayEstimate | None:
+    now = as_of.astimezone(CHINA_TZ)
+    today = now.date()
+    try:
+        if not is_trading_day(CALENDAR_CN_STOCK, today) or now.time() < time(9, 30):
+            return None
+        previous_day = get_previous_trading_day(CALENDAR_CN_STOCK, today).isoformat()
+    except ValueError:
+        return None
+    nav = official.latest_nav
+    if official.code != CDB_CURVE_FUND_CODE or official.nav_date != previous_day or nav is None or nav <= 0:
+        return None
+
+    curve_day, curve_time, yield_pct = _fetch_cdb_7y("", "", timeout=timeout)
+    estimated_at = f"{curve_day}T{curve_time}+08:00"
+    if not cdb_curve_is_current(estimated_at, now):
+        return None
+    baseline_time = "16:59"
+    base_day, base_time, previous_yield_pct = _fetch_cdb_7y(previous_day, baseline_time, timeout=timeout)
+    if (base_day, base_time) != (previous_day, baseline_time):
+        return None
+
+    duration = 6
+    rate_pct = round(duration * (previous_yield_pct - yield_pct), 4)
+    return FundIntradayEstimate(
+        code=official.code, name=official.name, previous_nav=nav, previous_nav_date=previous_day,
+        estimated_nav=round(nav * (1 + rate_pct / 100), 8), estimated_return_pct=rate_pct,
+        estimated_at=estimated_at, source=CDB_CURVE_ESTIMATE_SOURCE, source_url=CDB_CURVE_URL,
+        fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"), status="available",
+        warnings=[], payload={
+            "tenor_years": 7, "assumed_duration_years": duration, "yield_pct": yield_pct,
+            "previous_yield_pct": previous_yield_pct, "previous_curve_time": base_time,
+        },
+    )
 
 
 class FundCurveProvider:

@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Mapping, Sequence, TypedDict
 
+from ..fund_data import CDB_CURVE_ESTIMATE_SOURCE, CHINA_TZ, cdb_curve_is_current, is_cdb_carry_forward
 from ..fund_metadata import FundMetadata
 from ..nav_status import resolve_nav_status
 from ..today_profit import (
@@ -417,6 +418,14 @@ def build_holdings_api_payload(
             is_cash=cash,
         )
         estimate = estimates_by_code.get(code)
+        if estimate and (
+            is_cdb_carry_forward(code, estimate)
+            or (
+                estimate.get("source") == CDB_CURVE_ESTIMATE_SOURCE
+                and not cdb_curve_is_current(estimate["estimated_at"], as_of or datetime.now(CHINA_TZ))
+            )
+        ):
+            estimate = None
         estimate_is_current = bool(
             estimate and _date_or_none(estimate.get("estimated_at")) == current_date
         )

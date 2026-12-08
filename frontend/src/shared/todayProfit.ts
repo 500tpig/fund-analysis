@@ -10,6 +10,9 @@ import type {
   ValueState,
 } from '@/api/types'
 
+export const CDB_CURVE_ESTIMATE_SOURCE = 'cfets_cdb_curve_estimate'
+export const CDB_CURVE_ESTIMATE_LABEL = '国开债曲线估算'
+
 export interface TodayDisplay {
   amount: number | null
   kind: TodayProfitKind
@@ -371,6 +374,7 @@ export interface RowValuationView {
   amountToneLevel: 'strong' | 'muted'
   isEstimatedAmount: boolean
   returnPct: number | null
+  preserveSmallChanges?: boolean
   returnPctToneLevel: 'strong' | 'muted'
   statusLabel: string
   statusTone: 'info' | 'warning' | 'error' | 'neutral' | 'muted'
@@ -756,7 +760,11 @@ export function rowValuationView(
   // 3. 交易日未收到新净值，有今日有效盘中预估
   if (row.monitoring_profit?.kind === 'estimate' && row.monitoring_profit.amount != null) {
     const isStale = row.estimated_status === 'stale'
-    const estPrefix = options.marketSessionStatus === 'closed' ? '收盘预估' : '盘中预估'
+    const isCdbCurve = row.monitoring_profit.source === CDB_CURVE_ESTIMATE_SOURCE
+    const estPrefix = isCdbCurve
+      ? CDB_CURVE_ESTIMATE_LABEL
+      : (options.marketSessionStatus === 'closed' ? '收盘预估' : '盘中预估')
+    const mobileLabel = isCdbCurve ? CDB_CURVE_ESTIMATE_LABEL : '预估'
     const statusLabel = isStale
       ? '估值延迟'
       : (isAwaitingToday ? `${estPrefix} · 待更新` : estPrefix)
@@ -769,11 +777,12 @@ export function rowValuationView(
       amountToneLevel: 'muted',
       isEstimatedAmount: false,
       returnPct: row.monitoring_profit.return_pct,
+      preserveSmallChanges: isCdbCurve,
       returnPctToneLevel: 'muted',
       statusLabel,
       statusTone: isStale ? 'warning' : 'neutral',
       statusSubLabel: statusSub,
-      mobileStatusLabel: isStale ? '预估 · 延迟' : (isAwaitingToday ? '预估 · 待更新' : '预估'),
+      mobileStatusLabel: isStale ? '预估 · 延迟' : (isAwaitingToday ? `${mobileLabel} · 待更新` : mobileLabel),
       priorNote: null,
       isCrossDay: false,
       isPendingVerify: historyBasisPending,

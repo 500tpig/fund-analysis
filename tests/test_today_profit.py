@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 from datetime import date
 
+from fund_analysis.fund_data import EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME
 from fund_analysis.web.api_payloads import (
     build_holdings_api_payload,
     build_official_daily_profit_api_payload,
@@ -103,6 +104,61 @@ class ImportedProfitSnapshotTest(unittest.TestCase):
 
 
 class TodayProfitSelectionTest(unittest.TestCase):
+    def test_021011_prior_nav_zero_does_not_count_as_an_estimate(self) -> None:
+        prior_day = "2026-09-07"
+        holdings = [
+            holding("021011", 8000, amount_nav_date=prior_day),
+            holding("007195", 6000, amount_nav_date=prior_day),
+            holding("004103", 10000, amount_nav_date=prior_day),
+        ]
+        flat = estimate(0, previous_nav=1.2, previous_nav_date=prior_day, estimated_nav=1.2)
+        normal = estimate(1, previous_nav=1.2, previous_nav_date=prior_day, estimated_nav=1.212)
+        quotes = {"007195": flat, "004103": normal}
+
+        for source in (EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME):
+            with self.subTest(source=source):
+                bad_quotes = {**quotes, "021011": {**flat, "source": source}}
+                result = payload(holdings, estimates=bad_quotes)
+                rows = {row["code"]: row for row in result["rows"]}
+                row = rows["021011"]
+                self.assertIsNone(row["estimated_status"])
+                self.assertIsNone(row["estimated_nav"])
+                self.assertIsNone(row["estimate_scenario"])
+                self.assertIsNone(row["monitoring_profit"]["amount"])
+                self.assertIsNone(row["today_profit"]["amount"])
+                self.assertFalse(row["session_profit"]["in_session"])
+                self.assertEqual(rows["007195"]["monitoring_profit"]["amount"], 0)
+                summary = result["summary"]["today"]
+                self.assertEqual(summary["quote_coverage"]["count"], 2)
+                self.assertEqual(summary["monitoring"]["estimate"], {
+                    "profit": 100.0, "rate_pct": 0.625, "count": 2, "amount": 16000.0,
+                })
+                self.assertEqual(summary["display_session"]["amount"], 16000.0)
+
+                official = payload(holdings, {"021011": snapshot(TODAY.isoformat(), 0)}, bad_quotes)
+                row_official = next(row for row in official["rows"] if row["code"] == "021011")
+                self.assertEqual(row_official["monitoring_profit"]["kind"], "official_measurement")
+                self.assertEqual(row_official["monitoring_profit"]["amount"], 0)
+                self.assertEqual(row_official["session_profit"]["return_pct"], 0)
+
+                rolled = {
+                    **bad_quotes["021011"], "previous_nav": 1.212, "previous_nav_date": TODAY.isoformat(),
+                }
+                disclosed = payload(
+                    holdings,
+                    {"021011": snapshot(TODAY.isoformat(), 1, latest_nav=1.212)},
+                    {**quotes, "021011": rolled},
+                )
+                row_disclosed = next(row for row in disclosed["rows"] if row["code"] == "021011")
+                self.assertIsNone(row_disclosed["estimated_nav"])
+                self.assertEqual(row_disclosed["monitoring_profit"]["return_pct"], 1)
+                self.assertEqual(disclosed["summary"]["today"]["quote_coverage"]["count"], 2)
+
+                good = payload(holdings, estimates={**quotes, "021011": {**normal, "source": source}})
+                row_good = next(row for row in good["rows"] if row["code"] == "021011")
+                self.assertEqual(row_good["monitoring_profit"]["amount"], 80)
+                self.assertEqual(good["summary"]["today"]["quote_coverage"]["count"], 3)
+
     def test_monitoring_without_amount_date_and_official_switch(self) -> None:
         holdings = [holding("A", 10000, daily_profit=999)]
         quotes = {"A": estimate(2, previous_nav=1, previous_nav_date="2026-09-07", estimated_nav=1.02)}

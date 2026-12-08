@@ -13,10 +13,10 @@ from urllib.parse import urlsplit
 
 from ..fund_data import (
     CHINA_TZ,
-    EASTMONEY_CORE_SOURCE_NAME,
-    TIANTIAN_VALUATION_SOURCE_NAME,
+    DOMESTIC_DATED_ESTIMATE_SOURCES,
     FundIntradayEstimate,
     FundMarketData,
+    is_cdb_carry_forward,
     parse_estimate_datetime,
 )
 from ..holding_nav import calculate_nav_updates, money, nav_return_pct, number, validate_nav_rows
@@ -1104,24 +1104,25 @@ class LocalStorage:
         now = datetime.now().astimezone().isoformat()
         with contextlib.closing(self._get_conn()) as conn, conn:
             existing = conn.execute(
-                "SELECT estimated_at, source FROM fund_intraday_estimates WHERE code = ?",
+                """SELECT estimated_at, source, previous_nav, previous_nav_date, estimated_nav,
+                          estimated_return_pct FROM fund_intraday_estimates WHERE code = ?""",
                 (data.code,),
             ).fetchone()
             if existing is not None:
                 new_at = parse_estimate_datetime(data.estimated_at)
                 old_at = parse_estimate_datetime(existing["estimated_at"])
                 metadata = self.get_fund_metadata(data.code) or {}
-                known_sources = {EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME}
                 if (
                     metadata.get("nav_disclosure_rule") == RULE_CN_SAME_DAY_NIGHT
                     and not is_overseas_estimate(metadata, None)
-                    and data.source in known_sources and existing["source"] in known_sources
+                    and data.source in DOMESTIC_DATED_ESTIMATE_SOURCES
+                    and existing["source"] in DOMESTIC_DATED_ESTIMATE_SOURCES
                 ):
                     new_at = _beijing_quote_time(data.estimated_at)
                     old_at = _beijing_quote_time(existing["estimated_at"])
                 if new_at is None:
                     return
-                if old_at is not None:
+                if old_at is not None and not is_cdb_carry_forward(data.code, dict(existing)):
                     comparable = (new_at.tzinfo is None) == (old_at.tzinfo is None)
                     if comparable and (new_at.tzinfo is not None or data.source == existing["source"]):
                         if new_at < old_at:
@@ -1308,7 +1309,7 @@ class LocalStorage:
         # 只有已确认的境内规则；海外报价不附加猜测的时区或净值日。
         if not allow_same_day_target:
             return None, "source_date_unverified"
-        if estimate.source not in {EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME}:
+        if estimate.source not in DOMESTIC_DATED_ESTIMATE_SOURCES:
             return None, "source_mode_unverified"
         if estimate.payload.get("PTYPE") not in (None, "F"):
             return None, "source_mode_unverified"
@@ -1450,9 +1451,10 @@ class LocalStorage:
             ):
                 sample = dict(row)
                 evidence = json.loads(sample["evidence_json"])
-                if evidence.get("domestic_rule_confirmed") and sample["estimate_source"] in {
-                    EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME,
-                }:
+                if (
+                    evidence.get("domestic_rule_confirmed")
+                    and sample["estimate_source"] in DOMESTIC_DATED_ESTIMATE_SOURCES
+                ):
                     stamp = _beijing_quote_time(evidence["estimated_at"])
                     if stamp is not None:
                         revisions.setdefault((sample["estimate_source"], stamp), []).append(sample)

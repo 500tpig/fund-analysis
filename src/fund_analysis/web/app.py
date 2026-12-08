@@ -23,12 +23,15 @@ from ..portfolio_advisor import (
 )
 from ..collection import collection_slot
 from ..fund_data import (
+    CDB_CURVE_FUND_CODE,
     CHINA_TZ,
     CompositeFundEstimateProvider,
     EastmoneyFundDataProvider,
     FundCurveProvider,
     FundDataFetchError,
     FundSearchHit,
+    fetch_cdb_curve_estimate,
+    is_cdb_carry_forward,
     search_public_funds,
 )
 from ..fund_metadata import RULE_CN_SAME_DAY_NIGHT
@@ -47,6 +50,7 @@ from ..portfolio_analysis import (
     fetch_nav_histories,
 )
 from ..simulation.api import router as simulation_router
+from ..today_profit import assess_estimate_basis
 from .api_payloads import (
     build_data_freshness_api_payload,
     build_holdings_api_payload,
@@ -254,7 +258,8 @@ def _refresh_funds(
     estimate_provider: Any,
 ) -> dict[str, Any]:
     started_at = datetime.now().astimezone().isoformat()
-    today_date = datetime.now(CHINA_TZ).strftime("%Y-%m-%d")
+    today = datetime.now(CHINA_TZ).date()
+    today_date = today.isoformat()
     success_codes: list[str] = []
     estimate_success_codes: list[str] = []
     failures: list[dict[str, str]] = []
@@ -328,10 +333,34 @@ def _refresh_funds(
         batch_estimates = {}
         batch_failures = {code: error for code in codes}
         batch_evidence = {"success_codes_by_source": {}, "failed_codes": codes}
+    successes_by_source: dict[str, list[str]] = {
+        source: [] for source in batch_evidence.get("success_codes_by_source", {})
+    }
     for code in codes:
         estimate = batch_estimates.get(code)
+        save_latest = True
+        if code == CDB_CURVE_FUND_CODE:
+            raw = estimate.to_dict() if estimate else {}
+            save_latest = (
+                not is_cdb_carry_forward(code, raw)
+                and assess_estimate_basis(raw, today=today, metadata=metadata_by_code.get(code))["usable_for_inclusion"]
+            )
+            official = market_data_by_code.get(code)
+            if not save_latest and official is not None:
+                try:
+                    curve = fetch_cdb_curve_estimate(official, as_of=datetime.now(CHINA_TZ))
+                except FundDataFetchError as exc:
+                    batch_evidence["cdb_curve_error"] = str(exc)
+                else:
+                    if curve is not None:
+                        if estimate is not None:
+                            storage.upsert_estimate_daily_sample(
+                                estimate, today_date, allow_same_day_target=code in same_day_nav_codes,
+                            )
+                        estimate, save_latest = curve, True
         if estimate is not None:
-            storage.save_fund_intraday_estimate(estimate)
+            if save_latest:
+                storage.save_fund_intraday_estimate(estimate)
             estimate_date = _date_prefix(estimate.estimated_at)
             storage.upsert_estimate_daily_sample(
                 estimate,
@@ -339,6 +368,7 @@ def _refresh_funds(
                 allow_same_day_target=code in same_day_nav_codes,
             )
             estimate_success_codes.append(code)
+            successes_by_source.setdefault(estimate.source, []).append(code)
             if estimate_date:
                 estimate_dates.append(estimate_date)
         else:
@@ -388,6 +418,8 @@ def _refresh_funds(
         evidence={"failures": holding_nav_failures},
     )
     estimate_evidence = dict(batch_evidence)
+    estimate_evidence["success_codes_by_source"] = successes_by_source
+    estimate_evidence["failed_codes"] = [row["code"] for row in estimate_failures]
     estimate_evidence["failures"] = {
         str(row["code"]): str(row["error"]) for row in estimate_failures
     }

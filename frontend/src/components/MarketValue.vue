@@ -9,6 +9,7 @@ const props = withDefaults(
     state?: ValueState | null
     fallback?: string
     signed?: boolean
+    preserveSmallChanges?: boolean
     toneLevel?: 'strong' | 'muted'
   }>(),
   {
@@ -21,7 +22,9 @@ const props = withDefaults(
 )
 
 function display(): string {
-  if (props.kind === 'percent') return formatPercent(props.value, { signed: props.signed, fallback: props.fallback })
+  if (props.kind === 'percent') return formatPercent(props.value, {
+    signed: props.signed, fallback: props.fallback, preserveSmallChanges: props.preserveSmallChanges,
+  })
   if (props.kind === 'signed-money') return signedMoney(props.value, props.fallback)
   if (props.kind === 'nav') return formatNav(props.value, props.fallback)
   if (props.kind === 'plain') return props.value == null ? props.fallback : String(props.value)

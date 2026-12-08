@@ -3,18 +3,23 @@ from __future__ import annotations
 import contextlib
 
 import asyncio
+import json
 import os
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 
 from fund_analysis.fund_data import (
+    CDB_CURVE_ESTIMATE_SOURCE,
     DEFAULT_PERFORMANCE_BENCHMARK,
     PERFORMANCE_BENCHMARKS,
     FundEstimateBatch,
@@ -823,6 +828,98 @@ class AccuracyApiTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.client.close()
         self.temp_dir.cleanup()
+
+    def test_cdb_curve_replaces_carried_nav_until_official_disclosure(self) -> None:
+        code = "021011"
+        prior, today = "2026-08-31", "2026-09-01"
+        self.storage.add_holding({"code": code, "name": "国开债", "amount": 8000})
+        nav_history = [{"FSRQ": prior, "DWJZ": "1.2000", "LJJZ": "1.2000", "JZZZL": "0", "FHSP": ""}]
+        self.storage.import_nav_baselines({
+            "expected_holdings_sha256": self.storage.holdings_fingerprint(self.storage.get_all_holdings()),
+            "items": [{
+                "code": code, "name": "国开债", "amount": "8000", "holding_profit": "20",
+                "snapshot_date": today, "nav_date": prior, "nav": "1.20", "source": "测试基准",
+                "evidence": {"nav_rows": nav_history, "date_confirmation": "已确认"},
+            }],
+        }, apply=True)
+        raw = replace(
+            estimate(code, estimated_date=today, estimated_time="15:19:00", status="available"),
+            estimated_nav=1.2, estimated_return_pct=0,
+        )
+        self.storage.save_fund_intraday_estimate(raw)
+        market = FakeMarketProvider(nav_date=prior, daily_return_pct=0)
+        market.fetch_unit_nav_history = lambda *_args: nav_history
+        estimates = FakeEstimateProvider(estimated_date=today, status="available")
+        fetch_native = estimates.fetch_many
+
+        def fetch_many(codes):
+            batch = fetch_native(codes)
+            batch.estimates[code] = raw
+            return batch
+
+        estimates.fetch_many = fetch_many
+
+        class Clock(datetime):
+            instant = datetime.fromisoformat(f"{today}T15:20:00+08:00")
+
+            @classmethod
+            def now(cls, tz=None):
+                return cls.instant.astimezone(tz)
+
+        def fetch_curve(request, *, timeout):
+            params = parse_qs(urlsplit(request.full_url).query)
+            self.assertEqual(params["bondType"], ["230101"])
+            historical = params.get("qttndate") == [prior]
+            if historical:
+                self.assertEqual(params["qttntime"], ["16:59"])
+            return BytesIO(json.dumps({"data": {
+                "date": prior if historical else today,
+                "time": "16:59" if historical else "15:08",
+                "data": [["", "", "", "7.0", "", "", "1.6000" if historical else "1.5800"]],
+            }}).encode())
+
+        with (
+            patch("fund_analysis.web.app.datetime", Clock),
+            patch("fund_analysis.web.storage.datetime", Clock),
+            patch("fund_analysis.fund_data.datetime", Clock),
+            patch("fund_analysis.fund_data.urlopen", side_effect=fetch_curve) as upstream,
+            TestClient(create_app(
+                storage=self.storage, market_provider=market, estimate_provider=estimates,
+                market_quote_provider=FakeMarketQuoteProvider(),
+            )) as client,
+        ):
+            refreshed = client.post("/api/funds/refresh")
+            self.assertEqual(refreshed.status_code, 200)
+            self.assertEqual(upstream.call_count, 2)
+            payload = refreshed.json()["monitor"]
+            rows = {row["code"]: row for row in payload["rows"]}
+            self.assertEqual(rows[code]["estimated_at"], f"{today}T15:08+08:00")
+            self.assertEqual(rows[code]["estimated_source"], CDB_CURVE_ESTIMATE_SOURCE)
+            self.assertEqual(rows[code]["monitoring_profit"]["amount"], 9.6)
+            self.assertEqual(rows["110011"]["monitoring_profit"]["amount"], 100)
+            self.assertEqual(payload["summary"]["today"]["monitoring"]["estimate"], {
+                "profit": 109.6, "rate_pct": 0.6089, "count": 2, "amount": 18000,
+            })
+
+            Clock.instant = datetime.fromisoformat(f"{today}T16:00:00+08:00")
+            upstream.side_effect = OSError("curve source down")
+            payload = client.post("/api/funds/refresh").json()["monitor"]
+            row = next(row for row in payload["rows"] if row["code"] == code)
+            self.assertIsNone(row["monitoring_profit"]["amount"])
+            self.assertEqual(self.storage.get_fund_intraday_estimates_by_code()[code]["source"], CDB_CURVE_ESTIMATE_SOURCE)
+
+            Clock.instant = datetime.fromisoformat(f"{today}T20:00:00+08:00")
+            market.nav_date, market.latest_nav, market.daily_return_pct = today, 1.2012, 0.10
+            nav_history.append({"FSRQ": today, "DWJZ": "1.2012", "LJJZ": "1.2012", "JZZZL": "0.10", "FHSP": ""})
+            payload = client.post("/api/funds/refresh").json()["monitor"]
+            row = next(row for row in payload["rows"] if row["code"] == code)
+            self.assertEqual(upstream.call_count, 3)
+            self.assertEqual(row["monitoring_profit"]["kind"], "official_measurement")
+            self.assertEqual(row["today_nav_update"]["verified_profit"], 8)
+            self.assertEqual(row["amount"], 8008)
+            self.assertEqual(row["holding_profit"], 28)
+            self.assertEqual(row["accuracy"]["sample_count"], 1)
+            self.assertEqual(row["accuracy"]["recent_samples"][0]["error_pct_points"], 0.02)
 
     def test_funds_response_rows_include_accuracy_field(self) -> None:
         response = self.client.get("/api/funds")

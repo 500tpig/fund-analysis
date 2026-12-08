@@ -46,11 +46,12 @@ export function signedCompactMoney(value: number | null | undefined, fallback = 
 
 export function formatPercent(
   value: number | null | undefined,
-  options: { signed?: boolean; fallback?: string } = {},
+  options: { signed?: boolean; fallback?: string; preserveSmallChanges?: boolean } = {},
 ): string {
   if (value === null || value === undefined) return options.fallback ?? '—'
   const sign = (options.signed ?? true) && value > 0 ? '+' : ''
-  return `${sign}${value.toFixed(2)}%`
+  const digits = options.preserveSmallChanges && value !== 0 && Math.abs(value) < 0.005 ? 4 : 2
+  return `${sign}${value.toFixed(digits)}%`
 }
 
 /** 净值统一 4 位小数，同列小数点对齐（与曲线读数的 toFixed(4) 一致）。 */
