@@ -34,9 +34,10 @@
   生产主库零 schema 变更；发布前后主库（19 只、`112,527.97` 元）与模拟库业务指纹、`integrity_check` 及模拟库 SHA-256 均一致，
   `/var/lib/fund-analysis/portfolio_analysis.db` 保持延迟创建未落盘，三个 systemd 单元均为 `active`。
   同日 17:38 发布「今日已更新收益」与基金行状态标记（`20261202-nav-updates-2`），主库新增 `fund_nav_updates`，发布前备份为 `backups/pre-20261202-nav-updates-2.db`。
-  同日 20:14 基于 `20261202-nav-updates-2` 增量发布估值页减法改版与确定性分层 `20261202-valuation-ui-1`（不含本地未上线的阶段 8–10 模拟 AI 与 `market_linkage`，主库零 schema 变更），当前 `current` 为 `20261202-valuation-ui-1`，`previous` 为 `20261202-nav-updates-2`，发布前备份为 `backups/pre-20261202-valuation-ui-1.db`。
-  线上估值页与 `/api/funds` 新字段（`nav_updates.{expected_count,awaiting_count,by_nav_date}`、`basis_pending_count`、`retroactive_verifications`、`today_nav_update`）验证通过；主库与备份 `integrity_check` 均为 `ok`，业务计数一致（19 只持仓、333 条日记录、14 条今日净值更新），模拟库 SHA-256（`50a888ed…`）一致，Web 与两个 timer 均为 `active`。发布目录保留前端源码与锁文件，可直接作为下次发布基线。
-  未完成项：手机真机验收（组合分析 + 操作日记）、首笔支付宝成交后的凭证对账、公开证据自动取证、真实模型接入与付费预算（当前为零费用本地规则替身）、
+  同日 20:14 基于 `20261202-nav-updates-2` 增量发布估值页减法改版与确定性分层 `20261202-valuation-ui-1`（主库零 schema 变更）。
+  2026-12-09 经用户确认基于 `20261202-valuation-ui-1` 增量发布阶段 12「行情关联上线」`20261209-market-linkage-1`，并于同日 11:23 经确认增量发布评审修复补丁 `20261209-market-linkage-2`（合入银行间债市调休日历 `CALENDAR_CN_INTERBANK`、银行间午间/尾盘 15 分钟与美股收盘后补采槽、收盘后旧报价不洗白判定及两页统一北京时间口径；严格排除本地未上线的阶段 8–10 模拟 AI 与 `021011` 国开债曲线估算，主库零 schema 变更）。当前 `current` 为 `20261209-market-linkage-2`，`previous` 为 `20261209-market-linkage-1`，发布前备份为 `backups/pre-20261209-market-linkage-2.db`。
+  生产手动采集与 10:35／10:40 两轮定时采集及补丁后手动采集均 17/17 零失败；主库与备份 `integrity_check` 均为 `ok`，发布前后 19 只持仓逐行指纹（`bcf46bd0…`）、`holding_nav_daily`（379 条）与模拟库 SHA-256（`c0849b1c…`）均一致，`/var/lib/fund-analysis/portfolio_analysis.db` 保持延迟创建未落盘，Web 与两个 timer 均为 `active`；SSH 隧道 390×844 / 1440×900 浏览器验收通过。详见 `docs/evidence/stage12-market-linkage-20261209/README.md`。
+  未完成项：手机真机验收（估值页行情筛选／全部关联抽屉 + 组合分析 + 操作日记）、首笔支付宝成交后的凭证对账、公开证据自动取证、真实模型接入与付费预算（当前为零费用本地规则替身）、
   阶段 7 的 2027 年 A 股休市日历。
   历史净值基准发布记录见 `docs/holding-nav-rollout.md`。本批不改变阶段 7 或阶段 8–10 外部模型授权。
 - 当前路线先完成模拟规则、账本与固定策略，再接 AI；阶段编号与依赖以 roadmap 为准。
