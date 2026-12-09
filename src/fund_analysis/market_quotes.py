@@ -914,6 +914,9 @@ def _calendar_close_time(calendar: str, current_date: date) -> MarketCloseTime |
         return None
 
 
+SESSION_LABEL_CLOSE_TIME_UNVERIFIED = "收盘时间待核实"
+
+
 def _equity_session(
     clock: time,
     close_info: MarketCloseTime | None,
@@ -943,7 +946,7 @@ def _equity_session(
             return "trading", "交易中"
     if close_info.status == CLOSE_STATUS_UNVERIFIED and clock >= close_at:
         if close_info.regular_close_time is None or clock < close_info.regular_close_time:
-            return "unknown", "收盘时间待核实"
+            return "unknown", SESSION_LABEL_CLOSE_TIME_UNVERIFIED
     return "closed", "已收盘"
 
 
@@ -1122,6 +1125,20 @@ def _stale_reason(
         if quoted_at is None or current.astimezone(timezone.utc) - quoted_at.astimezone(timezone.utc) > timedelta(minutes=20):
             return "行情超过 20 分钟未更新"
     if session_status in {"closed", "break"}:
+        if spec.symbol == "AU9999":
+            local = current.astimezone(ZoneInfo("Asia/Shanghai"))
+            try:
+                expected = get_latest_trading_day(
+                    CALENDAR_CN_STOCK,
+                    local.date(),
+                    include_today=session_status == "break" or local.time() >= time(15, 30),
+                )
+            except ValueError:
+                return None
+            trade_date = str(row.get("trade_date") or "").strip()[:10]
+            if not trade_date or trade_date < expected.isoformat():
+                return f"报价日早于最近交易日 {expected.isoformat()}"
+            return None
         if spec.symbol in CN_EQUITY_SYMBOLS:
             calendar = CALENDAR_CN_STOCK
         elif spec.symbol in HK_EQUITY_SYMBOLS:
@@ -1231,6 +1248,11 @@ def build_market_quotes_payload(
                 "status": status,
                 "session_status": session_status,
                 "session_label": session_label,
+                "session_reason": (
+                    CLOSE_STATUS_UNVERIFIED
+                    if session_label == SESSION_LABEL_CLOSE_TIME_UNVERIFIED
+                    else "calendar_unknown"
+                ) if session_status == "unknown" else None,
                 "warning": failure or stale_msg,
             }
         )

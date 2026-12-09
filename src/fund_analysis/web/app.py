@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 import threading
 from datetime import date, datetime
 from math import isfinite
@@ -9,7 +10,7 @@ from typing import Any, Mapping, Sequence
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..ai_analysis.api import PREFIX as ANALYSIS_API_PREFIX, router as analysis_router
@@ -19,6 +20,7 @@ from ..ai_analysis.service import AnalysisService
 from ..portfolio_advisor import (
     PREFIX as PORTFOLIO_ANALYSIS_PREFIX,
     PortfolioAnalysisService,
+    resolve_portfolio_db_path,
     router as portfolio_analysis_router,
 )
 from ..collection import collection_slot
@@ -936,15 +938,21 @@ def create_app(
         or (analysis_service is not None and comparison.analysis.records_db != analysis_service.records_db)
     ):
         raise ValueError("策略对照需要共用隔离行情和预算")
+    portfolio_sim_db = simulation_service.store.path if simulation_service is not None else simulation_db_path
     if portfolio_analysis_service is not None:
         if portfolio_analysis_service.main_db_path != resolved_main_db:
             raise ValueError("组合分析服务需要使用与当前应用相同的主库路径")
+        resolve_portfolio_db_path(
+            resolved_main_db,
+            explicit_path=portfolio_analysis_service.portfolio_db_path,
+            simulation_db_path=portfolio_sim_db,
+        )
         resolved_portfolio_service = portfolio_analysis_service
     else:
         resolved_portfolio_service = PortfolioAnalysisService(
             resolved_main_db,
             portfolio_db_path=portfolio_analysis_db_path,
-            simulation_db_path=simulation_db_path,
+            simulation_db_path=portfolio_sim_db,
         )
     web_app = FastAPI(title="基金估值")
 
@@ -987,7 +995,13 @@ def create_app(
                     content={"detail": "Cross-origin write request forbidden"},
                     headers={"Cache-Control": "no-store"} if protected_private else None,
                 )
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            if not protected_portfolio:
+                raise
+            logging.getLogger(__name__).exception("Private portfolio request failed")
+            response = PlainTextResponse("Internal Server Error", status_code=500)
         if protected_private:
             response.headers["Cache-Control"] = "no-store"
         return response

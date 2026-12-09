@@ -10,16 +10,19 @@ import os
 import sqlite3
 import threading
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
 from ..simulation.rules import SHANGHAI
+from ..simulation.store import DEFAULT_SIMULATION_DB_PATH, SIMULATION_DB_ENV
+from ..today_profit import beijing_now
+from .daily_brief import build_daily_brief
 from .engine import evaluate_portfolio_plan
 from .models import FundingProfileInput, GenerateReportInput, empty_profile_payload
 from .public_catalog import DEFAULT_PUBLIC_CATALOG, PublicCatalog, build_public_evidence_bundle
-from .readonly_main_db import read_main_db_snapshot
+from .readonly_main_db import read_daily_brief_check, read_main_db_snapshot
 from .stub_model import (
     LOCAL_STUB_LABEL,
     LOCAL_STUB_MODEL_NAME,
@@ -57,6 +60,16 @@ CREATE TABLE IF NOT EXISTS portfolio_reports (
     report_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_portfolio_reports_created ON portfolio_reports(created_at DESC);
+CREATE TABLE IF NOT EXISTS daily_brief_reports (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    request_hash TEXT NOT NULL,
+    as_of TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    fund_count INTEGER NOT NULL,
+    report_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_daily_brief_reports_as_of ON daily_brief_reports(as_of DESC);
 """
 
 
@@ -102,10 +115,16 @@ def resolve_portfolio_db_path(
         else:
             candidate = (main_resolved.parent / DEFAULT_PORTFOLIO_DB_NAME).resolve()
 
-    if candidate == main_resolved:
-        raise ValueError("组合分析私有库不能与真实持仓主库指向同一文件")
-    if simulation_db_path is not None and candidate == Path(simulation_db_path).resolve():
-        raise ValueError("组合分析私有库不能与模拟账本库指向同一文件")
+    simulation_resolved = Path(
+        simulation_db_path or os.environ.get(SIMULATION_DB_ENV) or DEFAULT_SIMULATION_DB_PATH
+    ).expanduser().resolve()
+    for protected, label in ((main_resolved, "真实持仓主库"), (simulation_resolved, "模拟账本库")):
+        same_file = candidate.exists() and protected.exists() and candidate.samefile(protected)
+        sidecar = candidate.parent == protected.parent and candidate.name in {
+            protected.name + suffix for suffix in ("-wal", "-shm", "-journal")
+        }
+        if candidate == protected or same_file or sidecar:
+            raise ValueError(f"组合分析私有库不能指向{label}或其 SQLite 辅助文件")
     return candidate
 
 
@@ -207,6 +226,66 @@ class PortfolioAnalysisService:
                 "exists": True,
                 "updated_at": row["updated_at"],
             }
+
+    @contextlib.contextmanager
+    def _read_daily_briefs(self) -> Iterator[sqlite3.Connection | None]:
+        conn = self._connect_readonly_if_exists()
+        if conn is None:
+            yield None
+            return
+        with contextlib.closing(conn):
+            exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'daily_brief_reports'"
+            ).fetchone()
+            yield conn if exists else None
+
+    def list_daily_briefs(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        with self._read_daily_briefs() as conn:
+            if conn is None:
+                return []
+            return [dict(row) for row in conn.execute(
+                """SELECT id, as_of, scope, fund_count FROM daily_brief_reports
+                   ORDER BY as_of DESC, rowid DESC LIMIT ?""",
+                (max(1, min(limit, 200)),),
+            )]
+
+    def get_daily_brief(self, report_id: str) -> dict[str, Any]:
+        with self._read_daily_briefs() as conn:
+            row = conn.execute(
+                "SELECT report_json FROM daily_brief_reports WHERE id = ?", (report_id,),
+            ).fetchone() if conn is not None else None
+        if row is None:
+            raise PortfolioNotFoundError("找不到这份分析报告")
+        report = json.loads(row["report_json"])
+        return {
+            **report,
+            "post_hoc_check": read_daily_brief_check(self.main_db_path, report, now=self.clock()),
+        }
+
+    def generate_daily_brief(self, idempotency_key: str, codes: list[str] | None) -> dict[str, Any]:
+        codes = sorted(set(codes)) if codes is not None else None
+        req_hash = _sha256_json({"fund_codes": codes})
+        lookup = "SELECT request_hash, report_json FROM daily_brief_reports WHERE idempotency_key = ?"
+        with self._read_daily_briefs() as conn:
+            existing = conn.execute(lookup, (idempotency_key,)).fetchone() if conn is not None else None
+        if existing is None:
+            as_of = beijing_now(self.clock())
+            snapshot = read_main_db_snapshot(self.main_db_path, now=as_of, include_brief_evidence=True)
+            report = {"id": f"brief_{uuid.uuid4().hex}", **build_daily_brief(snapshot, codes, as_of)}
+            with self._lock, contextlib.closing(self._connect_write()) as conn:
+                # The unique key resolves simultaneous requests across workers.
+                conn.execute(
+                    """INSERT INTO daily_brief_reports
+                       (id, idempotency_key, request_hash, as_of, scope, fund_count, report_json)
+                       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(idempotency_key) DO NOTHING""",
+                    (report["id"], idempotency_key, req_hash, report["as_of"],
+                     report["scope"], len(report["funds"]), _encode(report)),
+                )
+                existing = conn.execute(lookup, (idempotency_key,)).fetchone()
+        assert existing is not None
+        if existing["request_hash"] != req_hash:
+            raise PortfolioConflictError("同一 Idempotency-Key 不能用于不同参数的分析请求")
+        return json.loads(existing["report_json"])
 
     def save_profile(self, payload: FundingProfileInput) -> dict[str, Any]:
         now_text = _utc_text(self.clock())

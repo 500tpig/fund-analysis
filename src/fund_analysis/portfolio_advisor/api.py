@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Header, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from .models import FundingProfileInput, GenerateReportInput
 from .service import (
@@ -25,6 +26,13 @@ IdempotencyKey = Annotated[
         alias="Idempotency-Key",
     ),
 ]
+FundCode = Annotated[str, Field(pattern=r"^[0-9]{6}$")]
+
+
+class GenerateDailyBriefInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fund_codes: list[FundCode] | None = Field(default=None, min_length=1)
 
 
 def _service(request: Request) -> PortfolioAnalysisService:
@@ -69,5 +77,32 @@ def create_report(
 def get_report(request: Request, report_id: str):
     try:
         return _service(request).get_report(report_id)
+    except PortfolioNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/daily-brief/reports")
+def list_daily_briefs(request: Request):
+    return {"items": _service(request).list_daily_briefs()}
+
+
+@router.post("/daily-brief/reports")
+def generate_daily_brief(
+    request: Request,
+    key: IdempotencyKey,
+    payload: GenerateDailyBriefInput | None = Body(default=None),
+):
+    try:
+        return _service(request).generate_daily_brief(key, payload.fund_codes if payload else None)
+    except PortfolioConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/daily-brief/reports/{report_id}")
+def get_daily_brief(request: Request, report_id: str):
+    try:
+        return _service(request).get_daily_brief(report_id)
     except PortfolioNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

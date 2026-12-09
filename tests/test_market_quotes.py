@@ -954,3 +954,37 @@ class Stage12AdditionalQuotesTest(unittest.TestCase):
         early_old = [{"symbol": "SPX", "trade_date": "2026-12-24", "quoted_at": "2026-12-24T12:00:00-05:00", "last_price": 7240.0}]
         early_after = build_market_quotes_payload(early_old, [], now=datetime(2026, 12, 24, 14, 0, tzinfo=ny))
         self.assertEqual(next(i for i in early_after["items"] if i["symbol"] == "SPX")["status"], "stale")
+
+    def test_gold_stale_during_break_or_close_and_structured_session_reason(self) -> None:
+        shanghai = ZoneInfo("Asia/Shanghai")
+        old_gold = [{"symbol": "AU9999", "trade_date": "2026-11-27", "quoted_at": "2026-11-27T15:30:00+08:00", "last_price": 900.0}]
+        lunch = build_market_quotes_payload(old_gold, [], now=datetime(2026, 12, 2, 11, 45, tzinfo=shanghai))
+        gold_lunch = next(i for i in lunch["items"] if i["symbol"] == "AU9999")
+        self.assertEqual(gold_lunch["status"], "stale")
+        self.assertIsNone(gold_lunch["session_reason"])
+
+        after_close = build_market_quotes_payload(
+            [{"symbol": "AU9999", "trade_date": "2026-12-01", "quoted_at": "2026-12-01T15:30:00+08:00", "last_price": 900.0}],
+            [],
+            now=datetime(2026, 12, 2, 16, 0, tzinfo=shanghai),
+        )
+        self.assertEqual(next(i for i in after_close["items"] if i["symbol"] == "AU9999")["status"], "stale")
+
+        same_day = build_market_quotes_payload(
+            [{"symbol": "AU9999", "trade_date": "2026-12-02", "quoted_at": "2026-12-02T11:30:00+08:00", "last_price": 905.0}],
+            [],
+            now=datetime(2026, 12, 2, 11, 45, tzinfo=shanghai),
+        )
+        self.assertEqual(next(i for i in same_day["items"] if i["symbol"] == "AU9999")["status"], "fresh")
+
+        future = build_market_quotes_payload([], [], now=datetime(2027, 1, 4, 14, 30, tzinfo=shanghai))
+        ndx_future = next(i for i in future["items"] if i["symbol"] == "NDX")
+        self.assertEqual((ndx_future["session_status"], ndx_future["session_reason"]), ("unknown", "calendar_unknown"))
+
+        with mock.patch.dict(UNVERIFIED_EARLY_CLOSES[CALENDAR_HK_STOCK], {"2026-12-23": time(12)}):
+            unverified = build_market_quotes_payload([], [], now=datetime(2026, 12, 23, 12, 30, tzinfo=shanghai))
+        hsi_unverified = next(i for i in unverified["items"] if i["symbol"] == "HSI")
+        self.assertEqual(
+            (hsi_unverified["session_status"], hsi_unverified["session_reason"]),
+            ("unknown", "close_time_unverified"),
+        )

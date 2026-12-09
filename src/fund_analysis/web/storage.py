@@ -19,7 +19,15 @@ from ..fund_data import (
     is_cdb_carry_forward,
     parse_estimate_datetime,
 )
-from ..holding_nav import calculate_nav_updates, money, nav_return_pct, number, validate_nav_rows
+from ..holding_nav import (
+    calculate_nav_updates,
+    money,
+    nav_return_pct,
+    number,
+    read_fund_nav_updates,
+    read_retroactive_verifications,
+    validate_nav_rows,
+)
 from ..fund_metadata import INITIAL_FUND_METADATA, RULE_CN_SAME_DAY_NIGHT, FundMetadata
 from ..market_quotes import MarketQuote
 from ..models import PortfolioHolding
@@ -443,54 +451,11 @@ class LocalStorage:
 
     def get_fund_nav_updates(self, day: date) -> list[dict[str, Any]]:
         with contextlib.closing(self._get_conn()) as conn:
-            return [dict(row) for row in conn.execute("""
-                SELECT u.code, u.nav_date, u.first_seen_at, (
-                    SELECT d.daily_profit FROM holding_nav_daily d
-                    JOIN holding_nav_baselines b ON b.id = d.baseline_id
-                    JOIN holdings h ON h.id = b.holding_id AND h.code = b.code
-                    WHERE b.code = u.code AND b.invalidated_at IS NULL AND d.nav_date = u.nav_date
-                    ORDER BY b.id DESC LIMIT 1
-                ) AS profit, (
-                    SELECT d.return_pct FROM holding_nav_daily d
-                    JOIN holding_nav_baselines b ON b.id = d.baseline_id
-                    JOIN holdings h ON h.id = b.holding_id AND h.code = b.code
-                    WHERE b.code = u.code AND b.invalidated_at IS NULL AND d.nav_date = u.nav_date
-                    ORDER BY b.id DESC LIMIT 1
-                ) AS verified_return_pct
-                FROM fund_nav_updates u WHERE u.first_seen_at >= ? AND u.first_seen_at < ?
-                """, (day.isoformat(), (day + timedelta(days=1)).isoformat()))]
+            return read_fund_nav_updates(conn, day)
 
     def get_retroactive_verifications(self, day: date) -> list[dict[str, Any]]:
-        """返回今日完成核对、但净值首次收到日早于今日的跨日补核对记录。"""
         with contextlib.closing(self._get_conn()) as conn:
-            rows = conn.execute("""
-                SELECT b.code, d.nav_date, u.first_seen_at, d.updated_at AS verified_at, d.daily_profit AS profit
-                FROM holding_nav_daily d
-                JOIN holding_nav_baselines b ON b.id = d.baseline_id
-                JOIN holdings h ON h.id = b.holding_id AND h.code = b.code
-                JOIN fund_nav_updates u ON u.code = b.code AND u.nav_date = d.nav_date
-                WHERE b.invalidated_at IS NULL AND b.status = 'ready' AND u.first_seen_at < ?
-                ORDER BY d.nav_date DESC, b.code ASC
-                """, (day.isoformat(),)).fetchall()
-        results: list[dict[str, Any]] = []
-        for row in rows:
-            verified_raw = str(row["verified_at"] or "").strip()
-            if not verified_raw:
-                continue
-            try:
-                verified_day = datetime.fromisoformat(verified_raw.replace("Z", "+00:00")).astimezone(CHINA_TZ).date()
-            except ValueError:
-                continue
-            if verified_day != day:
-                continue
-            results.append({
-                "code": str(row["code"]),
-                "nav_date": str(row["nav_date"]),
-                "first_seen_date": str(row["first_seen_at"] or "")[:10] or None,
-                "verified_at": verified_raw,
-                "profit": str(row["profit"]),
-            })
-        return results
+            return read_retroactive_verifications(conn, day)
 
     @staticmethod
     def _record_unit_nav(conn: sqlite3.Connection, code: str, day: str, nav: Any,

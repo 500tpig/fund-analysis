@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import contextlib
 import sqlite3
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..holding_nav import money, number
+from ..holding_nav import money, number, read_fund_nav_updates, read_retroactive_verifications
 from ..market_quotes import build_market_quotes_payload
 from ..portfolio_analysis import build_portfolio_analysis
 from ..today_profit import beijing_now, beijing_today
@@ -24,11 +25,33 @@ from ..web.api_payloads import (
     snapshot_failures_from_runs,
 )
 
+from .daily_brief import post_hoc_check, read_brief_nav_evidence
+
 try:
     from ..market_linkage import build_portfolio_market_linkage, build_row_market_linkage
 except ImportError:  # pragma: no cover - production baseline without market_linkage
     build_portfolio_market_linkage = None  # type: ignore[assignment]
     build_row_market_linkage = None  # type: ignore[assignment]
+
+
+@contextlib.contextmanager
+def _read_transaction(path: Path) -> Iterator[sqlite3.Connection]:
+    with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
+        conn.execute("BEGIN")
+        try:
+            yield conn
+        finally:
+            conn.execute("ROLLBACK")
+
+
+def read_daily_brief_check(main_db_path: Path, report: dict[str, Any], *, now: datetime) -> list[dict[str, Any]]:
+    today = beijing_today(now).isoformat()
+    if not main_db_path.exists():
+        return post_hoc_check(None, set(), report, today)
+    with _read_transaction(main_db_path) as conn:
+        return post_hoc_check(conn, _existing_tables(conn), report, today)
 
 
 def _existing_tables(conn: sqlite3.Connection) -> set[str]:
@@ -160,6 +183,7 @@ def read_main_db_snapshot(
     main_db_path: Path,
     *,
     now: datetime,
+    include_brief_evidence: bool = False,
 ) -> dict[str, Any]:
     """Freeze a point-in-time read-only view of holdings, quotes, metadata, and operations."""
     as_of = beijing_now(now)
@@ -186,82 +210,86 @@ def read_main_db_snapshot(
             "metadata_by_code": {},
             "personal_operations": [],
             "latest_runs": [],
+            "brief_nav_evidence": {},
+            "nav_updates": [],
         }
 
-    uri = f"{resolved.as_uri()}?mode=ro"
-    with contextlib.closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as conn:
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only = ON")
-        conn.execute("BEGIN")
-        try:
-            tables = _existing_tables(conn)
-            latest_runs = _read_latest_runs(conn, tables)
-            all_holdings = _read_valuation_holdings(conn, tables)
-            market_snapshots = (
-                {
-                    str(row["code"]): dict(row)
-                    for row in conn.execute("SELECT * FROM fund_market_snapshots ORDER BY code")
-                }
-                if "fund_market_snapshots" in tables
-                else {}
-            )
-            estimates_by_code = (
-                {
-                    str(row["code"]): dict(row)
-                    for row in conn.execute("SELECT * FROM fund_intraday_estimates ORDER BY code")
-                }
-                if "fund_intraday_estimates" in tables
-                else {}
-            )
-            estimate_sources_by_code = {
-                code: str(est.get("source") or "").strip()
-                for code, est in estimates_by_code.items()
-                if str(est.get("source") or "").strip()
+    with _read_transaction(resolved) as conn:
+        tables = _existing_tables(conn)
+        latest_runs = _read_latest_runs(conn, tables)
+        all_holdings = _read_valuation_holdings(conn, tables)
+        market_snapshots = (
+            {
+                str(row["code"]): dict(row)
+                for row in conn.execute("SELECT * FROM fund_market_snapshots ORDER BY code")
             }
-            accuracy_by_code = _read_accuracy_summaries(conn, tables, estimate_sources_by_code)
-            metadata_by_code = (
-                {
-                    str(row["code"]): dict(row)
-                    for row in conn.execute(
-                        """SELECT code, name, fund_type, fund_type_label, market, calendar,
-                                  nav_disclosure_rule, benchmark_name, benchmark_code,
-                                  source_url, verified_at, created_at, updated_at
-                           FROM fund_valuation_profiles"""
-                    )
-                }
-                if "fund_valuation_profiles" in tables
-                else {}
-            )
-            official_daily_profits = (
-                {
-                    (str(row["code"]), str(row["nav_date"])): dict(row)
-                    for row in conn.execute(
-                        """SELECT code, nav_date, holding_amount, official_nav,
-                                  official_return_pct, profit_amount, source,
-                                  recorded_at, updated_at
-                           FROM fund_official_daily_profit ORDER BY nav_date ASC"""
-                    )
-                }
-                if "fund_official_daily_profit" in tables
-                else {}
-            )
-            quote_rows = (
-                [dict(row) for row in conn.execute("SELECT * FROM market_quote_snapshots ORDER BY symbol")]
-                if "market_quote_snapshots" in tables
-                else []
-            )
-            operations = (
-                [
-                    dict(row)
-                    for row in conn.execute(
-                        "SELECT * FROM personal_operations ORDER BY created_at DESC, id DESC LIMIT 100"
-                    )
-                ]
-                if "personal_operations" in tables
-                else []
-            )
-        finally:
-            conn.execute("ROLLBACK")
+            if "fund_market_snapshots" in tables
+            else {}
+        )
+        estimates_by_code = (
+            {
+                str(row["code"]): dict(row)
+                for row in conn.execute("SELECT * FROM fund_intraday_estimates ORDER BY code")
+            }
+            if "fund_intraday_estimates" in tables
+            else {}
+        )
+        estimate_sources_by_code = {
+            code: str(est.get("source") or "").strip()
+            for code, est in estimates_by_code.items()
+            if str(est.get("source") or "").strip()
+        }
+        accuracy_by_code = _read_accuracy_summaries(conn, tables, estimate_sources_by_code)
+        metadata_by_code = (
+            {
+                str(row["code"]): dict(row)
+                for row in conn.execute(
+                    """SELECT code, name, fund_type, fund_type_label, market, calendar,
+                              nav_disclosure_rule, benchmark_name, benchmark_code,
+                              source_url, verified_at, created_at, updated_at
+                       FROM fund_valuation_profiles"""
+                )
+            }
+            if "fund_valuation_profiles" in tables
+            else {}
+        )
+        official_daily_profits = (
+            {
+                (str(row["code"]), str(row["nav_date"])): dict(row)
+                for row in conn.execute(
+                    """SELECT code, nav_date, holding_amount, official_nav,
+                              official_return_pct, profit_amount, source,
+                              recorded_at, updated_at
+                       FROM fund_official_daily_profit ORDER BY nav_date ASC"""
+                )
+            }
+            if "fund_official_daily_profit" in tables
+            else {}
+        )
+        quote_rows = (
+            [dict(row) for row in conn.execute("SELECT * FROM market_quote_snapshots ORDER BY symbol")]
+            if "market_quote_snapshots" in tables
+            else []
+        )
+        operations = (
+            [
+                dict(row)
+                for row in conn.execute(
+                    "SELECT * FROM personal_operations ORDER BY created_at DESC, id DESC LIMIT 100"
+                )
+            ]
+            if "personal_operations" in tables
+            else []
+        )
+        nav_updates = []
+        retroactive_verifications = []
+        if {"fund_nav_updates", "holding_nav_baselines", "holding_nav_daily", "holdings"} <= tables:
+            nav_updates = read_fund_nav_updates(conn, today)
+            retroactive_verifications = read_retroactive_verifications(conn, today)
+        brief_nav_evidence = (
+            read_brief_nav_evidence(conn, tables, all_holdings, metadata_by_code, as_of)
+            if include_brief_evidence else {}
+        )
 
     payload = build_holdings_api_payload(
         all_holdings,
@@ -272,6 +300,8 @@ def read_main_db_snapshot(
         accuracy_by_code=accuracy_by_code,
         metadata_by_code=metadata_by_code,
         official_daily_profits_by_code=official_daily_profits,
+        nav_updates=nav_updates,
+        retroactive_verifications=retroactive_verifications,
         today=today,
         as_of=as_of,
     )
@@ -296,4 +326,6 @@ def read_main_db_snapshot(
         "metadata_by_code": metadata_by_code,
         "personal_operations": operations,
         "latest_runs": latest_runs,
+        "brief_nav_evidence": brief_nav_evidence,
+        "nav_updates": nav_updates,
     }
