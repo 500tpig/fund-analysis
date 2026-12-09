@@ -7,61 +7,33 @@ evaluated strictly inside this private backend module.
 
 from __future__ import annotations
 
-import calendar
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Mapping, Sequence
 
 from ..simulation.rules import SHANGHAI
-from ..trading_calendar import CALENDAR_CN_STOCK, SUPPORTED_CALENDAR_YEARS, is_trading_day
-
-ZERO = Decimal("0")
-CENT = Decimal("0.01")
-
-
-def _d(value: Any) -> Decimal | None:
-    if value is None or value == "" or isinstance(value, bool):
-        return None
-    try:
-        val = value if isinstance(value, Decimal) else Decimal(str(value))
-    except Exception:
-        return None
-    return val if val.is_finite() else None
-
-
-def _money(value: Decimal | None) -> str | None:
-    if value is None:
-        return None
-    return format(value.quantize(CENT, rounding=ROUND_HALF_UP), ".2f")
+from .cash_ledger import (
+    CENT,
+    ZERO,
+    FlowEntry,
+    build_cash_ledger,
+    d_val as _d,
+    estimate_confirm_date,
+    expand_cash_events,
+    expand_recurring_flows,
+    format_yuan as _format_yuan,
+    money_str as _money,
+    month_end as _month_end,
+    resolve_buy_action_timing,
+    resolve_first_valid_trade_day,
+    simulate_five_scenarios,
+)
 
 
 def _pct(part: Decimal, total: Decimal) -> str | None:
     if total <= ZERO:
         return None
     return format((part * Decimal("100") / total).quantize(CENT, rounding=ROUND_HALF_UP), ".2f")
-
-
-def _month_end(day: date) -> date:
-    last = calendar.monthrange(day.year, day.month)[1]
-    return date(day.year, day.month, last)
-
-
-def _format_yuan(value: Decimal | None) -> str:
-    if value is None:
-        return "未知"
-    return f"{value.quantize(CENT, rounding=ROUND_HALF_UP):,.2f} 元"
-
-
-@dataclass(frozen=True)
-class FlowEntry:
-    day: date
-    direction: str  # inflow | outflow
-    amount: Decimal
-    category: str
-    label: str
-    is_pending_arrival: bool = False
-    fund_code: str | None = None
 
 
 def _expand_recurring_flows(
@@ -73,110 +45,14 @@ def _expand_recurring_flows(
     amount_override: Decimal | None,
     gaps: list[dict[str, Any]],
 ) -> tuple[list[FlowEntry], Decimal]:
-    """Expand one recurring plan into dated outflow entries.
-
-    Returns (flows, today_deducted_from_starting_adjustment_total).
-    """
-    status = str(plan.get("status") or "active")
-    if status == "paused":
-        return [], ZERO
-    base_amount = amount_override if amount_override is not None else (_d(plan.get("amount")) or ZERO)
-    if base_amount <= ZERO:
-        return [], ZERO
-
-    plan_start = date.fromisoformat(plan["start_date"]) if plan.get("start_date") else start_day
-    plan_end = date.fromisoformat(plan["end_date"]) if plan.get("end_date") else end_day
-    window_start = max(start_day, plan_start)
-    window_end = min(end_day, plan_end)
-    if window_start > window_end:
-        return [], ZERO
-
-    freq = str(plan.get("frequency") or "daily_trading")
-    cal_name = str(plan.get("calendar") or CALENDAR_CN_STOCK)
-    fund_code = str(plan.get("fund_code") or "")
-    fund_name = str(plan.get("fund_name") or fund_code)
-    occupied_today = _d(plan.get("today_occupied_amount")) or ZERO
-    today_included = bool(plan.get("today_included_in_starting_cash", True))
-
-    if freq == "period_remaining":
-        return [
-            FlowEntry(
-                day=window_start,
-                direction="outflow",
-                amount=base_amount,
-                category="recurring",
-                label=f"{fund_code} {fund_name} 本期其余定投",
-                fund_code=fund_code,
-            )
-        ], ZERO
-
-    days: list[date] = []
-    cur = window_start
-    calendar_unknown_hit = False
-    target_weekday = int(plan.get("weekday") or plan_start.isoweekday())
-    target_dom = int(plan.get("day_of_month") or plan_start.day)
-
-    while cur <= window_end:
-        cur_iso = cur.isoformat()
-        if cur_iso in closed_dates:
-            cur += timedelta(days=1)
-            continue
-        if freq == "daily_calendar":
-            days.append(cur)
-        elif freq == "daily_trading":
-            if cur.year not in SUPPORTED_CALENDAR_YEARS:
-                calendar_unknown_hit = True
-            elif is_trading_day(cal_name, cur):
-                days.append(cur)
-        elif freq in {"weekly", "biweekly"}:
-            weeks_diff = (cur - plan_start).days // 7
-            step_ok = True if freq == "weekly" else (weeks_diff % 2 == 0)
-            if cur.isoweekday() == target_weekday and step_ok:
-                if cur.year not in SUPPORTED_CALENDAR_YEARS:
-                    calendar_unknown_hit = True
-                elif is_trading_day(cal_name, cur):
-                    days.append(cur)
-        elif freq == "monthly":
-            last_day = calendar.monthrange(cur.year, cur.month)[1]
-            if cur.day == min(target_dom, last_day):
-                if cur.year not in SUPPORTED_CALENDAR_YEARS:
-                    calendar_unknown_hit = True
-                elif is_trading_day(cal_name, cur):
-                    days.append(cur)
-        cur += timedelta(days=1)
-
-    if calendar_unknown_hit:
-        gaps.append(
-            {
-                "code": "calendar_unknown",
-                "fund_code": fund_code,
-                "severity": "warning",
-                "label": f"{fund_code} 定投排期跨入未覆盖日历年份，该部分日期未计入扣款。",
-            }
-        )
-
-    flows: list[FlowEntry] = []
-    skipped_today = ZERO
-    for d in days:
-        amt = base_amount
-        if d == start_day and occupied_today > ZERO and today_included:
-            # 今日已占且已反映在起点余额的金额不重复扣除
-            skipped = min(amt, occupied_today)
-            amt = max(ZERO, amt - skipped)
-            skipped_today += skipped
-            if amt <= ZERO:
-                continue
-        flows.append(
-            FlowEntry(
-                day=d,
-                direction="outflow",
-                amount=amt,
-                category="recurring",
-                label=f"{fund_code} {fund_name} 定投",
-                fund_code=fund_code,
-            )
-        )
-    return flows, skipped_today
+    return expand_recurring_flows(
+        plan,
+        start_day=start_day,
+        end_day=end_day,
+        closed_dates=closed_dates,
+        amount_override=amount_override,
+        gaps=gaps,
+    )
 
 
 def _simulate_cash(
@@ -185,94 +61,22 @@ def _simulate_cash(
     cash_floor: Decimal,
     flows: Sequence[FlowEntry],
     start_day: date,
+    end_day: date | None = None,
     salary_delay_days: int = 2,
+    redemption_delay_days: int = 2,
+    include_daily_rows: bool = False,
 ) -> dict[str, Any]:
-    """Run conservative same-day outflow-first cash-flow simulation."""
-
-    def _run(entries: Sequence[FlowEntry], *, include_pending_arrivals: bool) -> dict[str, Any]:
-        by_day: dict[date, list[FlowEntry]] = {}
-        for entry in entries:
-            if not include_pending_arrivals and entry.is_pending_arrival:
-                continue
-            by_day.setdefault(entry.day, []).append(entry)
-
-        balance = starting_cash
-        min_balance = starting_cash
-        min_date = start_day
-        salary_dates = sorted(
-            entry.day for entry in entries
-            if entry.direction == "inflow" and entry.category == "salary"
-            and (include_pending_arrivals or not entry.is_pending_arrival)
-        )
-        first_salary_day = salary_dates[0] if salary_dates else None
-        pre_salary_min = starting_cash
-        pre_salary_same_day_min = starting_cash
-        total_outflow = ZERO
-        total_inflow = ZERO
-
-        for day in sorted(by_day):
-            day_items = by_day[day]
-            outflows = sum((it.amount for it in day_items if it.direction == "outflow"), ZERO)
-            inflows = sum((it.amount for it in day_items if it.direction == "inflow"), ZERO)
-            total_outflow += outflows
-            total_inflow += inflows
-
-            # 同日先扣支出检查保留线
-            balance -= outflows
-            if balance < min_balance:
-                min_balance = balance
-                min_date = day
-            if first_salary_day is not None:
-                if day < first_salary_day and balance < pre_salary_min:
-                    pre_salary_min = balance
-                if day <= first_salary_day and balance < pre_salary_same_day_min:
-                    pre_salary_same_day_min = balance
-
-            balance += inflows
-            if first_salary_day is not None and day < first_salary_day and balance < pre_salary_min:
-                pre_salary_min = balance
-
-        if first_salary_day is None:
-            pre_salary_min = min_balance
-            pre_salary_same_day_min = min_balance
-
-        return {
-            "min_balance": min_balance,
-            "min_date": min_date.isoformat(),
-            "pre_salary_min": pre_salary_min,
-            "pre_salary_same_day_min": pre_salary_same_day_min,
-            "end_balance": balance,
-            "floor_buffer": min_balance - cash_floor,
-            "breaches_floor": min_balance < cash_floor,
-            "total_outflow": total_outflow,
-            "total_inflow": total_inflow,
-            "has_salary": first_salary_day is not None,
-        }
-
-    with_pending = _run(flows, include_pending_arrivals=True)
-    without_pending = _run(flows, include_pending_arrivals=False)
-
-    # 工资延迟情景（将 salary 流入顺延 salary_delay_days 天，且同样检查不含待到账赎回）
-    delayed_flows = [
-        FlowEntry(
-            day=entry.day + timedelta(days=salary_delay_days) if entry.category == "salary" else entry.day,
-            direction=entry.direction,
-            amount=entry.amount,
-            category=entry.category,
-            label=entry.label,
-            is_pending_arrival=entry.is_pending_arrival,
-            fund_code=entry.fund_code,
-        )
-        for entry in flows
-    ]
-    delayed_without_pending = _run(delayed_flows, include_pending_arrivals=False)
-
-    return {
-        "with_pending": with_pending,
-        "without_pending": without_pending,
-        "delayed_salary": delayed_without_pending,
-        "salary_delay_days": salary_delay_days,
-    }
+    resolved_end = end_day or _month_end(start_day)
+    return simulate_five_scenarios(
+        starting_cash=starting_cash,
+        cash_floor=cash_floor,
+        flows=flows,
+        start_day=start_day,
+        end_day=resolved_end,
+        salary_delay_days=salary_delay_days,
+        redemption_delay_days=redemption_delay_days,
+        include_daily_rows=include_daily_rows,
+    )
 
 
 def _extract_share_class(name: str, fallback: str | None = None) -> str:
@@ -321,6 +125,7 @@ def evaluate_portfolio_plan(
     monthly_extra_budget = _d(profile.get("monthly_extra_budget"))
     used_monthly = _d(profile.get("used_monthly_budget")) or ZERO
     salary_delay_days = int(profile.get("salary_delay_days") or 2)
+    redemption_delay_days = int(profile.get("redemption_delay_days") or 2)
 
     holdings_payload = main_snapshot["holdings_payload"]
     rows: list[Mapping[str, Any]] = list(holdings_payload.get("rows") or [])
@@ -433,140 +238,23 @@ def evaluate_portfolio_plan(
                 }
             )
 
-    # 1. 解析现金事件：区分已含起点 vs 待发生 vs 待到账赎回
-    base_non_recurring_flows: list[FlowEntry] = []
-    reconciliation_items: list[dict[str, Any]] = []
-    pending_redemption_total = ZERO
+    # 1. 解析现金事件：支持按月固定发生日与精确去重、逾期旧流水保守处理、待到账赎回
+    cash_assumptions: list[str] = []
+    expanded_events = expand_cash_events(
+        cash_events,
+        start_day=start_day,
+        end_day=end_day,
+        profile_updated_at=profile.get("updated_at"),
+        add_private_evidence=add_private_evidence,
+        gaps=gaps,
+        record_evidence=True,
+    )
+    base_non_recurring_flows: list[FlowEntry] = expanded_events["flows"]
+    reconciliation_items: list[dict[str, Any]] = expanded_events["reconciliation_items"]
+    pending_redemption_total: Decimal = expanded_events["pending_redemption_total"]
+    has_overdue_unreconciled: bool = expanded_events["has_overdue_unreconciled"]
 
-    for event in cash_events:
-        amt = _d(event.get("amount")) or ZERO
-        direction = str(event.get("direction") or "outflow")
-        category = str(event.get("category") or "other")
-        status = str(event.get("status") or "planned")
-        included = bool(event.get("included_in_starting_cash", False))
-        day_text = event.get("event_date")
-        ev_day = date.fromisoformat(day_text) if day_text else None
-        is_pending_arrival = category == "pending_redemption" or status == "pending_arrival"
-
-        ev_id = add_private_evidence(
-            kind="cash_event",
-            source="个人现金事件",
-            record=f"{event['label']}（{'入账' if direction == 'inflow' else '支出'} {_format_yuan(amt)}）",
-            obtained_at=profile.get("updated_at"),
-            status=status,
-            details={
-                "类别": category,
-                "预计日期": day_text or "待定",
-                "已计入起点现金": "是（不重复计算）" if included else "否",
-                "凭证": event.get("voucher_ref"),
-            },
-        )
-
-        if included:
-            reconciliation_items.append(
-                {
-                    "id": event["id"],
-                    "label": event["label"],
-                    "amount": _money(amt),
-                    "direction": direction,
-                    "category": category,
-                    "status": status,
-                    "event_date": day_text,
-                    "included_in_starting_cash": True,
-                    "treatment": "已包含在起点现金中，本次测算不重复扣加。",
-                    "evidence_id": ev_id,
-                }
-            )
-            continue
-
-        if is_pending_arrival and direction == "inflow":
-            pending_redemption_total += amt
-            if ev_day is not None:
-                base_non_recurring_flows.append(
-                    FlowEntry(
-                        day=ev_day,
-                        direction="inflow",
-                        amount=amt,
-                        category="pending_redemption",
-                        label=event["label"],
-                        is_pending_arrival=True,
-                        fund_code=event.get("fund_code"),
-                    )
-                )
-                treatment = f"到账前不增加可用现金；按 {day_text} 到账计入到账后期末参考。"
-            else:
-                treatment = "到账日期未知，本次测算按 0 元增加可用现金，实到后再入账。"
-            reconciliation_items.append(
-                {
-                    "id": event["id"],
-                    "label": event["label"],
-                    "amount": _money(amt),
-                    "direction": direction,
-                    "category": category,
-                    "status": status,
-                    "event_date": day_text,
-                    "included_in_starting_cash": False,
-                    "treatment": treatment,
-                    "evidence_id": ev_id,
-                }
-            )
-            continue
-
-        if direction == "inflow" and ev_day is None:
-            gaps.append(
-                {
-                    "code": "inflow_date_missing",
-                    "fund_code": event.get("fund_code"),
-                    "severity": "warning",
-                    "label": f"入账项目「{event['label']}」缺少预计到账日，保守未计入可用现金。",
-                    "evidence_ids": [ev_id],
-                }
-            )
-            reconciliation_items.append(
-                {
-                    "id": event["id"],
-                    "label": event["label"],
-                    "amount": _money(amt),
-                    "direction": direction,
-                    "category": category,
-                    "status": status,
-                    "event_date": None,
-                    "included_in_starting_cash": False,
-                    "treatment": "缺预计到账日，保守未计入。",
-                    "evidence_id": ev_id,
-                }
-            )
-            continue
-
-        effective_day = ev_day or start_day
-        base_non_recurring_flows.append(
-            FlowEntry(
-                day=effective_day,
-                direction=direction,
-                amount=amt,
-                category=category,
-                label=event["label"],
-                is_pending_arrival=False,
-                fund_code=event.get("fund_code"),
-            )
-        )
-        if status in {"pending_confirmation", "pending_arrival"} or category in {"pending_purchase", "pending_redemption"}:
-            reconciliation_items.append(
-                {
-                    "id": event["id"],
-                    "label": event["label"],
-                    "amount": _money(amt),
-                    "direction": direction,
-                    "category": category,
-                    "status": status,
-                    "event_date": effective_day.isoformat(),
-                    "included_in_starting_cash": False,
-                    "treatment": f"按 {effective_day.isoformat()} {'入账' if direction == 'inflow' else '扣款'}计入推算。",
-                    "evidence_id": ev_id,
-                }
-            )
-
-    # 2. 展开现有定投（维持现状 vs 调整定投后）
+    # 2. 展开现有定投（维持现状 vs 调整定投后；跨未覆盖年份按频率保守估扣并标明假设）
     hold_recurring_flows: list[FlowEntry] = []
     adjusted_recurring_flows: list[FlowEntry] = []
     pending_confirmation_recurring_codes: set[str] = set()
@@ -604,13 +292,14 @@ def evaluate_portfolio_plan(
                 }
             )
 
-        h_flows, _ = _expand_recurring_flows(
+        h_flows, _ = expand_recurring_flows(
             plan,
             start_day=start_day,
             end_day=end_day,
             closed_dates=closed_set,
             amount_override=None,
             gaps=gaps,
+            assumptions=cash_assumptions,
         )
         hold_recurring_flows.extend(h_flows)
 
@@ -619,7 +308,7 @@ def evaluate_portfolio_plan(
             paused_recurring_codes.append(fcode)
         else:
             override_amt = _d(plan.get("suggested_amount"))
-            a_flows, _ = _expand_recurring_flows(
+            a_flows, _ = expand_recurring_flows(
                 plan,
                 start_day=start_day,
                 end_day=end_day,
@@ -629,9 +318,8 @@ def evaluate_portfolio_plan(
             )
             adjusted_recurring_flows.extend(a_flows)
 
-    # 3. 测算基线现金（不含新增手动买入，但已含支出和调整后的其余定投）
+    # 3. 测算基线现金（五情景统一压力测试 + 独立资金底账）
     cash_ready = starting_cash is not None and cash_floor is not None
-    # 若渠道核对中记录了今日已占用额度且尚未反映在起点现金，计入今日流出（避免漏扣）
     unincluded_channel_flows: list[FlowEntry] = []
     recurring_codes_with_today_occ = {
         str(p["fund_code"]) for p in recurring_plans if (_d(p.get("today_occupied_amount")) or ZERO) > ZERO
@@ -651,59 +339,72 @@ def evaluate_portfolio_plan(
                     )
                 )
 
-    # 若存在 recurring_switch 买入意图，其首笔将取代 start_day 当天同基金的定投扣款，避免同日双算
-    switch_buy_codes = {
-        str(intent["fund_code"])
-        for intent in action_intents
-        if intent.get("side") == "buy" and intent.get("budget_source") == "recurring_switch"
-    }
-    adjusted_recurring_for_phased = [
-        f for f in adjusted_recurring_flows
-        if not (f.day == start_day and f.fund_code in switch_buy_codes)
-    ]
+    common_cash_flows = [*base_non_recurring_flows, *unincluded_channel_flows]
+    base_hold_flows = [*common_cash_flows, *hold_recurring_flows]
 
-    base_adjusted_flows = [*base_non_recurring_flows, *unincluded_channel_flows, *adjusted_recurring_for_phased]
-    base_hold_flows = [*base_non_recurring_flows, *unincluded_channel_flows, *hold_recurring_flows]
-
-    if cash_ready:
-        assert starting_cash is not None and cash_floor is not None
-        hold_cash_sim = _simulate_cash(
-            starting_cash=starting_cash,
-            cash_floor=cash_floor,
-            flows=base_hold_flows,
-            start_day=start_day,
-            salary_delay_days=salary_delay_days,
-        )
-        pre_buy_sim = _simulate_cash(
-            starting_cash=starting_cash,
-            cash_floor=cash_floor,
-            flows=base_adjusted_flows,
-            start_day=start_day,
-            salary_delay_days=salary_delay_days,
-        )
-        pre_buy_min_without_pending = pre_buy_sim["without_pending"]["min_balance"]
-        cash_floor_allowable = max(ZERO, pre_buy_min_without_pending - cash_floor)
-        hold_pre_salary_allowable = max(
-            ZERO, hold_cash_sim["without_pending"]["pre_salary_min"] - cash_floor
-        )
-    else:
-        hold_cash_sim = None
-        pre_buy_sim = None
-        pre_buy_min_without_pending = None
-        cash_floor_allowable = None
-        hold_pre_salary_allowable = None
-
-    # 4. 逐条确定性评估买入与卖出意图
-    holdings_by_code = {str(r.get("code") or ""): r for r in fund_rows}
     remaining_one_time = (
         max(ZERO, one_time_budget - used_one_time) if one_time_budget is not None else None
     )
     remaining_monthly = (
         max(ZERO, monthly_extra_budget - used_monthly) if monthly_extra_budget is not None else None
     )
-    remaining_cash_allowable = cash_floor_allowable
 
+    def simulate_buy_cash(flows: Sequence[FlowEntry]) -> dict[str, Any]:
+        assert starting_cash is not None and cash_floor is not None
+        return simulate_five_scenarios(
+            starting_cash=starting_cash,
+            cash_floor=cash_floor,
+            flows=flows,
+            start_day=start_day,
+            end_day=end_day,
+            salary_delay_days=salary_delay_days,
+            redemption_delay_days=redemption_delay_days,
+            include_daily_rows=True,
+        )
+
+    if cash_ready:
+        hold_cash_sim = simulate_buy_cash(base_hold_flows)
+        if adjusted_recurring_flows == hold_recurring_flows:
+            remaining_cash_allowable = hold_cash_sim["stress_safe_cash_allowable"]
+        else:
+            adjusted_sim = simulate_buy_cash([*common_cash_flows, *adjusted_recurring_flows])
+            remaining_cash_allowable = adjusted_sim["stress_safe_cash_allowable"]
+        hold_pre_salary_allowable = max(
+            ZERO, hold_cash_sim["without_pending"]["pre_salary_min"] - cash_floor
+        )
+    else:
+        hold_cash_sim = None
+        remaining_cash_allowable = None
+        hold_pre_salary_allowable = None
+
+    cash_ledger = build_cash_ledger(
+        profile=profile,
+        base_sim=hold_cash_sim,
+        cash_ready=cash_ready,
+        starting_cash=starting_cash,
+        cash_floor=cash_floor,
+        remaining_one_time=remaining_one_time,
+        remaining_monthly=remaining_monthly,
+        used_monthly=used_monthly,
+        monthly_extra_budget=monthly_extra_budget,
+        start_day=start_day,
+        end_day=end_day,
+        local_now=local_now,
+        salary_delay_days=salary_delay_days,
+        redemption_delay_days=redemption_delay_days,
+        has_overdue_unreconciled=has_overdue_unreconciled,
+        cash_events=cash_events,
+        recurring_plans=recurring_plans,
+        channels_by_code=channels_by_code,
+        unincluded_channel_flows=unincluded_channel_flows,
+        assumptions=cash_assumptions,
+        gaps=gaps,
+    )
+
+    # 4. 逐条确定性评估买入与卖出意图
+    holdings_by_code = {str(r.get("code") or ""): r for r in fund_rows}
     evaluated_buy_actions: list[dict[str, Any]] = []
+    buy_timing_inputs: list[tuple[str, dict[str, Any]]] = []
     evaluated_sell_actions: list[dict[str, Any]] = []
     phased_buy_extra_flows: list[FlowEntry] = []
     large_batch_extra_flows: list[FlowEntry] = []
@@ -784,11 +485,31 @@ def evaluate_portfolio_plan(
 
             purchase_fee_rate = _d(ch.get("purchase_fee_rate")) if ch else None
             open_for_sub = bool(ch.get("open_for_subscription", True)) if ch else True
-            is_closed_today = start_day.isoformat() in set((ch or {}).get("closed_dates") or [])
+            closed_set = set((ch or {}).get("closed_dates") or [])
+            is_closed_today = start_day.isoformat() in closed_set
+            first_trade_info = resolve_first_valid_trade_day(local_now, closed_dates=closed_set)
+            first_trade_day = first_trade_info["effective_trade_date"]
+
+            is_qdii = bool(
+                (holding_row and str(holding_row.get("valuation_market") or "").upper() in {"US", "HK", "GLOBAL"})
+                or (pub_spec and pub_spec.get("market_group") in {"us_equity", "hk_equity", "global_qdii"})
+            )
+
+            buy_cash_allowable = remaining_cash_allowable
+            replacement_recurring = None
+            if cash_ready and budget_source == "recurring_switch" and open_for_sub and first_trade_info["is_today"]:
+                retained = [
+                    f for f in adjusted_recurring_flows
+                    if not (f.day == first_trade_day and f.fund_code == fcode)
+                ]
+                if len(retained) < len(adjusted_recurring_flows):
+                    replacement_recurring = retained
+                    replacement_sim = simulate_buy_cash([*common_cash_flows, *retained, *phased_buy_extra_flows])
+                    buy_cash_allowable = replacement_sim["stress_safe_cash_allowable"]
 
             constraints: list[tuple[str, Decimal]] = [("计划金额", planned_first)]
-            if remaining_cash_allowable is not None:
-                constraints.append(("现金底线允许额", remaining_cash_allowable))
+            if buy_cash_allowable is not None:
+                constraints.append(("五情景压力现金底线允许额", buy_cash_allowable))
             if channel_remaining is not None:
                 constraints.append(("渠道剩余额度", channel_remaining))
             if budget_cap is not None:
@@ -802,6 +523,12 @@ def evaluate_portfolio_plan(
             status = "executable"
             executable_amount: Decimal | None = raw_cap
 
+            channel_below_min = (
+                min_purchase is not None
+                and channel_remaining is not None
+                and channel_remaining < min_purchase
+            )
+
             if not cash_ready:
                 status = "needs_review"
                 executable_amount = None
@@ -811,12 +538,37 @@ def evaluate_portfolio_plan(
                 status = "blocked"
                 executable_amount = ZERO
                 reasons.append("基金今日暂停申购或为非开放日")
-                review_conditions.append("等待下一个开放日再核对渠道申购状态")
+                review_conditions.append(
+                    "基金当前暂停申购且恢复日未知，需在支付宝页面核对恢复状态"
+                    if not open_for_sub
+                    else "等待下一个开放日再核对渠道申购状态"
+                )
+            elif not first_trade_info["is_today"]:
+                outside_horizon = first_trade_day is not None and first_trade_day > end_day
+                status = "blocked" if outside_horizon else "needs_review"
+                executable_amount = None
+                reasons.append(
+                    "下一开放交易日超出测算期"
+                    if outside_horizon
+                    else first_trade_info["reason"]
+                )
             elif raw_cap <= ZERO:
                 status = "blocked"
-                executable_amount = ZERO
+                executable_amount = None if channel_below_min else ZERO
                 reasons.append(f"受限于{'、'.join(limiting_factors)}，今日可买额度为 0 元")
                 review_conditions.append("等待下一个开放日或预算/现金条件满足后再执行")
+                if channel_below_min:
+                    reasons.append(
+                        f"渠道当日剩余额度 {_format_yuan(channel_remaining)} 低于最小申购额 {_format_yuan(min_purchase)}"
+                    )
+                    gaps.append(
+                        {
+                            "code": "below_min_purchase",
+                            "fund_code": fcode,
+                            "severity": "warning",
+                            "label": f"{fcode} 渠道剩余额度 {_format_yuan(channel_remaining)} 小于最小申购额 {_format_yuan(min_purchase)}，本笔已阻断。",
+                        }
+                    )
             elif min_purchase is not None and raw_cap < min_purchase:
                 status = "blocked"
                 executable_amount = None
@@ -834,6 +586,11 @@ def evaluate_portfolio_plan(
                         "label": f"{fcode} 剩余可买上限 {_format_yuan(raw_cap)} 小于最小申购额 {_format_yuan(min_purchase)}，本笔已阻断。",
                     }
                 )
+
+            if cash_ledger["capacity_status"] == "needs_verification" and status == "executable":
+                status = "needs_review"
+                reasons.append("起点现金核对日期早于报告日或存在待核对旧流水，请先核对最新可用现金")
+                review_conditions.append("核对最新可用现金与期间流水后，再按复算额度执行")
 
             if purchase_fee_rate is None:
                 if status == "executable":
@@ -865,13 +622,25 @@ def evaluate_portfolio_plan(
             if intent.get("trigger_condition"):
                 review_conditions.append(str(intent["trigger_condition"]))
 
+            if status == "executable" and estimate_confirm_date(start_day, is_qdii=is_qdii)["status"] == "calendar_unverified":
+                status = "needs_review"
+                review_conditions.append("预计确认日跨入未覆盖的交易日历，请在支付宝下单页核对")
+
+            if replacement_recurring is not None:
+                if status == "executable":
+                    adjusted_recurring_flows = replacement_recurring
+                    remaining_cash_allowable = buy_cash_allowable
+                elif status == "needs_review":
+                    # 等替换条件核实后再释放原定投占用的现金。
+                    executable_amount = None
+
             est_fee = (
                 (executable_amount * purchase_fee_rate).quantize(CENT, rounding=ROUND_HALF_UP)
                 if executable_amount is not None and executable_amount > ZERO and purchase_fee_rate is not None
                 else None
             )
 
-            # 扣减已分配现金与预算（供后续买入意图和情景推算）
+            # 扣减已分配现金与预算（首笔扣款日严格对齐 payment_deduction_date）
             effective_for_sim = executable_amount if (executable_amount is not None and executable_amount > ZERO) else ZERO
             if effective_for_sim > ZERO:
                 phased_buy_extra_flows.append(
@@ -896,9 +665,12 @@ def evaluate_portfolio_plan(
             sub_amt = _d(intent.get("subsequent_batch_amount"))
             if sub_dates and sub_amt is not None and sub_amt > ZERO:
                 for bday in sub_dates:
+                    batch_day = date.fromisoformat(bday)
+                    if not start_day <= batch_day <= end_day:
+                        continue
                     large_batch_extra_flows.append(
                         FlowEntry(
-                            day=date.fromisoformat(bday),
+                            day=batch_day,
                             direction="outflow",
                             amount=sub_amt,
                             category="subsequent_batch",
@@ -923,7 +695,7 @@ def evaluate_portfolio_plan(
                     "planned_amount": _money(planned_first),
                     "first_amount_cap": _money(raw_cap),
                     "executable_amount": _money(executable_amount),
-                    "cash_floor_allowable": _money(cash_floor_allowable),
+                    "cash_floor_allowable": _money(buy_cash_allowable),
                     "channel_daily_limit": _money(daily_limit),
                     "channel_occupied_today": _money(occupied_today),
                     "channel_remaining": _money(channel_remaining),
@@ -940,6 +712,19 @@ def evaluate_portfolio_plan(
                     "evidence_ids": list(dict.fromkeys(ev_ids)),
                 }
             )
+            buy_timing_inputs.append((
+                budget_source,
+                {
+                    "first_info": first_trade_info,
+                    "open_for_subscription": open_for_sub,
+                    "closed_dates": closed_set,
+                    "is_qdii": is_qdii,
+                    "channel_remaining": channel_remaining,
+                    "daily_limit": daily_limit,
+                    "min_purchase": min_purchase,
+                    "planned_amount": planned_first,
+                },
+            ))
         else:
             # 卖出 / 减仓评估：预估市值、已确认可卖份额、实际预计净到账分开保留
             current_amt = _d(holding_row.get("amount")) if holding_row else None
@@ -1046,6 +831,26 @@ def evaluate_portfolio_plan(
             if pub_spec:
                 ev_ids.extend(pub_spec["evidence_ids"][:2])
 
+            sell_is_qdii = bool(
+                (holding_row and str(holding_row.get("valuation_market") or "").upper() in {"US", "HK", "GLOBAL"})
+                or (pub_spec and pub_spec.get("market_group") in {"us_equity", "hk_equity", "global_qdii"})
+            )
+            sell_trade_info = resolve_first_valid_trade_day(
+                local_now, closed_dates=set((ch or {}).get("closed_dates") or [])
+            )
+            sell_trade_day = sell_trade_info["effective_trade_date"]
+            sell_confirm_info = estimate_confirm_date(sell_trade_day, is_qdii=sell_is_qdii)
+            sell_timing = {
+                "timing_status": sell_trade_info["calendar_status"],
+                "payment_deduction_date": None,
+                "effective_trade_date": sell_trade_day.isoformat() if sell_trade_day else None,
+                "submit_deadline": f"{sell_trade_day.isoformat()} 15:00（北京时间）" if sell_trade_day else None,
+                "estimated_confirm_date": sell_confirm_info["date"],
+                "estimated_confirm_note": sell_confirm_info["note"],
+                "estimated_arrival_date": None,
+                "estimated_arrival_note": settlement_note or "渠道档案未提供精确到账日，以支付宝赎回预览为准",
+            }
+
             evaluated_sell_actions.append(
                 {
                     "id": intent["id"],
@@ -1062,6 +867,7 @@ def evaluate_portfolio_plan(
                     "estimated_net_proceeds": _money(est_net),
                     "zero_fee_reference_proceeds": _money(zero_fee_ref),
                     "settlement_note": settlement_note,
+                    "timing": sell_timing,
                     "reasons": reasons or ["满足可卖份额、费率与到账条件，可按确认份额执行。"],
                     "review_conditions": list(dict.fromkeys(review_conditions)) or ["按实际已确认老份额向下取整执行。"],
                     "review_date": intent.get("review_date"),
@@ -1110,30 +916,54 @@ def evaluate_portfolio_plan(
                         is_pending_arrival=True,
                     )
                 )
-            sim = _simulate_cash(
+            sim = simulate_five_scenarios(
                 starting_cash=starting_cash,
                 cash_floor=cash_floor,
                 flows=sim_flows,
                 start_day=start_day,
+                end_day=end_day,
                 salary_delay_days=salary_delay_days,
+                redemption_delay_days=redemption_delay_days,
+                include_daily_rows=False,
             )
+            nm = sim["normal"]
+            sd = sim["salary_delayed"]
+            rd = sim["redemption_delayed"]
             wo = sim["without_pending"]
-            wp = sim["with_pending"]
-            dl = sim["delayed_salary"]
+            cs = sim["combined_stress"]
             cash_summary = {
                 "min_balance_before_pending": _money(wo["min_balance"]),
                 "min_balance_date": wo["min_date"],
                 "pre_salary_min": _money(wo["pre_salary_min"]),
                 "pre_salary_same_day_min": _money(wo["pre_salary_same_day_min"]),
                 "end_balance_before_pending": _money(wo["end_balance"]),
-                "end_balance_after_pending": _money(wp["end_balance"]),
+                "end_balance_after_pending": _money(nm["end_balance"]),
                 "floor_buffer": _money(wo["floor_buffer"]),
                 "breaches_floor": wo["breaches_floor"],
-                "delayed_salary_min": _money(dl["min_balance"]),
-                "delayed_salary_min_date": dl["min_date"],
-                "delayed_salary_breaches_floor": dl["breaches_floor"],
-                "delayed_salary_floor_gap": _money(max(ZERO, cash_floor - dl["min_balance"])),
+                # 旧字段保持组合压力口径（工资晚到 + 赎回未到账）
+                "delayed_salary_min": _money(cs["min_balance"]),
+                "delayed_salary_min_date": cs["min_date"],
+                "delayed_salary_breaches_floor": cs["breaches_floor"],
+                "delayed_salary_floor_gap": _money(cs["floor_gap"]),
                 "has_salary": wo["has_salary"],
+                # 阶段 13 五情景独立对照字段
+                "normal_min": _money(nm["min_balance"]),
+                "normal_min_date": nm["min_date"],
+                "normal_end": _money(nm["end_balance"]),
+                "normal_breaches_floor": nm["breaches_floor"],
+                "salary_delayed_only_min": _money(sd["min_balance"]),
+                "salary_delayed_only_min_date": sd["min_date"],
+                "salary_delayed_only_breaches_floor": sd["breaches_floor"],
+                "salary_delayed_only_floor_gap": _money(sd["floor_gap"]),
+                "redemption_delayed_min": _money(rd["min_balance"]),
+                "redemption_delayed_min_date": rd["min_date"],
+                "redemption_delayed_breaches_floor": rd["breaches_floor"],
+                "redemption_delayed_floor_gap": _money(rd["floor_gap"]),
+                "combined_stress_min": _money(cs["min_balance"]),
+                "combined_stress_min_date": cs["min_date"],
+                "combined_stress_breaches_floor": cs["breaches_floor"],
+                "combined_stress_floor_gap": _money(cs["floor_gap"]),
+                "deferred_after_horizon_total": _money(cs["deferred_after_horizon_total"]),
             }
         else:
             cash_summary = None
@@ -1164,9 +994,28 @@ def evaluate_portfolio_plan(
     )
 
     # 方案 2：分批买入（按建议调整定投 + 首笔可执行买入）
-    phased_flows = [*base_adjusted_flows, *phased_buy_extra_flows]
+    phased_flows = [*common_cash_flows, *adjusted_recurring_flows, *phased_buy_extra_flows]
+    # 未来候选共用今日所有已分配的现金和预算，包括排序在它后面的买入。
+    has_unallocated_buy = any(a["executable_amount"] in (None, "0.00") for a in evaluated_buy_actions)
+    future_buy_sim = simulate_buy_cash(phased_flows) if cash_ready and has_unallocated_buy else None
+    buy_budgets = {"one_time": remaining_one_time, "monthly": remaining_monthly}
+    for action, (budget_source, timing_inputs) in zip(evaluated_buy_actions, buy_timing_inputs, strict=True):
+        timing = resolve_buy_action_timing(
+            **timing_inputs,
+            end_day=end_day,
+            cash_ready=cash_ready,
+            cash_floor=cash_floor,
+            cash_sim=future_buy_sim,
+            today_executable=action["executable_amount"] not in (None, "0.00"),
+            budget_cap=buy_budgets.get(budget_source),
+        )
+        action["timing"] = timing
+        action["review_date"] = action["review_date"] or timing["earliest_review_date"]
+        if timing["timing_status"] != "ready" and timing["note"] not in action["review_conditions"]:
+            action["review_conditions"].append(timing["note"])
+
     phased_deltas: dict[str, Decimal] = {}
-    for f in [*adjusted_recurring_for_phased, *phased_buy_extra_flows]:
+    for f in [*adjusted_recurring_flows, *phased_buy_extra_flows]:
         if f.fund_code:
             phased_deltas[f.fund_code] = phased_deltas.get(f.fund_code, ZERO) + f.amount
     phased_fee_list = [_d(a["estimated_fee"]) for a in evaluated_buy_actions if a["executable_amount"] not in (None, "0.00")]
@@ -1185,6 +1034,81 @@ def evaluate_portfolio_plan(
     )
 
     scenarios = [scenario_hold, scenario_phased]
+
+    # 若今日 0 元但存在未来候选日窗口，按该未来候选日扣款复算对照方案
+    future_buy_candidate = next(
+        (
+            act
+            for act in evaluated_buy_actions
+            if act["timing"]["timing_status"] == "future_review_channel_pending"
+            and act["timing"].get("earliest_review_date")
+            and (_d(act["timing"].get("future_cash_allowable")) or ZERO) > ZERO
+        ),
+        None,
+    )
+    if future_buy_candidate is not None and cash_ready:
+        f_day = date.fromisoformat(future_buy_candidate["timing"]["earliest_review_date"])
+        f_cash_cap = _d(future_buy_candidate["timing"]["future_cash_allowable"]) or ZERO
+        f_plan_cap = _d(future_buy_candidate["planned_amount"]) or f_cash_cap
+        f_daily_limit = _d(future_buy_candidate["channel_daily_limit"])
+        f_amt = min(f_cash_cap, f_plan_cap)
+        if f_daily_limit is not None:
+            f_amt = min(f_amt, f_daily_limit)
+        if f_amt > ZERO:
+            future_flow = FlowEntry(
+                day=f_day,
+                direction="outflow",
+                amount=f_amt,
+                category="new_buy",
+                label=f"{future_buy_candidate['fund_code']} 未来候选日试算扣款",
+                fund_code=future_buy_candidate["fund_code"],
+            )
+            future_deltas = dict(phased_deltas)
+            future_deltas[future_buy_candidate["fund_code"]] = (
+                future_deltas.get(future_buy_candidate["fund_code"], ZERO) + f_amt
+            )
+            scenarios.append(
+                _build_scenario_row(
+                    key="future_candidate_window",
+                    title=f"未来候选日试算（{f_day.isoformat()}）",
+                    subtitle=(
+                        f"今日暂不下单；按最早复核日 {f_day.isoformat()} 扣款参考额 {_format_yuan(f_amt)} 复算五情景余额，"
+                        "实际金额待当日核实支付宝渠道额度。"
+                    ),
+                    flows=[*phased_flows, future_flow],
+                    fund_deltas=future_deltas,
+                    estimated_fees=None,
+                )
+            )
+    elif (
+        not evaluated_buy_actions
+        and cash_ready
+        and cash_ledger["earliest_action"]["status"] == "future_cash_window"
+        and cash_ledger["earliest_action"].get("payment_deduction_date")
+    ):
+        f_day = date.fromisoformat(cash_ledger["earliest_action"]["payment_deduction_date"])
+        f_amt = _d(cash_ledger["earliest_action"].get("reference_safe_amount")) or ZERO
+        if f_amt > ZERO:
+            future_flow = FlowEntry(
+                day=f_day,
+                direction="outflow",
+                amount=f_amt,
+                category="new_buy",
+                label="未来候选日安全现金试算扣款",
+            )
+            scenarios.append(
+                _build_scenario_row(
+                    key="future_candidate_window",
+                    title=f"未来候选日试算（{f_day.isoformat()}）",
+                    subtitle=(
+                        f"今日安全余量为 0 元；按 {f_day.isoformat()} 扣款安全参考额 {_format_yuan(f_amt)} 复算该日至期末五情景余额，"
+                        "具体标的与渠道额度届时再核。"
+                    ),
+                    flows=[*base_hold_flows, future_flow],
+                    fund_deltas=dict(hold_deltas),
+                    estimated_fees=None,
+                )
+            )
 
     # 可选扩展情景：若配置了后续大额批次（同日大单取代同基金小额定投）
     if large_batch_extra_flows:
@@ -1401,12 +1325,16 @@ def evaluate_portfolio_plan(
             }
         )
 
-    # 8. 生成首屏大白话结论（<= 5 句）与首屏 4 问核心卡
+    # 8. 生成首屏大白话结论（<= 5 句）与首屏核心卡（无买入候选也给出完整资金底账）
     primary_buy = evaluated_buy_actions[0] if evaluated_buy_actions else None
     primary_sell = evaluated_sell_actions[0] if evaluated_sell_actions else None
     phased_cash = scenario_phased["cash"]
+    ledger_max = cash_ledger.get("max_investable_now")
+    ledger_monthly = cash_ledger.get("monthly_additional_capacity")
+    ledger_earliest = cash_ledger.get("earliest_action") or {}
+    ledger_scenarios = cash_ledger.get("scenarios") or {}
+    ledger_runway = cash_ledger.get("monthly_runway")
 
-    # 首笔执行后立即可用余额（仅减今日新增可执行买入，不含未到账赎回）
     first_buy_val = _d(primary_buy["executable_amount"]) if primary_buy else None
     cash_after_first = (
         (starting_cash - first_buy_val)
@@ -1416,8 +1344,9 @@ def evaluate_portfolio_plan(
 
     plain_summary: list[str] = []
     if cash_ready:
+        verify_tag = "（起点现金或旧流水待核对，以下为参考值）" if cash_ledger["capacity_status"] == "needs_verification" else ""
         plain_summary.append(
-            f"当前核对可用现金 {_format_yuan(starting_cash)}，保留底线 {_format_yuan(cash_floor)}；"
+            f"当前核对可用现金 {_format_yuan(starting_cash)}，保留底线 {_format_yuan(cash_floor)}{verify_tag}；"
             f"真实持仓共 {len(fund_rows)} 只，账面合计 {_format_yuan(total_holdings_amount)}。"
         )
     else:
@@ -1432,11 +1361,18 @@ def evaluate_portfolio_plan(
         )
 
     if primary_buy:
+        b_timing = primary_buy["timing"]
         if primary_buy["status"] == "executable":
+            deadline_txt = f"，请在 {b_timing['submit_deadline']} 前提交" if b_timing.get("submit_deadline") else ""
             plain_summary.append(
                 f"新钱首笔指向 {primary_buy['fund_name']}（{primary_buy['fund_code']}），"
-                f"首笔最多 {_format_yuan(first_buy_val)}（受限于{'、'.join(primary_buy['limiting_factors'])}），"
-                f"首笔后立即可用约 {_format_yuan(cash_after_first)}。"
+                f"首笔最多 {_format_yuan(first_buy_val)}（受限于{'、'.join(primary_buy['limiting_factors'])}）"
+                f"{deadline_txt}，首笔后立即可用约 {_format_yuan(cash_after_first)}。"
+            )
+        elif b_timing.get("earliest_review_date"):
+            plain_summary.append(
+                f"买入候选 {primary_buy['fund_name']}（{primary_buy['fund_code']}）今日暂不下单（{primary_buy['reasons'][0]}）；"
+                f"最早复核日为 {b_timing['earliest_review_date']} 15:00 前，届时核实支付宝剩余额度后再定金额。"
             )
         else:
             plain_summary.append(
@@ -1447,17 +1383,39 @@ def evaluate_portfolio_plan(
             f"旧仓减仓候选为 {primary_sell['fund_name']}（{primary_sell['fund_code']}），"
             f"{primary_sell['reasons'][0]}。"
         )
+    elif cash_ready and ledger_max and ledger_monthly:
+        ea_text = (
+            f"最早有安全余量交易日参考 {ledger_earliest['effective_trade_date']}（15:00 前）"
+            if ledger_earliest.get("effective_trade_date")
+            else str(ledger_earliest.get("reason", "测算期内暂无可动日")).rstrip("。")
+        )
+        plain_summary.append(
+            f"按五情景压力底账测算：当前最多可投 {_format_yuan(_d(ledger_max['amount']))}（受限于{'、'.join(ledger_max['limiting_factors'])}），"
+            f"本月还能追加 {_format_yuan(_d(ledger_monthly['amount']))}（两者共用现金余量）；{ea_text}。"
+        )
     else:
-        plain_summary.append("当前未配置新增买卖候选，建议先维持现状并核对在途与定投状态。")
+        plain_summary.append("当前未配置新增买卖候选，请先补齐资金底线后查看可投额度与最早可动日。")
 
     if phased_cash:
-        min_text = _format_yuan(_d(phased_cash["min_balance_before_pending"]))
-        end_text = _format_yuan(_d(phased_cash["end_balance_after_pending"]))
-        floor_word = "低于保留底线，需缩减投入" if phased_cash["breaches_floor"] else "守住保留底线"
-        plain_summary.append(
-            f"按分批买入方案推算，待到账赎回未到前最低现金为 {min_text}（{floor_word}），"
-            f"期末预计余额 {end_text}（实际申赎均以支付宝页面为准）。"
-        )
+        if evaluated_buy_actions:
+            min_text = _format_yuan(_d(phased_cash["min_balance_before_pending"]))
+            end_text = _format_yuan(_d(phased_cash["end_balance_after_pending"]))
+            floor_word = "低于保留底线，需缩减投入" if phased_cash["breaches_floor"] else "守住保留底线"
+            plain_summary.append(
+                f"按分批买入方案推算，待到账赎回未到前最低现金为 {min_text}（{floor_word}），"
+                f"期末预计余额 {end_text}（实际申赎均以支付宝页面为准）。"
+            )
+        elif ledger_scenarios:
+            nm_s = ledger_scenarios["normal"]
+            sd_s = ledger_scenarios["salary_delayed"]
+            rd_s = ledger_scenarios["redemption_delayed"]
+            cs_s = ledger_scenarios["combined_stress"]
+            plain_summary.append(
+                f"五情景压力测算：正常最低 {_format_yuan(_d(nm_s['min_balance']))}（{nm_s['min_date']}）、"
+                f"仅工资晚到 {_format_yuan(_d(sd_s['min_balance']))}、仅赎回晚到 {_format_yuan(_d(rd_s['min_balance']))}、"
+                f"组合压力最低 {_format_yuan(_d(cs_s['min_balance']))}"
+                f"（{'跌破底线 ' + _format_yuan(_d(cs_s['floor_gap'])) if cs_s['breaches_floor'] else '守住保留线'}）。"
+            )
 
     if model_status != "ok":
         plain_summary.append(
@@ -1482,16 +1440,50 @@ def evaluate_portfolio_plan(
     elif paused_recurring_codes:
         next_step_headline = f"先停 {len(paused_recurring_codes)} 笔定投并核对条件"
     elif primary_buy:
-        next_step_headline = f"核对 {primary_buy['fund_code']} 买入条件"
+        if primary_buy["timing"].get("earliest_review_date"):
+            next_step_headline = f"待 {primary_buy['timing']['earliest_review_date']} 复核 {primary_buy['fund_code']}"
+        else:
+            next_step_headline = f"核对 {primary_buy['fund_code']} 买入条件"
     elif primary_sell:
         next_step_headline = f"核对 {primary_sell['fund_code']} 可卖份额与费率"
+    elif cash_ready and ledger_max:
+        max_amt_dec = _d(ledger_max["amount"]) or ZERO
+        if cash_ledger["capacity_status"] == "needs_verification":
+            next_step_headline = f"先核对起点现金（参考可投 {ledger_max['amount']} 元）"
+        elif max_amt_dec > ZERO and ledger_earliest.get("effective_trade_date"):
+            next_step_headline = f"最多可投 {ledger_max['amount']} 元（{ledger_earliest['effective_trade_date']} 15:00 前）"
+        elif ledger_earliest.get("status") == "future_cash_window" and ledger_earliest.get("effective_trade_date"):
+            next_step_headline = f"今日 0 元，最早 {ledger_earliest['effective_trade_date']} 见现金余量"
+        else:
+            next_step_headline = "当前无安全可投余量，暂不动"
     else:
         next_step_headline = "维持现状并核对资金条件"
+
+    # 首屏最早可动日口径
+    if primary_buy:
+        pt = primary_buy["timing"]
+        if pt.get("earliest_review_date"):
+            hero_earliest_date = pt["earliest_review_date"]
+            hero_earliest_label = "最早复核日（渠道额度待核）"
+            hero_earliest_deadline = pt.get("submit_deadline")
+        elif pt.get("effective_trade_date"):
+            hero_earliest_date = pt["effective_trade_date"]
+            hero_earliest_label = "最早可动交易日"
+            hero_earliest_deadline = pt.get("submit_deadline")
+        else:
+            hero_earliest_date = None
+            hero_earliest_label = "待核对"
+            hero_earliest_deadline = None
+    else:
+        hero_earliest_date = ledger_earliest.get("effective_trade_date")
+        hero_earliest_label = ledger_earliest.get("label") or "最早有安全余量的交易日参考"
+        hero_earliest_deadline = ledger_earliest.get("submit_deadline")
 
     hero = {
         "starting_cash": _money(starting_cash),
         "cash_verified_at": profile.get("cash_verified_at"),
         "cash_floor": _money(cash_floor),
+        "capacity_status": cash_ledger["capacity_status"],
         "holdings_total": _money(total_holdings_amount),
         "holdings_count": len(fund_rows),
         "next_step_headline": next_step_headline,
@@ -1502,13 +1494,28 @@ def evaluate_portfolio_plan(
         "first_amount_status": primary_buy["status"] if primary_buy else "none",
         "first_amount_fund_code": primary_buy["fund_code"] if primary_buy else None,
         "cash_after_first": _money(cash_after_first),
+        "max_investable_now": ledger_max["amount"] if ledger_max else None,
+        "max_investable_limiting": ledger_max["limiting_factors"] if ledger_max else [],
+        "monthly_additional_capacity": ledger_monthly["amount"] if ledger_monthly else None,
+        "earliest_action_date": hero_earliest_date,
+        "earliest_action_label": hero_earliest_label,
+        "earliest_action_deadline": hero_earliest_deadline,
         "min_balance_before_pending": phased_cash["min_balance_before_pending"] if phased_cash else None,
         "min_balance_date": phased_cash["min_balance_date"] if phased_cash else None,
         "end_balance_after_pending": phased_cash["end_balance_after_pending"] if phased_cash else None,
         "end_balance_before_pending": phased_cash["end_balance_before_pending"] if phased_cash else None,
         "breaches_floor": phased_cash["breaches_floor"] if phased_cash else False,
+        "combined_stress_min": phased_cash["combined_stress_min"] if phased_cash else None,
+        "combined_stress_breaches_floor": phased_cash["combined_stress_breaches_floor"] if phased_cash else False,
+        "redemption_delayed_min": phased_cash["redemption_delayed_min"] if phased_cash else None,
+        "salary_delayed_only_min": phased_cash["salary_delayed_only_min"] if phased_cash else None,
         "pending_redemption_total": _money(pending_redemption_total),
         "hold_pre_salary_allowable": _money(hold_pre_salary_allowable),
+        "runway_status_text": (
+            (ledger_runway["with_configured_extra"] or ledger_runway["baseline_zero_extra"])["status_text"]
+            if ledger_runway
+            else None
+        ),
     }
 
     return {
@@ -1516,9 +1523,11 @@ def evaluate_portfolio_plan(
             "start_date": start_day.isoformat(),
             "end_date": end_day.isoformat(),
             "salary_delay_days": salary_delay_days,
+            "redemption_delay_days": redemption_delay_days,
         },
         "plain_summary": plain_summary,
         "hero": hero,
+        "cash_ledger": cash_ledger,
         "actions": {
             "buy": evaluated_buy_actions,
             "sell": evaluated_sell_actions,

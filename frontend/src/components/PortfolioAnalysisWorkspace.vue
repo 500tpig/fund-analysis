@@ -9,6 +9,7 @@ import {
 } from '@/api/client'
 import type {
   PortfolioAnalysisReport,
+  PortfolioCashLedgerScenario,
   PortfolioFundingProfile,
   PortfolioReportSummary,
 } from '@/api/types'
@@ -28,7 +29,40 @@ const history = ref<PortfolioReportSummary[]>([])
 const report = ref<PortfolioAnalysisReport | null>(null)
 const drawerOpen = ref(false)
 const holdingFilter = ref<'actionable' | 'all'>('all')
+const activeLedgerScenario = ref<'normal' | 'salary_delayed' | 'redemption_delayed' | 'without_pending' | 'combined_stress'>('normal')
+const dailyShowAll = ref(false)
 let pendingKey: string | null = null
+
+const ledgerScenarioOrder: Array<'normal' | 'salary_delayed' | 'redemption_delayed' | 'without_pending' | 'combined_stress'> = [
+  'normal',
+  'salary_delayed',
+  'redemption_delayed',
+  'without_pending',
+  'combined_stress',
+]
+
+const ledgerScenariosList = computed<PortfolioCashLedgerScenario[]>(() => {
+  const map = report.value?.cash_ledger?.scenarios
+  if (!map) return []
+  return ledgerScenarioOrder
+    .map(key => map[key])
+    .filter((item): item is PortfolioCashLedgerScenario => Boolean(item))
+})
+
+const selectedLedgerScenario = computed<PortfolioCashLedgerScenario | null>(() => {
+  const map = report.value?.cash_ledger?.scenarios
+  if (!map) return null
+  return map[activeLedgerScenario.value] ?? map.normal ?? null
+})
+
+const visibleDailyRows = computed(() => {
+  const rows = selectedLedgerScenario.value?.daily ?? []
+  if (dailyShowAll.value) return rows
+  const filtered = rows.filter(
+    (row, idx) => idx === 0 || idx === rows.length - 1 || row.has_activity || row.is_min_day || row.breaches_floor,
+  )
+  return filtered.length > 0 ? filtered : rows
+})
 
 const actionStatusLabel: Record<string, string> = {
   executable: '可执行',
@@ -374,13 +408,32 @@ onMounted(loadInitial)
             </div>
 
             <div class="pa-metric">
-              <span class="pa-metric__label">建议首笔金额</span>
+              <span class="pa-metric__label">
+                {{ report.hero.first_amount_fund_code ? '建议首笔金额' : '当前最多可投（五情景上限）' }}
+              </span>
               <strong class="pa-metric__value font-numeric">
-                {{ report.hero.first_amount !== null ? moneyText(report.hero.first_amount) : '先核对条件' }}
+                <template v-if="report.hero.first_amount_fund_code">
+                  {{ report.hero.first_amount !== null ? moneyText(report.hero.first_amount) : '先核对条件' }}
+                </template>
+                <template v-else-if="report.hero.max_investable_now !== undefined && report.hero.max_investable_now !== null">
+                  {{ moneyText(report.hero.max_investable_now) }}
+                </template>
+                <template v-else>
+                  先补资金底线
+                </template>
               </strong>
               <span class="pa-metric__sub">
                 <template v-if="report.hero.first_amount_fund_code">
-                  {{ report.hero.first_amount_fund_code }} · 首笔后余 {{ moneyText(report.hero.cash_after_first) }}
+                  {{ report.hero.first_amount_fund_code }}
+                  <template v-if="report.hero.first_amount_status === 'executable'">
+                    · 首笔后余 {{ moneyText(report.hero.cash_after_first) }}
+                  </template>
+                </template>
+                <template v-else-if="report.hero.monthly_additional_capacity !== undefined && report.hero.monthly_additional_capacity !== null">
+                  本月可追加 {{ moneyText(report.hero.monthly_additional_capacity) }}（共用余量）
+                  <template v-if="report.hero.capacity_status === 'needs_verification'">
+                    · 起点待核对
+                  </template>
                 </template>
                 <template v-else>
                   尚未配置新增买入候选
@@ -389,15 +442,20 @@ onMounted(loadInitial)
             </div>
 
             <div class="pa-metric">
-              <span class="pa-metric__label">最低 / 期末余额</span>
+              <span class="pa-metric__label">最低余额 / 最早可动参考</span>
               <strong
                 class="pa-metric__value font-numeric"
-                :class="report.hero.breaches_floor ? 'text-[var(--status-error)]' : ''"
+                :class="(report.hero.combined_stress_breaches_floor ?? report.hero.breaches_floor) ? 'text-[var(--status-error)]' : ''"
               >
-                {{ moneyText(report.hero.min_balance_before_pending) }}
+                {{ moneyText(report.hero.combined_stress_min ?? report.hero.min_balance_before_pending) }}
               </strong>
               <span class="pa-metric__sub">
-                赎回未到最低 · 期末 {{ moneyText(report.hero.end_balance_after_pending) }}
+                <template v-if="report.hero.earliest_action_date">
+                  {{ report.hero.earliest_action_date }} 15:00 前 · 期末 {{ moneyText(report.hero.end_balance_after_pending) }}
+                </template>
+                <template v-else>
+                  组合压力最低 · 期末 {{ moneyText(report.hero.end_balance_after_pending) }}
+                </template>
               </span>
             </div>
           </div>
@@ -418,6 +476,449 @@ onMounted(loadInitial)
               所有真实申购、赎回与定投调整均由本人在支付宝核对当次费率、限额与到账日后手动执行。
             </p>
           </div>
+        </section>
+
+        <!-- 资金底账与五情景压力测试（无买入候选也完整输出） -->
+        <section
+          v-if="report.cash_ledger"
+          aria-label="资金底账与压力测试"
+          class="pa-panel space-y-4"
+        >
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 class="pa-heading">
+                资金底账与压力测试
+              </h2>
+              <p class="mt-1 text-[12px] text-[var(--text-secondary)]">
+                即使不填买入候选，也按五情景统一硬上限（工资晚到 {{ report.cash_ledger.salary_delay_days }} 天、赎回晚到 {{ report.cash_ledger.redemption_delay_days }} 天及组合压力）复算可投额度、最早可动日与逐日最低余额。
+              </p>
+            </div>
+            <span
+              class="pa-badge"
+              :class="report.cash_ledger.capacity_status === 'ready'
+                ? 'pa-badge--info'
+                : report.cash_ledger.capacity_status === 'needs_verification'
+                  ? 'pa-badge--warn'
+                  : 'pa-badge--muted'"
+            >
+              {{ report.cash_ledger.capacity_status === 'ready'
+                ? '底账已核对'
+                : report.cash_ledger.capacity_status === 'needs_verification'
+                  ? '参考额度 · 起点或旧流水待核对'
+                  : '待补现金底线' }}
+            </span>
+          </div>
+
+          <div
+            v-if="report.cash_ledger.verification_warnings.length"
+            role="status"
+            class="rounded-(--radius-control) bg-[var(--status-warning-bg)] px-3 py-2.5 text-[13px] text-[var(--status-warning)] space-y-1"
+          >
+            <p
+              v-for="(warn, idx) in report.cash_ledger.verification_warnings"
+              :key="idx"
+            >
+              {{ warn }}
+            </p>
+          </div>
+
+          <template v-if="report.cash_ledger.ready && report.cash_ledger.shared_cash_pool">
+            <div class="grid gap-3 md:grid-cols-2">
+              <div class="pa-subcard space-y-1.5">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-[12px] text-[var(--text-secondary)]">当前最多可投（择一一次性）</span>
+                  <strong class="text-[18px] font-semibold font-numeric text-[var(--text-primary)]">
+                    {{ moneyText(report.cash_ledger.max_investable_now?.amount) }}
+                  </strong>
+                </div>
+                <p class="text-[12px] text-[var(--text-secondary)]">
+                  受限条件：{{ report.cash_ledger.max_investable_now?.limiting_factors.join('、') || '无' }}
+                </p>
+                <p class="text-[12px] text-[var(--text-tertiary)]">
+                  若先用满本月额外追加，剩余可用于一次性投入 {{ moneyText(report.cash_ledger.shared_cash_pool.one_time_remaining_after_max_monthly) }}
+                </p>
+              </div>
+
+              <div class="pa-subcard space-y-1.5">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-[12px] text-[var(--text-secondary)]">本月还能追加（与左侧共用现金余量）</span>
+                  <strong class="text-[18px] font-semibold font-numeric text-[var(--text-primary)]">
+                    {{ moneyText(report.cash_ledger.monthly_additional_capacity?.amount) }}
+                  </strong>
+                </div>
+                <p class="text-[12px] text-[var(--text-secondary)]">
+                  两者合计总上限 {{ moneyText(report.cash_ledger.shared_cash_pool.combined_total_cap) }}；先用满一次性后，本月还可追加 {{ moneyText(report.cash_ledger.shared_cash_pool.monthly_remaining_after_max_one_time) }}
+                </p>
+                <p class="text-[12px] text-[var(--text-tertiary)]">
+                  {{ report.cash_ledger.shared_cash_pool.note }}
+                </p>
+              </div>
+
+              <div class="pa-subcard space-y-1.5">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-[12px] text-[var(--text-secondary)]">{{ report.cash_ledger.earliest_action.label }}</span>
+                  <strong class="text-[16px] font-semibold font-numeric text-[var(--text-primary)]">
+                    {{ report.cash_ledger.earliest_action.effective_trade_date || '待核对 / 暂不动' }}
+                  </strong>
+                </div>
+                <p class="text-[12px] text-[var(--text-secondary)]">
+                  {{ report.cash_ledger.earliest_action.reason }}
+                </p>
+                <dl
+                  v-if="report.cash_ledger.earliest_action.effective_trade_date"
+                  class="pa-kv pt-1"
+                >
+                  <div>
+                    <dt>支付扣款 / 有效交易日</dt>
+                    <dd class="font-numeric">
+                      {{ report.cash_ledger.earliest_action.payment_deduction_date }} / {{ report.cash_ledger.earliest_action.effective_trade_date }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>申购截止时间</dt>
+                    <dd>{{ report.cash_ledger.earliest_action.submit_deadline }}</dd>
+                  </div>
+                  <div>
+                    <dt>预计确认日参考（境内 / QDII）</dt>
+                    <dd class="font-numeric">
+                      {{ report.cash_ledger.earliest_action.estimated_confirm_date || '待核对' }} / {{ report.cash_ledger.earliest_action.qdii_confirm_date || '待核对' }}
+                    </dd>
+                  </div>
+                </dl>
+                <p
+                  v-if="report.cash_ledger.earliest_action.prior_breach_warning"
+                  class="text-[12px] text-[var(--status-error)]"
+                >
+                  {{ report.cash_ledger.earliest_action.prior_breach_warning }}
+                </p>
+              </div>
+
+              <div
+                v-if="report.cash_ledger.monthly_runway"
+                class="pa-subcard space-y-1.5"
+              >
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-[12px] text-[var(--text-secondary)]">36 个月月度跑道（发薪前 1 日扣款）</span>
+                  <strong class="text-[16px] font-semibold font-numeric text-[var(--text-primary)]">
+                    {{ moneyText(report.cash_ledger.monthly_runway.max_sustainable_monthly_extra_36m) }}/月
+                  </strong>
+                </div>
+                <p class="text-[12px] text-[var(--text-primary)]">
+                  {{ report.cash_ledger.monthly_runway.max_sustainable_note }}
+                </p>
+                <p class="text-[12px] text-[var(--text-secondary)]">
+                  零追加基线：{{ report.cash_ledger.monthly_runway.baseline_zero_extra.status_text }}
+                </p>
+                <p
+                  v-if="report.cash_ledger.monthly_runway.with_configured_extra"
+                  class="text-[12px] text-[var(--text-secondary)]"
+                >
+                  按月追加 {{ moneyText(report.cash_ledger.monthly_runway.configured_monthly_extra) }}：{{ report.cash_ledger.monthly_runway.with_configured_extra.status_text }}
+                </p>
+                <p
+                  v-if="report.cash_ledger.monthly_runway.after_one_time_and_monthly_extra"
+                  class="text-[12px] text-[var(--text-tertiary)]"
+                >
+                  先用完一次性预算后再按月追加：{{ report.cash_ledger.monthly_runway.after_one_time_and_monthly_extra.status_text }}
+                </p>
+              </div>
+            </div>
+
+            <!-- 五情景压力对照表 -->
+            <div class="space-y-2">
+              <h3 class="text-[14px] font-medium text-[var(--text-primary)]">
+                五情景压力对照（{{ report.cash_ledger.horizon_start }} 至 {{ report.cash_ledger.horizon_end }}）
+              </h3>
+              <div
+                tabindex="0"
+                role="region"
+                aria-label="五情景压力对照表"
+                class="pa-table-wrap"
+              >
+                <table class="pa-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">
+                        情景
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        最低余额（同日先扣）
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        最低日期
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        相对保留线
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        期末余额
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        超期末顺延在途
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="sc in ledgerScenariosList"
+                      :key="sc.key"
+                    >
+                      <th scope="row">
+                        <span class="font-medium text-[var(--text-primary)]">{{ sc.label }}</span>
+                      </th>
+                      <td
+                        data-label="最低余额"
+                        class="font-numeric text-right"
+                        :class="sc.breaches_floor ? 'text-[var(--status-error)] font-medium' : ''"
+                      >
+                        {{ moneyText(sc.min_balance) }}
+                      </td>
+                      <td
+                        data-label="最低日期"
+                        class="font-numeric text-right"
+                      >
+                        {{ sc.min_date }}
+                      </td>
+                      <td
+                        data-label="相对保留线"
+                        class="font-numeric text-right"
+                        :class="sc.breaches_floor ? 'text-[var(--status-error)]' : ''"
+                      >
+                        <template v-if="sc.breaches_floor">
+                          跌破 {{ moneyText(sc.floor_gap) }}
+                        </template>
+                        <template v-else-if="sc.touches_floor">
+                          刚好触线（¥0.00）
+                        </template>
+                        <template v-else>
+                          余量 +{{ moneyText(sc.floor_buffer) }}
+                        </template>
+                      </td>
+                      <td
+                        data-label="期末余额"
+                        class="font-numeric text-right"
+                      >
+                        {{ moneyText(sc.end_balance) }}
+                      </td>
+                      <td
+                        data-label="超期末顺延在途"
+                        class="font-numeric text-right"
+                      >
+                        {{ sc.deferred_after_horizon_total !== '0.00' ? moneyText(sc.deferred_after_horizon_total) : '—' }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 逐日余额与最低点明细 -->
+            <div class="space-y-3 border-t border-[var(--border-subtle)] pt-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-[14px] font-medium text-[var(--text-primary)]">
+                  逐日余额与最低点明细
+                </h3>
+                <button
+                  type="button"
+                  class="text-filter min-h-[44px]"
+                  :class="{ 'is-active': dailyShowAll }"
+                  @click="dailyShowAll = !dailyShowAll"
+                >
+                  {{ dailyShowAll ? '仅看变动日与最低日' : '展开全部逐日' }}
+                </button>
+              </div>
+
+              <div
+                role="tablist"
+                aria-label="切换逐日压力情景"
+                class="flex flex-wrap gap-2"
+              >
+                <button
+                  v-for="sc in ledgerScenariosList"
+                  :key="sc.key"
+                  type="button"
+                  role="tab"
+                  :aria-selected="activeLedgerScenario === sc.key"
+                  class="text-filter min-h-[44px]"
+                  :class="{ 'is-active': activeLedgerScenario === sc.key }"
+                  @click="activeLedgerScenario = sc.key"
+                >
+                  {{ sc.label }}
+                </button>
+              </div>
+
+              <div
+                v-if="selectedLedgerScenario"
+                tabindex="0"
+                role="region"
+                aria-label="逐日现金余额表"
+                class="pa-table-wrap"
+              >
+                <table class="pa-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">
+                        日期
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        期初余额
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        当日支出
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        先扣盘中最低
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        当日入账
+                      </th>
+                      <th
+                        scope="col"
+                        class="text-right"
+                      >
+                        日终余额
+                      </th>
+                      <th scope="col">
+                        当日收付明细
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="row in visibleDailyRows"
+                      :key="row.date"
+                      :class="row.breaches_floor ? 'bg-[var(--status-error-bg)]' : row.is_min_day ? 'bg-[var(--bg-elevated)]' : ''"
+                    >
+                      <th scope="row">
+                        <span class="font-numeric font-medium text-[var(--text-primary)]">{{ row.date }}</span>
+                        <span
+                          v-if="row.is_min_day"
+                          class="ml-1.5 pa-badge pa-badge--warn"
+                        >
+                          最低日
+                        </span>
+                        <span
+                          v-if="row.breaches_floor"
+                          class="ml-1 pa-badge pa-badge--error"
+                        >
+                          破底线
+                        </span>
+                      </th>
+                      <td
+                        data-label="期初余额"
+                        class="font-numeric text-right"
+                      >
+                        {{ moneyText(row.opening_balance) }}
+                      </td>
+                      <td
+                        data-label="当日支出"
+                        class="font-numeric text-right"
+                      >
+                        {{ row.outflow_total !== '0.00' ? `-${moneyText(row.outflow_total)}` : '—' }}
+                      </td>
+                      <td
+                        data-label="先扣盘中最低"
+                        class="font-numeric text-right"
+                        :class="row.breaches_floor ? 'text-[var(--status-error)] font-medium' : ''"
+                      >
+                        {{ moneyText(row.intraday_min_balance) }}
+                      </td>
+                      <td
+                        data-label="当日入账"
+                        class="font-numeric text-right"
+                      >
+                        {{ row.inflow_total !== '0.00' ? `+${moneyText(row.inflow_total)}` : '—' }}
+                      </td>
+                      <td
+                        data-label="日终余额"
+                        class="font-numeric text-right"
+                      >
+                        {{ moneyText(row.closing_balance) }}
+                      </td>
+                      <td data-label="当日收付明细">
+                        <template v-if="row.events.length">
+                          <span
+                            v-for="(ev, idx) in row.events"
+                            :key="idx"
+                            class="block text-[12px] text-[var(--text-secondary)]"
+                          >
+                            {{ ev.direction === 'inflow' ? '+' : '-' }}{{ moneyText(ev.amount) }} {{ ev.label }}
+                          </span>
+                        </template>
+                        <span
+                          v-else
+                          class="text-[12px] text-[var(--text-tertiary)]"
+                        >
+                          无变动
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div
+                v-if="selectedLedgerScenario?.deferred_after_horizon_inflows.length"
+                class="rounded-(--radius-control) border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-[12px] text-[var(--text-secondary)]"
+              >
+                <p class="font-medium text-[var(--text-primary)]">
+                  本情景顺延超期末在途（不计入期末余额，合计 {{ moneyText(selectedLedgerScenario.deferred_after_horizon_total) }}）：
+                </p>
+                <ul class="mt-1 space-y-0.5">
+                  <li
+                    v-for="(item, idx) in selectedLedgerScenario.deferred_after_horizon_inflows"
+                    :key="idx"
+                  >
+                    {{ item.label }} {{ moneyText(item.amount) }}（原 {{ item.original_date }} → 顺延至 {{ item.shifted_date }}）
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div
+              v-if="report.cash_ledger.assumptions.length || report.cash_ledger.monthly_runway?.assumptions.length"
+              class="border-t border-[var(--border-subtle)] pt-3 text-[12px] text-[var(--text-tertiary)] space-y-1"
+            >
+              <p class="font-medium text-[var(--text-secondary)]">
+                计算假设与口径说明
+              </p>
+              <ul class="list-disc pl-4 space-y-0.5">
+                <li
+                  v-for="(note, idx) in [...report.cash_ledger.assumptions, ...(report.cash_ledger.monthly_runway?.assumptions ?? [])]"
+                  :key="idx"
+                >
+                  {{ note }}
+                </li>
+              </ul>
+            </div>
+          </template>
         </section>
 
         <!-- 行动步骤与核对条件 -->
@@ -483,6 +984,26 @@ onMounted(loadInitial)
                   {{ moneyText(item.min_purchase_amount) }} / {{ item.estimated_fee !== null ? moneyText(item.estimated_fee) : '费率待核' }}
                 </dd>
               </div>
+              <div v-if="item.timing">
+                <dt>{{ item.timing.earliest_review_date ? '最早复核日（额度待核）' : '扣款 / 有效交易日' }}</dt>
+                <dd class="font-numeric">
+                  <template v-if="item.timing.earliest_review_date">
+                    {{ item.timing.earliest_review_date }} 15:00 前（参考余量 {{ moneyText(item.timing.future_cash_allowable) }}）
+                  </template>
+                  <template v-else-if="item.timing.effective_trade_date">
+                    {{ item.timing.payment_deduction_date }} / {{ item.timing.effective_trade_date }}（15:00 前）
+                  </template>
+                  <template v-else>
+                    {{ item.timing.timing_status === 'suspended_recovery_unknown' ? '暂停申购（恢复日未知）' : '待核对' }}
+                  </template>
+                </dd>
+              </div>
+              <div v-if="item.timing">
+                <dt>预计确认日（参考）</dt>
+                <dd class="font-numeric">
+                  {{ item.timing.estimated_confirm_date || '待核对' }}
+                </dd>
+              </div>
               <div v-if="item.subsequent_batch_dates.length">
                 <dt>后续批次</dt>
                 <dd>
@@ -536,6 +1057,12 @@ onMounted(loadInitial)
               <div>
                 <dt>预计到账依据</dt>
                 <dd>{{ item.settlement_note || '缺失待核' }}</dd>
+              </div>
+              <div v-if="item.timing">
+                <dt>有效申请日 / 预计确认日（参考）</dt>
+                <dd class="font-numeric">
+                  {{ item.timing.effective_trade_date || '待核对' }} / {{ item.timing.estimated_confirm_date || '待核对' }}
+                </dd>
               </div>
             </dl>
             <p class="text-[13px] text-[var(--text-secondary)]">

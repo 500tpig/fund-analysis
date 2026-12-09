@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 from datetime import date
 from decimal import Decimal
 from typing import Literal
@@ -66,8 +67,12 @@ class CashEventInput(BaseModel):
     ] = "other"
     amount: str
     event_date: str | None = None
+    recurrence: Literal["once", "monthly"] = "once"
+    day_of_month: int | None = Field(default=None, ge=1, le=31)
+    end_date: str | None = None
     status: Literal["planned", "pending_arrival", "pending_confirmation", "confirmed"] = "planned"
     included_in_starting_cash: bool = False
+    included_occurrence_date: str | None = None
     fund_code: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
     voucher_ref: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=300)
@@ -80,10 +85,19 @@ class CashEventInput(BaseModel):
             raise ValueError("金额不能为空")
         return result
 
-    @field_validator("event_date", mode="before")
+    @field_validator("event_date", "end_date", "included_occurrence_date", mode="before")
     @classmethod
-    def validate_event_date(cls, value: object) -> str | None:
+    def validate_event_dates(cls, value: object) -> str | None:
         return _iso_day(None if value is None else str(value))
+
+    @field_validator("day_of_month", mode="before")
+    @classmethod
+    def validate_day_of_month(cls, value: object) -> int | None:
+        if value is None or value == "":
+            return None
+        if isinstance(value, bool):
+            raise ValueError("每月发生日必须为 1 到 31 的整数")
+        return int(value)  # type: ignore[arg-type]
 
     @field_validator("fund_code", "voucher_ref", "note", mode="before")
     @classmethod
@@ -92,6 +106,32 @@ class CashEventInput(BaseModel):
             return None
         text = str(value).strip()
         return text or None
+
+    @model_validator(mode="after")
+    def validate_recurrence(self):
+        if self.recurrence == "monthly":
+            if self.event_date is None:
+                raise ValueError("按月重复事件必须填写规则生效日（event_date）")
+            if self.day_of_month is None:
+                raise ValueError("按月重复事件必须填写每月发生日（1–31）")
+            if self.end_date is not None and self.event_date > self.end_date:
+                raise ValueError("按月重复事件的生效日不能晚于结束日期")
+            if self.included_in_starting_cash:
+                if self.included_occurrence_date is None:
+                    raise ValueError("按月重复事件勾选已计入起点时，必须填写已计入起点的具体发生日期")
+                occ = date.fromisoformat(self.included_occurrence_date)
+                eff = date.fromisoformat(self.event_date)
+                last_dom = calendar.monthrange(occ.year, occ.month)[1]
+                expected_day = min(self.day_of_month, last_dom)
+                if occ.day != expected_day:
+                    raise ValueError(
+                        f"已计入起点的发生日期（{self.included_occurrence_date}）与每月 {self.day_of_month} 日规则不匹配"
+                    )
+                if occ < eff:
+                    raise ValueError("已计入起点的发生日期不能早于规则生效日")
+                if self.end_date is not None and occ > date.fromisoformat(self.end_date):
+                    raise ValueError("已计入起点的发生日期不能晚于规则结束日期")
+        return self
 
 
 class RecurringPlanInput(BaseModel):
@@ -291,6 +331,7 @@ class FundingProfileInput(BaseModel):
     used_monthly_budget: str = "0.00"
     horizon_end_date: str | None = None
     salary_delay_days: int = Field(default=2, ge=1, le=15)
+    redemption_delay_days: int = Field(default=2, ge=1, le=15)
     investment_horizon: str | None = Field(default=None, max_length=200)
     risk_preference: str | None = Field(default=None, max_length=300)
     cash_events: list[CashEventInput] = Field(default_factory=list)
@@ -377,6 +418,7 @@ def empty_profile_payload() -> dict:
         "used_monthly_budget": "0.00",
         "horizon_end_date": None,
         "salary_delay_days": 2,
+        "redemption_delay_days": 2,
         "investment_horizon": None,
         "risk_preference": None,
         "cash_events": [],

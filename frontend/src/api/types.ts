@@ -1324,6 +1324,8 @@ export type PortfolioCashEventStatus =
   | 'pending_confirmation'
   | 'confirmed'
 
+export type PortfolioCashEventRecurrence = 'once' | 'monthly'
+
 export interface PortfolioCashEvent {
   id: string
   label: string
@@ -1331,8 +1333,12 @@ export interface PortfolioCashEvent {
   category: PortfolioCashEventCategory
   amount: string
   event_date: string | null
+  recurrence?: PortfolioCashEventRecurrence
+  day_of_month?: number | null
+  end_date?: string | null
   status: PortfolioCashEventStatus
   included_in_starting_cash: boolean
+  included_occurrence_date?: string | null
   fund_code: string | null
   voucher_ref: string | null
   note: string | null
@@ -1410,6 +1416,7 @@ export interface PortfolioFundingProfile {
   used_monthly_budget: string
   horizon_end_date: string | null
   salary_delay_days: number
+  redemption_delay_days?: number
   investment_horizon: string | null
   risk_preference: string | null
   cash_events: PortfolioCashEvent[]
@@ -1463,6 +1470,19 @@ export interface PortfolioBuyActionResult {
   estimated_fee: string | null
   subsequent_batch_dates: string[]
   subsequent_batch_amount: string | null
+  timing?: {
+    timing_status: string
+    payment_deduction_date: string | null
+    effective_trade_date: string | null
+    submit_deadline: string | null
+    estimated_confirm_date: string | null
+    estimated_confirm_note: string
+    estimated_arrival_date: string | null
+    earliest_review_date: string | null
+    future_cash_allowable: string | null
+    channel_amount_pending_review: boolean
+    note: string
+  }
   reasons: string[]
   review_conditions: string[]
   review_date: string | null
@@ -1484,6 +1504,16 @@ export interface PortfolioSellActionResult {
   estimated_net_proceeds: string | null
   zero_fee_reference_proceeds: string | null
   settlement_note: string | null
+  timing?: {
+    timing_status: string
+    payment_deduction_date: string | null
+    effective_trade_date: string | null
+    submit_deadline: string | null
+    estimated_confirm_date: string | null
+    estimated_confirm_note: string
+    estimated_arrival_date: string | null
+    estimated_arrival_note: string
+  }
   reasons: string[]
   review_conditions: string[]
   review_date: string | null
@@ -1504,6 +1534,169 @@ export interface PortfolioScenarioCash {
   delayed_salary_breaches_floor: boolean
   delayed_salary_floor_gap: string
   has_salary: boolean
+  normal_min?: string
+  normal_min_date?: string
+  normal_end?: string
+  normal_breaches_floor?: boolean
+  salary_delayed_only_min?: string
+  salary_delayed_only_min_date?: string
+  salary_delayed_only_breaches_floor?: boolean
+  salary_delayed_only_floor_gap?: string
+  redemption_delayed_min?: string
+  redemption_delayed_min_date?: string
+  redemption_delayed_breaches_floor?: boolean
+  redemption_delayed_floor_gap?: string
+  combined_stress_min?: string
+  combined_stress_min_date?: string
+  combined_stress_breaches_floor?: boolean
+  combined_stress_floor_gap?: string
+  deferred_after_horizon_total?: string
+}
+
+export interface PortfolioCashDailyEvent {
+  direction: PortfolioCashEventDirection
+  category: string
+  label: string
+  amount: string
+  is_pending_arrival: boolean
+}
+
+export interface PortfolioCashDailyRow {
+  date: string
+  opening_balance: string
+  outflow_total: string
+  intraday_min_balance: string
+  inflow_total: string
+  closing_balance: string
+  has_activity: boolean
+  is_min_day: boolean
+  breaches_floor: boolean
+  touches_floor: boolean
+  events: PortfolioCashDailyEvent[]
+}
+
+export interface PortfolioCashDeferredInflow {
+  label: string
+  category: string
+  amount: string
+  original_date: string
+  shifted_date: string
+}
+
+export interface PortfolioCashLedgerScenario {
+  key: 'normal' | 'salary_delayed' | 'redemption_delayed' | 'without_pending' | 'combined_stress'
+  label: string
+  min_balance: string
+  min_date: string
+  end_balance: string
+  floor_buffer: string
+  touches_floor: boolean
+  breaches_floor: boolean
+  floor_gap: string
+  total_outflow: string
+  total_inflow: string
+  deferred_after_horizon_total: string
+  deferred_after_horizon_inflows: PortfolioCashDeferredInflow[]
+  daily: PortfolioCashDailyRow[]
+}
+
+export interface PortfolioRunwayHit {
+  month_index: number
+  month: string
+  date: string
+  min_balance: string
+  floor_gap?: string
+}
+
+export interface PortfolioRunwayPath {
+  min_balance: string
+  min_date: string
+  end_balance: string
+  touches_floor: boolean
+  breaches_floor: boolean
+  floor_gap: string
+  first_touch: PortfolioRunwayHit | null
+  first_breach: PortfolioRunwayHit | null
+  status_text: string
+}
+
+export interface PortfolioMonthlyRunway {
+  horizon_months: number
+  start_date: string
+  end_date: string
+  first_month_deduction_date: string
+  first_month_rule: string
+  subsequent_monthly_deduction_day: number
+  configured_monthly_extra: string | null
+  monthly_salary_configured: string
+  monthly_living_configured: string
+  estimated_avg_monthly_recurring: string
+  baseline_zero_extra: PortfolioRunwayPath
+  with_configured_extra: PortfolioRunwayPath | null
+  after_one_time_and_monthly_extra: PortfolioRunwayPath | null
+  max_sustainable_monthly_extra_36m: string
+  max_sustainable_note: string
+  assumptions: string[]
+}
+
+export interface PortfolioCashLedger {
+  ready: boolean
+  capacity_status: 'ready' | 'needs_verification' | 'incomplete'
+  verification_warnings: string[]
+  horizon_start: string
+  horizon_end: string
+  salary_delay_days: number
+  redemption_delay_days: number
+  shared_cash_pool: {
+    stress_safe_cash_allowable: string
+    binding_scenarios: string[]
+    binding_scenario_labels: string[]
+    combined_total_cap: string
+    monthly_remaining_after_max_one_time: string
+    one_time_remaining_after_max_monthly: string
+    note: string
+    breakdown: {
+      normal_allowable: string
+      salary_delayed_allowable: string
+      redemption_delayed_allowable: string
+      without_pending_allowable: string
+      combined_stress_allowable: string
+      pre_salary_allowable: string
+      pre_salary_same_day_allowable: string
+      remaining_one_time_budget: string | null
+      remaining_monthly_budget: string | null
+    }
+  } | null
+  max_investable_now: {
+    amount: string
+    status: string
+    limiting_factors: string[]
+  } | null
+  monthly_additional_capacity: {
+    amount: string
+    status: string
+    limiting_factors: string[]
+    remaining_monthly_budget: string | null
+  } | null
+  earliest_action: {
+    scope: string
+    label: string
+    status: string
+    payment_deduction_date: string | null
+    effective_trade_date: string | null
+    submit_deadline: string | null
+    estimated_confirm_date: string | null
+    estimated_confirm_note: string
+    qdii_confirm_date: string | null
+    estimated_arrival_date: string | null
+    reference_safe_amount: string | null
+    calendar_status: string
+    prior_breach_warning: string | null
+    reason: string
+  }
+  scenarios: Record<string, PortfolioCashLedgerScenario>
+  monthly_runway: PortfolioMonthlyRunway | null
+  assumptions: string[]
 }
 
 export interface PortfolioScenarioItem {
@@ -1622,12 +1815,14 @@ export interface PortfolioAnalysisReport {
     start_date: string
     end_date: string
     salary_delay_days: number
+    redemption_delay_days?: number
   }
   plain_summary: string[]
   hero: {
     starting_cash: string | null
     cash_verified_at: string | null
     cash_floor: string | null
+    capacity_status?: 'ready' | 'needs_verification' | 'incomplete'
     holdings_total: string
     holdings_count: number
     next_step_headline: string
@@ -1638,14 +1833,26 @@ export interface PortfolioAnalysisReport {
     first_amount_status: string
     first_amount_fund_code: string | null
     cash_after_first: string | null
+    max_investable_now?: string | null
+    max_investable_limiting?: string[]
+    monthly_additional_capacity?: string | null
+    earliest_action_date?: string | null
+    earliest_action_label?: string
+    earliest_action_deadline?: string | null
     min_balance_before_pending: string | null
     min_balance_date: string | null
     end_balance_after_pending: string | null
     end_balance_before_pending: string | null
     breaches_floor: boolean
+    combined_stress_min?: string | null
+    combined_stress_breaches_floor?: boolean
+    redemption_delayed_min?: string | null
+    salary_delayed_only_min?: string | null
     pending_redemption_total: string
     hold_pre_salary_allowable: string | null
+    runway_status_text?: string | null
   }
+  cash_ledger?: PortfolioCashLedger
   actions: {
     buy: PortfolioBuyActionResult[]
     sell: PortfolioSellActionResult[]

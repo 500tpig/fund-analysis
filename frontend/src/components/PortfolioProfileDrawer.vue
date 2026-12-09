@@ -31,6 +31,7 @@ interface EditableProfile {
   used_monthly_budget: string
   horizon_end_date: string
   salary_delay_days: number
+  redemption_delay_days: number
   investment_horizon: string
   risk_preference: string
   cash_events: PortfolioCashEvent[]
@@ -59,6 +60,7 @@ function blankForm(): EditableProfile {
     used_monthly_budget: '0.00',
     horizon_end_date: '',
     salary_delay_days: 2,
+    redemption_delay_days: 2,
     investment_horizon: '',
     risk_preference: '',
     cash_events: [],
@@ -83,9 +85,16 @@ function hydrate(source: PortfolioFundingProfile | null) {
     used_monthly_budget: source.used_monthly_budget ?? '0.00',
     horizon_end_date: source.horizon_end_date ?? '',
     salary_delay_days: source.salary_delay_days ?? 2,
+    redemption_delay_days: source.redemption_delay_days ?? 2,
     investment_horizon: source.investment_horizon ?? '',
     risk_preference: source.risk_preference ?? '',
-    cash_events: source.cash_events.map(item => ({ ...item })),
+    cash_events: source.cash_events.map(item => ({
+      recurrence: 'once',
+      day_of_month: null,
+      end_date: null,
+      included_occurrence_date: null,
+      ...item,
+    })),
     recurring_plans: source.recurring_plans.map(item => ({ ...item })),
     channel_conditions: source.channel_conditions.map(item => ({
       ...item,
@@ -121,12 +130,38 @@ function addCashEvent() {
     category: 'living_expense',
     amount: '',
     event_date: null,
+    recurrence: 'once',
+    day_of_month: null,
+    end_date: null,
     status: 'planned',
     included_in_starting_cash: false,
+    included_occurrence_date: null,
     fund_code: null,
     voucher_ref: null,
     note: null,
   })
+}
+
+function handleEventRecurrenceChange(item: PortfolioCashEvent) {
+  if (item.recurrence === 'monthly') {
+    if (!item.event_date) {
+      const now = new Date()
+      const yyyy = now.getFullYear()
+      const mm = String(now.getMonth() + 1).padStart(2, '0')
+      const dd = String(now.getDate()).padStart(2, '0')
+      item.event_date = `${yyyy}-${mm}-${dd}`
+    }
+    if (!item.day_of_month && item.event_date) {
+      const parsedDay = Number(item.event_date.slice(8, 10))
+      if (Number.isInteger(parsedDay) && parsedDay >= 1 && parsedDay <= 31) {
+        item.day_of_month = parsedDay
+      }
+    }
+  } else {
+    item.day_of_month = null
+    item.end_date = null
+    item.included_occurrence_date = null
+  }
 }
 
 function removeCashEvent(index: number) {
@@ -225,6 +260,7 @@ async function submit() {
       used_monthly_budget: opt(f.used_monthly_budget) ?? '0.00',
       horizon_end_date: opt(f.horizon_end_date),
       salary_delay_days: Number(f.salary_delay_days) || 2,
+      redemption_delay_days: Number(f.redemption_delay_days) || 2,
       investment_horizon: opt(f.investment_horizon),
       risk_preference: opt(f.risk_preference),
       cash_events: f.cash_events.map(item => ({
@@ -232,6 +268,13 @@ async function submit() {
         label: item.label.trim(),
         amount: item.amount.trim(),
         event_date: opt(item.event_date),
+        recurrence: item.recurrence ?? 'once',
+        day_of_month: item.recurrence === 'monthly' && item.day_of_month ? Number(item.day_of_month) : null,
+        end_date: item.recurrence === 'monthly' ? opt(item.end_date) : null,
+        included_occurrence_date:
+          item.recurrence === 'monthly' && item.included_in_starting_cash
+            ? opt(item.included_occurrence_date)
+            : null,
         fund_code: opt(item.fund_code),
         voucher_ref: opt(item.voucher_ref),
         note: opt(item.note),
@@ -407,10 +450,29 @@ const sectionTabs = [
             >
           </label>
           <label class="pf-field">
-            <span>工资延迟压力测试（自然日）</span>
-            <small>检验入账晚到时是否守住保留线</small>
+            <span>本月已用额外追加（元）</span>
+            <small>扣减本月剩余额外追加额度</small>
+            <input
+              v-model="form.used_monthly_budget"
+              inputmode="decimal"
+              pattern="^[0-9]+(\.[0-9]{1,2})?$"
+            >
+          </label>
+          <label class="pf-field">
+            <span>工资晚到压力测试（自然日）</span>
+            <small>检验工资顺延晚到时是否守住保留线</small>
             <input
               v-model.number="form.salary_delay_days"
+              type="number"
+              min="1"
+              max="15"
+            >
+          </label>
+          <label class="pf-field">
+            <span>赎回款晚到压力测试（自然日）</span>
+            <small>默认 2 个自然日；同时校验赎回全程未到与组合压力</small>
+            <input
+              v-model.number="form.redemption_delay_days"
               type="number"
               min="1"
               max="15"
@@ -515,11 +577,47 @@ const sectionTabs = [
               </select>
             </label>
             <label class="pf-field">
-              <span>预计 / 实扣日期</span>
+              <span>重复方式</span>
+              <select
+                v-model="item.recurrence"
+                @change="handleEventRecurrenceChange(item)"
+              >
+                <option value="once">单次</option>
+                <option value="monthly">按月重复（工资 / 生活费）</option>
+              </select>
+            </label>
+            <label class="pf-field">
+              <span>{{ item.recurrence === 'monthly' ? '规则生效日（必填）' : '预计 / 实扣日期' }}</span>
               <input
                 :value="item.event_date ?? ''"
+                :required="item.recurrence === 'monthly'"
                 type="date"
                 @input="item.event_date = ($event.target as HTMLInputElement).value || null"
+              >
+            </label>
+            <label
+              v-if="item.recurrence === 'monthly'"
+              class="pf-field"
+            >
+              <span>每月发生日（1–31，必填）</span>
+              <small>月末不足日自动取当月最后一天</small>
+              <input
+                v-model.number="item.day_of_month"
+                required
+                type="number"
+                min="1"
+                max="31"
+              >
+            </label>
+            <label
+              v-if="item.recurrence === 'monthly'"
+              class="pf-field"
+            >
+              <span>重复结束日（选填）</span>
+              <input
+                :value="item.end_date ?? ''"
+                type="date"
+                @input="item.end_date = ($event.target as HTMLInputElement).value || null"
               >
             </label>
             <label class="pf-field">
@@ -537,7 +635,20 @@ const sectionTabs = [
               v-model="item.included_in_starting_cash"
               type="checkbox"
             >
-            <span>该笔金额已反映在「可用现金起点」中（避免重复计算）</span>
+            <span>{{ item.recurrence === 'monthly' ? '已结清的期次已反映在起点现金中' : '该笔金额已反映在「可用现金起点」中（避免重复计算）' }}</span>
+          </label>
+          <label
+            v-if="item.recurrence === 'monthly' && item.included_in_starting_cash"
+            class="pf-field"
+          >
+            <span>最近一次已结清的发生日（必填）</span>
+            <small>从下一期开始计算。仍未结清的旧款项按单次事件登记。</small>
+            <input
+              :value="item.included_occurrence_date ?? ''"
+              required
+              type="date"
+              @input="item.included_occurrence_date = ($event.target as HTMLInputElement).value || null"
+            >
           </label>
         </div>
       </section>
@@ -654,6 +765,46 @@ const sectionTabs = [
                 <option value="US_STOCK">美股开放日</option>
                 <option value="HK_STOCK">港股交易日</option>
               </select>
+            </label>
+            <label
+              v-if="item.frequency === 'weekly' || item.frequency === 'biweekly'"
+              class="pf-field"
+            >
+              <span>扣款星期（1=周一 … 5=周五）</span>
+              <input
+                v-model.number="item.weekday"
+                type="number"
+                min="1"
+                max="5"
+              >
+            </label>
+            <label
+              v-if="item.frequency === 'monthly'"
+              class="pf-field"
+            >
+              <span>每月扣款日（1–31）</span>
+              <input
+                v-model.number="item.day_of_month"
+                type="number"
+                min="1"
+                max="31"
+              >
+            </label>
+            <label class="pf-field">
+              <span>开始日期（选填）</span>
+              <input
+                :value="item.start_date ?? ''"
+                type="date"
+                @input="item.start_date = ($event.target as HTMLInputElement).value || null"
+              >
+            </label>
+            <label class="pf-field">
+              <span>结束日期（选填）</span>
+              <input
+                :value="item.end_date ?? ''"
+                type="date"
+                @input="item.end_date = ($event.target as HTMLInputElement).value || null"
+              >
             </label>
           </div>
           <label class="pf-check">

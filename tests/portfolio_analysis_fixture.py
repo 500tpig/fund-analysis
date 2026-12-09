@@ -19,6 +19,7 @@ from fund_analysis.portfolio_advisor.stub_model import PublicModelReply
 from fund_analysis.simulation.service import SimulationService
 from fund_analysis.simulation.store import SimulationStore
 from fund_analysis.web.app import create_app
+from test_cash_ledger import _stage13_sanitized_profile_no_intents
 from test_portfolio_advisor import (
     SHANGHAI_T1,
     SHANGHAI_T2,
@@ -27,7 +28,7 @@ from test_portfolio_advisor import (
 )
 
 
-def build_fixture_app(root: Path, *, mode: str = "ok"):
+def build_fixture_app(root: Path, *, mode: str = "ok", profile_kind: str = "handoff"):
     main_db = root / "fund_analysis.db"
     sim_db = root / "simulation.db"
     _seed_sanitized_main_db(main_db)
@@ -44,7 +45,12 @@ def build_fixture_app(root: Path, *, mode: str = "ok"):
         kwargs["model"] = failing_model
 
     svc = PortfolioAnalysisService(main_db, simulation_db_path=sim_db, **kwargs)
-    svc.save_profile(FundingProfileInput(**_sanitized_handoff_profile()))
+    profile_payload = (
+        _stage13_sanitized_profile_no_intents()
+        if profile_kind == "stage13"
+        else _sanitized_handoff_profile()
+    )
+    svc.save_profile(FundingProfileInput(**profile_payload))
     svc.generate_report("seed-report-1")
     clock_state[0] = SHANGHAI_T2
     # 恢复实时/推进时钟，方便页面点击「重新分析」生成不同时间点的新快照
@@ -62,10 +68,11 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8769)
     parser.add_argument("--mode", choices=("ok", "fail"), default="ok")
+    parser.add_argument("--profile", choices=("handoff", "stage13"), default="handoff")
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="fund-pa-fixture-") as tmp:
-        app, _, _ = build_fixture_app(Path(tmp), mode=args.mode)
+        app, _, _ = build_fixture_app(Path(tmp), mode=args.mode, profile_kind=args.profile)
         uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

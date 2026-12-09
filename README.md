@@ -55,15 +55,15 @@ pnpm --dir frontend build
 
 ## 真实组合分析
 
-打开 `/holdings?view=analysis`，先在「资金与条件」抽屉填写可用现金起点、现金底线、收付／在途事件、现有定投及支付宝核对条件，再手动点击「生成分析」或「重新分析」。页面首屏展示大白话结论与四项核心数字（当前现金、下一步动作、建议首笔金额、最低及期末余额），下方展开行动核对、同一快照的「维持现状／分批买入／调整旧仓」静态对照、市场与组合关系、逐只持仓建议、同类公开对比、缺口及冻结证据清单。
+打开 `/holdings?view=analysis`，先在「资金与条件」抽屉填写可用现金起点、现金底线、收付／在途事件（工资与生活费支持按月重复，保存时固定生效日与每月发生日，按已结清日期从下一期开始计算，仍未结清的旧款项按单次事件登记）、现有定投及支付宝核对条件，再手动点击「生成分析」或「重新分析」。页面首屏展示大白话结论与四项核心数字，下方完整展示「资金底账与压力测试」（即使不填买入候选，也直接输出当前最多可投、本月还能追加与共用余量联动、最早有安全余量交易日参考与 15:00 截点／确认日参考、36 个月逐日跑道、正常／仅工资晚到／仅赎回晚到／赎回未到／组合压力五情景对照与逐日余额明细）、行动核对、同一快照方案对照、市场与组合关系、逐只持仓建议、同类公开对比、缺口及冻结证据清单。
 
 - **接口契约**：真实组合分析使用 `/api/portfolio-analysis` 下的 5 个端点：
-  - `GET /api/portfolio-analysis/profile`、`PUT /api/portfolio-analysis/profile`（带 `expected_updated_at` 乐观锁）
-  - `GET /api/portfolio-analysis/reports`、`POST /api/portfolio-analysis/reports`（强制 `Idempotency-Key`，同键重试返回同一份冻结报告）、`GET /api/portfolio-analysis/reports/{report_id}`
+  - `GET /api/portfolio-analysis/profile`、`PUT /api/portfolio-analysis/profile`（带 `expected_updated_at` 乐观锁；向后兼容旧版不含按月重复与 `redemption_delay_days` 的档案）
+  - `GET /api/portfolio-analysis/reports`、`POST /api/portfolio-analysis/reports`（强制 `Idempotency-Key`，同键重试返回同一份冻结报告；交易日 15:00 前有效期截断至当日北京时间 15:00）、`GET /api/portfolio-analysis/reports/{report_id}`
   - 整个前缀的全方法启用可信 Host 与同源校验（浏览器同源 GET 凭 `Sec-Fetch-Site: same-origin` 通过，无需强制 `Origin`），全部响应（含 403）附 `Cache-Control: no-store`。
 - **存储与隔离**：默认在配置主库同目录创建独立私有库 `portfolio_analysis.db`（本地 `data/portfolio_analysis.db`，生产 `/var/lib/fund-analysis/portfolio_analysis.db`），支持 `FUND_ANALYSIS_PORTFOLIO_DB_PATH` 覆盖，禁止与主库或模拟库同路径。启动和首次 `GET` 不创建文件，首次保存档案或生成报告时延迟建库。生成报告通过 SQLite 只读事务冻结主库快照，不执行 `LocalStorage` 初始化，不写入真实持仓与模拟库。
-- **公开资料模式与本地替身**：模型输入仅包含独立公开候选池与公开市场／规则证据；真实持仓、金额、资金、操作日记及支付宝核对条件全部留在私有后端，由确定性 `Decimal` 引擎完成现金流、首笔上限、保留线与方案复算。当前运行零费用进程内本地规则替身，页面明确标明来源；模型超时、失败或校验未通过时仍完整保留后端现金测算与方案对照。
-- **脱敏隔离预览**：运行 `PYTHONPATH=src:tests .venv/bin/python -m portfolio_analysis_fixture --port 8769`（可加 `--mode fail` 验证模型失败降级），在临时目录启动脱敏算例服务，不触碰 `data/` 下真实库。
+- **公开资料模式与本地替身**：模型输入仅包含独立公开候选池与公开市场／规则证据；真实持仓、金额、资金、操作日记及支付宝核对条件全部留在私有后端，由确定性 `Decimal` 引擎完成现金流、五情景压力硬上限、保留线、36 个月跑道与方案复算（2027 年正式休市日历取得前，跨年定投按频率保守估扣并标明假设，跨年交易日／确认日标为待核对）。当前运行零费用进程内本地规则替身，页面明确标明来源；模型超时、失败或校验未通过时仍完整保留后端现金测算与方案对照。
+- **脱敏隔离预览**：运行 `PYTHONPATH=src:tests .venv/bin/python -m portfolio_analysis_fixture --port 8769`（可加 `--profile stage13` 预览无买入候选的五情景现金底账脱敏算例，或加 `--mode fail` 验证模型失败降级），在临时目录启动脱敏算例服务，不触碰 `data/` 下真实库。
 
 ## 分析今天
 

@@ -824,7 +824,12 @@ class PortfolioAnalysisTests(unittest.TestCase):
             ).json()
             self.assertNotEqual(r2["id"], r1["id"])
             self.assertNotEqual(r2["as_of"], r1["as_of"])
-            self.assertEqual(r2["hero"]["min_balance_before_pending"], "12160.00")
+            self.assertEqual(r2["hero"]["min_balance_before_pending"], "12200.00")
+            buy = r2["actions"]["buy"][0]
+            self.assertIsNone(buy["executable_amount"])
+            self.assertEqual(buy["timing"]["earliest_review_date"], "2026-12-03")
+            future = next(row for row in r2["scenarios"] if row["key"] == "future_candidate_window")
+            self.assertEqual(future["cash"]["min_balance_before_pending"], "12100.00")
 
             # 回看旧报告 R1：保留原金额 11,160.00 与原 as_of，且标记 expired=True
             old_read = client.get(f"/api/portfolio-analysis/reports/{r1['id']}").json()

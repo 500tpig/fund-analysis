@@ -18,6 +18,8 @@ from typing import Any, Mapping
 from ..simulation.rules import SHANGHAI
 from ..simulation.store import DEFAULT_SIMULATION_DB_PATH, SIMULATION_DB_ENV
 from ..today_profit import beijing_now
+from ..trading_calendar import CALENDAR_CN_STOCK
+from .cash_ledger import CUTOFF_TIME, safe_is_trading_day
 from .daily_brief import build_daily_brief
 from .engine import evaluate_portfolio_plan
 from .models import FundingProfileInput, GenerateReportInput, empty_profile_payload
@@ -220,9 +222,21 @@ class PortfolioAnalysisService:
             if row is None:
                 return empty_profile_payload()
             data = json.loads(row["payload_json"])
+            raw_events = data.get("cash_events") or []
+            normalized_events = [
+                {
+                    "recurrence": "once",
+                    "day_of_month": None,
+                    "end_date": None,
+                    "included_occurrence_date": None,
+                    **ev,
+                }
+                for ev in raw_events
+            ]
             return {
                 **empty_profile_payload(),
                 **data,
+                "cash_events": normalized_events,
                 "exists": True,
                 "updated_at": row["updated_at"],
             }
@@ -503,7 +517,14 @@ class PortfolioAnalysisService:
         as_of_text = _utc_text(now)
         local_now = now.astimezone(SHANGHAI)
         next_midnight = datetime.combine(local_now.date() + timedelta(days=1), time.min, SHANGHAI)
-        valid_until = min(now + timedelta(minutes=30), next_midnight.astimezone(timezone.utc))
+        valid_candidates = [now + timedelta(minutes=30), next_midnight.astimezone(timezone.utc)]
+        if (
+            safe_is_trading_day(CALENDAR_CN_STOCK, local_now.date()) is True
+            and local_now.time() < CUTOFF_TIME
+        ):
+            today_cutoff = datetime.combine(local_now.date(), CUTOFF_TIME, SHANGHAI).astimezone(timezone.utc)
+            valid_candidates.append(today_cutoff)
+        valid_until = min(valid_candidates)
         valid_until_text = _utc_text(valid_until)
 
         profile = self.get_profile()
@@ -561,6 +582,8 @@ class PortfolioAnalysisService:
                 "one_time_budget": profile["one_time_budget"],
                 "monthly_extra_budget": profile["monthly_extra_budget"],
                 "horizon_end_date": profile["horizon_end_date"],
+                "salary_delay_days": profile.get("salary_delay_days", 2),
+                "redemption_delay_days": profile.get("redemption_delay_days", 2),
                 "investment_horizon": profile["investment_horizon"],
                 "risk_preference": profile["risk_preference"],
                 "updated_at": profile["updated_at"],
