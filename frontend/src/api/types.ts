@@ -1657,3 +1657,75 @@ export interface PortfolioAnalysisReport {
   gaps: PortfolioGapItem[]
   evidence: Record<string, PortfolioEvidenceItem>
 }
+
+export interface DailyBriefSummary {
+  id: string
+  as_of: string
+  scope: 'all' | 'selected'
+  fund_count: number
+}
+
+export interface DailyBriefNavPeriod {
+  status: 'pending' | 'overdue' | 'disclosed_at_report' | 'period_unknown'
+  target_nav_date: string | null
+  expected_previous_nav_date: string | null
+  expected_disclosure_date: string | null
+  snapshot_latest_nav_date: string | null
+  covered_trading_dates: string[]
+  missing_nav_dates: { nav_date: string; status: 'pending' | 'overdue' }[]
+  missing_nav_total?: number
+  missing_nav_truncated?: number
+}
+
+export interface DailyBriefOfficialNav {
+  nav_date: string
+  nav: number | string
+  return_pct: number | string | null
+  daily_profit?: string | null
+}
+
+export interface DailyBriefFund {
+  code: string
+  name: string
+  amount: number | null
+  nav_period: DailyBriefNavPeriod
+  official_nav: DailyBriefOfficialNav | null
+  target_official_nav: DailyBriefOfficialNav | null
+  nav_update: TodayNavUpdate | null
+  estimate: (ProfitMeasurement & { observed_at: string | null }) | null
+  estimate_unavailable_reason: string | null
+  market_linkage: FundMarketLinkage | null
+}
+
+export interface DailyBriefPostHoc {
+  code: string
+  status: 'awaiting_nav' | 'verified_single_day' | 'observed_single_day'
+    | 'period_unknown' | 'rule_calendar_mismatch' | 'multi_day'
+    | 'awaiting_verification' | 'basis_invalidated' | 'result_only'
+  result: (DailyBriefOfficialNav & {
+    previous_nav_date: string | null
+    span_days: number | null
+    source: 'holding_nav_daily' | 'fund_unit_nav_observations' | 'fund_market_snapshots'
+  }) | null
+}
+
+export type DailyBriefQuote = MarketQuoteItem & {
+  quality: MarketQuoteStatus | 'calendar_unknown' | 'close_time_unverified'
+}
+
+export interface DailyBriefReport extends Omit<DailyBriefSummary, 'fund_count'> {
+  today: string
+  market_strip_symbols: string[]
+  market_quotes: DailyBriefQuote[]
+  funds: DailyBriefFund[]
+  nav_updates: { code: string; nav_date: string; first_seen_at: string; profit: string | null }[]
+  nav_update_summary: {
+    received_count: number
+    verified_count: number
+    verified_profit: string | null
+    verified_weight_pct: number | null
+  }
+  estimate_summary: { count: number; profit: string | null; weight_pct: number | null }
+  retroactive_verifications: RetroactiveVerification[]
+  post_hoc_check?: DailyBriefPostHoc[]
+}

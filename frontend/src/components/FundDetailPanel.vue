@@ -20,6 +20,7 @@ import {
 } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
 import FundCurveChart from '@/components/FundCurveChart.vue'
+import Button from '@/components/ui/Button.vue'
 import { sourceDisplayName } from '@/shared/dataStatus'
 import {
   formatDateTime,
@@ -49,6 +50,8 @@ const props = defineProps<{
   todayDate?: string | null
   marketSessionStatus?: MarketSessionStatus | null
 }>()
+
+const emit = defineEmits<{ 'analyze-fund': [code: string] }>()
 
 const activeCurveTab = ref<'performance' | 'intraday'>('intraday')
 const performanceRange = ref<FundPerformanceResponse['range']>('3m')
@@ -444,6 +447,14 @@ function selectCurveTab(value: string): void {
     v-if="fund"
     class="fund-detail-panel flex flex-col gap-6"
   >
+    <Button
+      v-if="fund.is_fund_asset"
+      variant="outline"
+      class="min-h-[44px] self-start"
+      @click="emit('analyze-fund', fund.code)"
+    >
+      分析这只
+    </Button>
     <div class="metric-band">
       <div class="metric-band__item">
         <div class="metric-band__label">

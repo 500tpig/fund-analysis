@@ -24,6 +24,7 @@ const emit = defineEmits<{
   'update:show': [value: boolean]
   close: []
   'copy-code': [code: string]
+  'analyze-fund': [code: string]
 }>()
 </script>
 
@@ -53,6 +54,7 @@ const emit = defineEmits<{
       :display-session="displaySession"
       :today-date="todayDate"
       :market-session-status="marketSessionStatus"
+      @analyze-fund="emit('analyze-fund', $event)"
     />
   </Drawer>
 </template>

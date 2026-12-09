@@ -21,6 +21,7 @@ import {
   type HoldingRow,
 } from '@/api/types'
 import DataToolbar from '@/components/DataToolbar.vue'
+import DailyBriefDrawer from '@/components/DailyBriefDrawer.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FundDetailDrawer from '@/components/FundDetailDrawer.vue'
 import FundDetailPanel from '@/components/FundDetailPanel.vue'
@@ -101,6 +102,7 @@ const searchQuery = ref('')
 const statusFilter = ref<ValuationFilter>('all')
 const marketFilterSymbol = ref<string | null>(null)
 const marketDrawerOpen = ref(false)
+const dailyBrief = ref<InstanceType<typeof DailyBriefDrawer> | null>(null)
 const mobileSearchOpen = ref(false)
 
 const selectedFund = ref<HoldingRow | null>(null)
@@ -763,6 +765,21 @@ function closeMobileSearch() {
       <template #actions>
         <div class="valuation-desktop-only items-center gap-3 shrink-0">
           <Button
+            variant="primary"
+            class="min-h-[44px]"
+            :disabled="!funds?.summary.fund_holding_count"
+            @click="dailyBrief?.analyze(null)"
+          >
+            分析今天
+          </Button>
+          <Button
+            variant="ghost"
+            class="min-h-[44px]"
+            @click="dailyBrief?.openHistory()"
+          >
+            历史报告
+          </Button>
+          <Button
             variant="secondary"
             :loading="refreshing"
             @click="doRefresh"
@@ -799,6 +816,23 @@ function closeMobileSearch() {
     </WorkbenchPageHeader>
 
     <ValuationSummary :view="valuationSummaryView" />
+
+    <div class="valuation-mobile-only daily-brief-actions">
+      <Button
+        variant="ghost"
+        :disabled="!funds?.summary.fund_holding_count"
+        class="daily-brief-actions__primary"
+        @click="dailyBrief?.analyze(null)"
+      >
+        分析今天
+      </Button>
+      <Button
+        variant="ghost"
+        @click="dailyBrief?.openHistory()"
+      >
+        历史报告
+      </Button>
+    </div>
 
     <MarketQuoteStrip
       :quotes="funds?.market_quotes"
@@ -1310,6 +1344,7 @@ function closeMobileSearch() {
             :display-session="funds?.summary.today.display_session"
             :today-date="todayDateISO"
             :market-session-status="csiSessionStatus"
+            @analyze-fund="dailyBrief?.analyze([$event])"
           />
         </div>
       </aside>
@@ -1339,11 +1374,33 @@ function closeMobileSearch() {
       :market-session-status="csiSessionStatus"
       @close="closeFundDrawer"
       @copy-code="copyCode"
+      @analyze-fund="closeFundDrawer(); dailyBrief?.analyze([$event])"
+    />
+    <DailyBriefDrawer
+      ref="dailyBrief"
+      :funds="funds?.rows ?? []"
     />
   </div>
 </template>
 
 <style scoped>
+.daily-brief-actions {
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  margin-block: -8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.daily-brief-actions button {
+  min-height: 44px;
+}
+
+.daily-brief-actions__primary {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .funds-status-cell {
   display: flex;
   flex-direction: column;

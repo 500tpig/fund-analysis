@@ -1,4 +1,6 @@
 import type {
+  DailyBriefReport,
+  DailyBriefSummary,
   JournalEntry,
   JournalFacts,
   UnitNavPoint,
@@ -314,4 +316,25 @@ export function generatePortfolioReport(
 
 export function fetchPortfolioReport(reportId: string): Promise<PortfolioAnalysisReport> {
   return requestJson(`${portfolioAnalysisPath}/reports/${encodeURIComponent(reportId)}`)
+}
+
+const dailyBriefReportsPath = `${portfolioAnalysisPath}/daily-brief/reports`
+
+export function fetchDailyBriefs(): Promise<{ items: DailyBriefSummary[] }> {
+  return requestJson(dailyBriefReportsPath)
+}
+
+export function generateDailyBrief(
+  key: string,
+  codes: string[] | null,
+): Promise<DailyBriefReport> {
+  return requestJson(dailyBriefReportsPath, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify({ fund_codes: codes }),
+  })
+}
+
+export function fetchDailyBrief(id: string): Promise<DailyBriefReport> {
+  return requestJson(`${dailyBriefReportsPath}/${encodeURIComponent(id)}`)
 }

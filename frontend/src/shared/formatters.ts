@@ -1,4 +1,4 @@
-import type { ValueState } from '@/api/types'
+import type { MarketQuoteItem, ValueState } from '@/api/types'
 
 export function formatMoney(value: number | null | undefined, fallback = '—'): string {
   if (value === null || value === undefined) return fallback
@@ -85,6 +85,16 @@ const BEIJING_DATETIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
   hour12: false,
 })
 
+const BEIJING_FULL_DATETIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
 /** 统一换算为北京时间（MM-DD HH:MM），不随设备时区变化；纯日期回退 MM-DD。 */
 export function formatBeijingDateTime(
   value: string | null | undefined,
@@ -105,6 +115,33 @@ export function formatBeijingDateTime(
     }
   }
   return formatDateTime(trimmed, fallback)
+}
+
+/** 统一换算为带年份的北京时间（YYYY-MM-DD HH:MM），避免跨年时区切片错拼。 */
+export function formatBeijingDateTimeWithYear(
+  value: string | null | undefined,
+  fallback = '暂无',
+): string {
+  if (!value) return fallback
+  const trimmed = value.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed
+  }
+  if (hasTimezone(trimmed)) {
+    const parsed = parseDateValue(trimmed)
+    if (parsed) {
+      const parts = Object.fromEntries(
+        BEIJING_FULL_DATETIME_FORMATTER.formatToParts(parsed).map((part) => [part.type, part.value]),
+      )
+      return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`
+    }
+  }
+  const stamp = parseStamp(trimmed)
+  if (!stamp) return fallback
+  if (stamp.hour != null && stamp.minute != null) {
+    return `${stamp.year}-${stamp.month}-${stamp.day} ${stamp.hour}:${stamp.minute}`
+  }
+  return `${stamp.year}-${stamp.month}-${stamp.day}`
 }
 
 export function formatDate(value: string | null | undefined, fallback = '暂无'): string {
@@ -211,4 +248,15 @@ function parseDateValue(value: string): Date | null {
   const parsed = new Date(normalized)
   if (Number.isNaN(parsed.getTime())) return null
   return parsed
+}
+
+export function formatQuoteChange(item: Pick<MarketQuoteItem, 'instrument_type' | 'change_value' | 'change_pct'>): string {
+  if (item.instrument_type === 'bond_yield') {
+    if (item.change_value == null || !Number.isFinite(item.change_value)) return '—'
+    const bp = Math.round(item.change_value * 10000) / 100
+    if (bp === 0) return '0.00 bp'
+    const sign = bp > 0 ? '+' : ''
+    return `${sign}${bp.toFixed(2)} bp`
+  }
+  return formatPercent(item.change_pct)
 }

@@ -16,6 +16,7 @@ import {
   formatMoney,
   formatMonthDay,
   formatPercent,
+  formatQuoteChange,
   signedState,
   valueStateClass,
 } from '@/shared/formatters'
@@ -105,17 +106,6 @@ function formatQuotePrice(item: { last_price: number | null; decimals?: number; 
     maximumFractionDigits: dec,
   })
   return item.instrument_type === 'bond_yield' ? `${text}%` : text
-}
-
-function formatQuoteChange(item: Pick<MarketQuoteItem, 'instrument_type' | 'change_value' | 'change_pct'>): string {
-  if (item.instrument_type === 'bond_yield') {
-    if (item.change_value == null || !Number.isFinite(item.change_value)) return '—'
-    const bp = Math.round(item.change_value * 10000) / 100
-    if (bp === 0) return '0.00 bp'
-    const sign = bp > 0 ? '+' : ''
-    return `${sign}${bp.toFixed(2)} bp`
-  }
-  return formatPercent(item.change_pct)
 }
 
 function quoteState(item: { change_pct: number | null; status: string; instrument_type?: string }): ValueState {

@@ -1,16 +1,22 @@
+<script lang="ts">
+// 多抽屉并存或交接时通过引用计数共享 body 滚动锁，避免下层抽屉恢复成 'hidden'。
+let bodyLockCount = 0
+let savedBodyOverflow = ''
+
+export interface DrawerProps {
+  show: boolean
+  title?: string
+  width?: string | number
+}
+</script>
+
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { X as CloseIcon } from '@lucide/vue'
 
 import { useDrawerHistory, type DrawerHandle } from '@/shared/drawerHistory'
 
-interface Props {
-  show: boolean
-  title?: string
-  width?: string | number
-}
-
-const props = withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<DrawerProps>(), {
   show: false,
   title: '',
   width: 'clamp(620px, 42vw, 760px)',
@@ -24,7 +30,7 @@ const emit = defineEmits<{
 const panelRef = ref<HTMLElement | null>(null)
 const closeRef = ref<HTMLButtonElement | null>(null)
 const lastFocus = ref<HTMLElement | null>(null)
-let previousBodyOverflow: string | null = null
+let ownsBodyLock = false
 
 // 返回栈协调见 shared/drawerHistory.ts：所有抽屉共用一条记录，返回手势关闭最上层抽屉。
 const drawerHistory = useDrawerHistory()
@@ -64,18 +70,30 @@ function onPanelKeydown(event: KeyboardEvent) {
   }
 }
 
+function lockBody(): void {
+  if (ownsBodyLock) return
+  ownsBodyLock = true
+  if (bodyLockCount === 0) {
+    savedBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  }
+  bodyLockCount += 1
+}
+
 function unlockBody(): void {
-  if (previousBodyOverflow === null) return
-  document.body.style.overflow = previousBodyOverflow
-  previousBodyOverflow = null
+  if (!ownsBodyLock) return
+  ownsBodyLock = false
+  bodyLockCount = Math.max(0, bodyLockCount - 1)
+  if (bodyLockCount === 0) {
+    document.body.style.overflow = savedBodyOverflow
+  }
 }
 
 watch(
   () => props.show,
   (val) => {
     if (val) {
-      if (previousBodyOverflow === null) previousBodyOverflow = document.body.style.overflow
-      document.body.style.overflow = 'hidden'
+      lockBody()
       lastFocus.value = document.activeElement instanceof HTMLElement ? document.activeElement : null
       void nextTick(() => closeRef.value?.focus())
       if (!historyHandle) historyHandle = drawerHistory.register(close)
