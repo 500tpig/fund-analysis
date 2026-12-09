@@ -57,13 +57,23 @@ pnpm --dir frontend build
 
 打开 `/holdings?view=analysis`，先在「资金与条件」抽屉填写可用现金起点、现金底线、收付／在途事件、现有定投及支付宝核对条件，再手动点击「生成分析」或「重新分析」。页面首屏展示大白话结论与四项核心数字（当前现金、下一步动作、建议首笔金额、最低及期末余额），下方展开行动核对、同一快照的「维持现状／分批买入／调整旧仓」静态对照、市场与组合关系、逐只持仓建议、同类公开对比、缺口及冻结证据清单。
 
-- **接口契约**：挂载于 `/api/portfolio-analysis`，包含 5 个端点：
+- **接口契约**：真实组合分析使用 `/api/portfolio-analysis` 下的 5 个端点：
   - `GET /api/portfolio-analysis/profile`、`PUT /api/portfolio-analysis/profile`（带 `expected_updated_at` 乐观锁）
   - `GET /api/portfolio-analysis/reports`、`POST /api/portfolio-analysis/reports`（强制 `Idempotency-Key`，同键重试返回同一份冻结报告）、`GET /api/portfolio-analysis/reports/{report_id}`
   - 整个前缀的全方法启用可信 Host 与同源校验（浏览器同源 GET 凭 `Sec-Fetch-Site: same-origin` 通过，无需强制 `Origin`），全部响应（含 403）附 `Cache-Control: no-store`。
 - **存储与隔离**：默认在配置主库同目录创建独立私有库 `portfolio_analysis.db`（本地 `data/portfolio_analysis.db`，生产 `/var/lib/fund-analysis/portfolio_analysis.db`），支持 `FUND_ANALYSIS_PORTFOLIO_DB_PATH` 覆盖，禁止与主库或模拟库同路径。启动和首次 `GET` 不创建文件，首次保存档案或生成报告时延迟建库。生成报告通过 SQLite 只读事务冻结主库快照，不执行 `LocalStorage` 初始化，不写入真实持仓与模拟库。
 - **公开资料模式与本地替身**：模型输入仅包含独立公开候选池与公开市场／规则证据；真实持仓、金额、资金、操作日记及支付宝核对条件全部留在私有后端，由确定性 `Decimal` 引擎完成现金流、首笔上限、保留线与方案复算。当前运行零费用进程内本地规则替身，页面明确标明来源；模型超时、失败或校验未通过时仍完整保留后端现金测算与方案对照。
 - **脱敏隔离预览**：运行 `PYTHONPATH=src:tests .venv/bin/python -m portfolio_analysis_fixture --port 8769`（可加 `--mode fail` 验证模型失败降级），在临时目录启动脱敏算例服务，不触碰 `data/` 下真实库。
+
+## 分析今天
+
+在 `/valuation` 点击「分析今天」生成全部基金持仓的日报。手机入口在汇总与行情之间，桌面入口在页头。抽屉内可通过「选择基金」重选范围，也可在单只基金详情用「分析这只」直达。报告显示北京时间快照、带交易日与报价时间的行情、已知的基金关联和净值披露清单。市场原因区明确标注新闻源尚未接入，汇率中间价仅使用生成时库内的最新记录。
+
+「历史报告」保留原快照。「事后对照」读取后来披露的官方净值，单日核对要求目标净值日、前一净值日和交易日跨度吻合。基准待确认时用库内相邻净值观测推断日期，不计算已核对收益金额。跨多个交易日、日历与实际净值日不符或披露规则未知时，只列后续结果及可得的跨度。生成时已披露的结果直接留在原报告。
+
+- `GET /api/portfolio-analysis/daily-brief/reports` 列出历史。带报告 ID 的同路径 `GET` 返回原报告与实时只读的 `post_hoc_check`。
+- 同路径 `POST` 生成报告。省略 `fund_codes` 或传 `null` 时分析全部持仓，传非空代码列表时分析所选持仓。必须带 `Idempotency-Key`，同键同选项返回原报告，同键更换选项返回 409。
+- 全方法沿用可信 Host 与同源校验，所有响应附 `Cache-Control: no-store`。日报存入独立私有库 `portfolio_analysis.db` 的 `daily_brief_reports`，首次生成时才需要写入。真实持仓主库只读，模拟库不参与，运行无需资金档案、新闻服务或模型。
 
 ## 截图录入
 
