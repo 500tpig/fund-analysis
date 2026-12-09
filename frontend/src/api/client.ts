@@ -1,6 +1,9 @@
 import type {
   DailyBriefReport,
   DailyBriefSummary,
+  DossierPeerComparison,
+  FundDossierResponse,
+  FundDossiersSyncResponse,
   JournalEntry,
   JournalFacts,
   UnitNavPoint,
@@ -118,6 +121,47 @@ export function fetchPortfolioRisk(
 export function searchFunds(query: string, limit = 8): Promise<FundSearchResponse> {
   const params = new URLSearchParams({ q: query, limit: String(limit) })
   return requestJson(`/api/funds/search?${params.toString()}`)
+}
+
+export function fetchFundDossier(
+  code: string,
+  compareCodes: string[] = [],
+): Promise<FundDossierResponse> {
+  const params = new URLSearchParams()
+  if (compareCodes.length) params.set('compare', compareCodes.join(','))
+  const qs = params.toString()
+  return requestJson(`/api/funds/${encodeURIComponent(code)}/dossier${qs ? `?${qs}` : ''}`)
+}
+
+export function refreshFundDossier(
+  code: string,
+  compareCodes: string[] = [],
+): Promise<FundDossierResponse> {
+  const params = new URLSearchParams()
+  if (compareCodes.length) params.set('compare', compareCodes.join(','))
+  const qs = params.toString()
+  return requestJson(`/api/funds/${encodeURIComponent(code)}/dossier/refresh${qs ? `?${qs}` : ''}`, {
+    method: 'POST',
+  })
+}
+
+export function syncFundDossiers(
+  options: { codes?: string[]; force?: boolean } = {},
+): Promise<FundDossiersSyncResponse> {
+  return requestJson('/api/funds/dossiers/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options),
+  })
+}
+
+export function compareFunds(codes: string[]): Promise<{
+  codes: string[]
+  comparison: DossierPeerComparison
+  failures: { code: string; error: string }[]
+}> {
+  const params = new URLSearchParams({ codes: codes.join(',') })
+  return requestJson(`/api/funds/compare?${params.toString()}`)
 }
 
 export function recognizeHoldings(

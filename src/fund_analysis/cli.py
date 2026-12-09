@@ -43,6 +43,11 @@ def build_parser() -> argparse.ArgumentParser:
     basis.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
     basis.add_argument("--file", required=True)
     basis.add_argument("--apply", action="store_true")
+    dossiers = commands.add_parser("sync-dossiers", help="补齐持仓与公开候选基金档案缓存。")
+    dossiers.add_argument("--db-path", default=str(DEFAULT_DB_PATH))
+    dossiers.add_argument("--dossier-db", default=None, help="公开档案缓存库路径；默认位于主库同目录 fund_dossiers.db")
+    dossiers.add_argument("--codes", default=None, help="可选，逗号分隔的 6 位基金代码；默认同步持仓与公开候选目录")
+    dossiers.add_argument("--force", action="store_true", help="忽略缓存有效期强制刷新")
     register_simulation_commands(commands)
     return parser
 
@@ -122,6 +127,36 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         print(json.dumps({"applied": args.apply, "items": plan}, ensure_ascii=False, indent=2))
         return 0
+    if args.command == "sync-dossiers":
+        from .fund_dossier import FundDossierService, FundDossierStore
+        from .portfolio_advisor.public_catalog import DEFAULT_PUBLIC_CATALOG
+        from .portfolio_advisor.readonly_main_db import read_main_db_snapshot
+
+        db_path = Path(args.db_path)
+        if args.codes:
+            codes = [c.strip() for c in str(args.codes).split(",") if c.strip()]
+        else:
+            codes = []
+            if db_path.exists():
+                from datetime import datetime
+                from .fund_data import CHINA_TZ
+
+                snapshot = read_main_db_snapshot(db_path, now=datetime.now(CHINA_TZ))
+                for row in (snapshot.get("holdings_payload") or {}).get("rows") or []:
+                    code = str(row.get("code") or "").strip()
+                    if code and not row.get("is_cash_asset"):
+                        codes.append(code)
+            codes.extend(spec.code for spec in DEFAULT_PUBLIC_CATALOG.candidates)
+        try:
+            service = FundDossierService(
+                FundDossierStore(db_path, dossier_db_path=args.dossier_db)
+            )
+            summary = service.sync_codes(codes, force_refresh=bool(args.force))
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 1 if summary["failed_count"] else 0
     if args.command == "simulation":
         return run_simulation(args)
     parser.print_help()

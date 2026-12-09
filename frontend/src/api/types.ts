@@ -483,6 +483,8 @@ export interface HoldingRow {
   source_url?: string | null
   verified_at?: string | null
   market_linkage?: FundMarketLinkage | null
+  /** 仅前端估值页查全市场未持有基金时标记，不写入持仓。 */
+  is_unheld_lookup?: boolean
 }
 
 export interface HoldingPayload {
@@ -1728,4 +1730,368 @@ export interface DailyBriefReport extends Omit<DailyBriefSummary, 'fund_count'> 
   estimate_summary: { count: number; profit: string | null; weight_pct: number | null }
   retroactive_verifications: RetroactiveVerification[]
   post_hoc_check?: DailyBriefPostHoc[]
+}
+
+export interface DossierProvenance {
+  source: string
+  source_url: string | null
+  data_date: string | null
+  fetched_at: string
+  note?: string | null
+}
+
+export interface DossierPurchaseTier {
+  condition: string
+  original_raw: string
+  original_rate_pct: string | null
+  original_fixed_yuan: string | null
+  discount_ref_raw: string | null
+  discount_ref_rate_pct: string | null
+}
+
+export interface DossierRedemptionTier {
+  condition: string
+  rate_raw: string
+  rate_pct: string | null
+  min_days: number | null
+  max_days: number | null
+}
+
+export interface DossierShareClassHorizon {
+  days: number
+  label: string
+  a_total_discount_pct: number
+  a_total_original_pct: number
+  c_total_pct: number
+  a_redemption_pct: number
+  c_redemption_pct: number
+  favored_discount: 'A类' | 'C类' | 'tie'
+}
+
+export interface DossierShareClassComparison {
+  status: 'ok' | 'not_applicable' | 'sibling_not_found' | 'fee_incomplete'
+  reason: string | null
+  summary?: string | null
+  current_code: string
+  current_share_class: string
+  a_class?: {
+    code: string
+    name: string
+    annual_fee_pct: number
+    purchase_original_pct: number
+    purchase_discount_ref_pct: number
+  }
+  c_class?: {
+    code: string
+    name: string
+    annual_fee_pct: number
+    sales_service_fee_pct: number | null
+    purchase_original_pct: number
+  }
+  sibling: {
+    code: string
+    name: string
+    share_class: string
+  } | null
+  horizons: DossierShareClassHorizon[]
+  breakeven_days_discount: number | null
+  breakeven_days_original: number | null
+  notice: string
+}
+
+export interface DossierPeriodMetric {
+  key: '1m' | '3m' | '6m' | '1y' | '3y'
+  label: string
+  status: 'ok' | 'insufficient_history' | 'unavailable'
+  reason: string | null
+  start_date: string | null
+  end_date: string | null
+  sample_count: number
+  return_pct: number | null
+  max_drawdown_pct: number | null
+  peak_date: string | null
+  trough_date: string | null
+  recovered_date: string | null
+  annualized_volatility_pct: number | null
+}
+
+export interface DossierTopStock {
+  code: string
+  name: string
+  weight_pct: number | null
+  market: string
+  change_type: string | null
+  change_pct: number | null
+}
+
+export interface DossierTopBond {
+  code: string
+  name: string
+  weight_pct: number | null
+  is_broken: string | null
+}
+
+export interface DossierOverlapMatch {
+  code: string
+  name: string
+  level: 'high' | 'medium' | 'low'
+  level_label: string
+  same_index: boolean
+  same_benchmark: boolean
+  reasons: string[]
+  shared_stock_count: number
+  shared_stocks: {
+    code: string
+    name: string
+    target_weight_pct: number | null
+    holding_weight_pct: number | null
+  }[]
+  shared_stock_weight_est_pct: number | null
+  shared_bonds: {
+    code: string
+    name: string
+    target_weight_pct: number | null
+    holding_weight_pct: number | null
+  }[]
+  target_report_period: string | null
+  holding_report_period: string | null
+  report_period_mismatch: boolean
+}
+
+export interface DossierPeerItem {
+  code: string
+  name: string
+  share_class: string | null
+  fund_category: string
+  fund_category_label: string | null
+  is_qdii: boolean
+  is_held: boolean
+  is_target: boolean
+  direction_key: string | null
+  direction_label: string | null
+  benchmark_name: string | null
+  fund_size_billion: number | null
+  fund_size_date: string | null
+  total_annual_fee_pct: number | null
+  management_fee_pct: number | null
+  custody_fee_pct: number | null
+  sales_service_fee_pct: number | null
+  tracking_error_pct: number | null
+  purchase_status: string | null
+  daily_limit_text: string | null
+  return_1m_pct: number | null
+  return_3m_pct: number | null
+  return_1y_pct: number | null
+  return_3y_pct: number | null
+  max_drawdown_1y_pct: number | null
+  max_drawdown_3y_pct: number | null
+  manager_name: string | null
+  manager_tenure_years: number | null
+  duration_clue: string | null
+  credit_risk_clue: string | null
+  style_drift_label: string | null
+  report_period: string | null
+  fetched_at: string | null
+}
+
+export interface DossierPeerComparison {
+  direction_key: string | null
+  direction_label: string
+  fund_category: string
+  is_qdii: boolean
+  metric_focus: string[]
+  items: DossierPeerItem[]
+  takeaways: string[]
+  notice: string
+}
+
+export interface FundDossierResponse {
+  schema_version: 'fund_dossier.v1'
+  code: string
+  fetched_at: string
+  cache_status?: 'hit' | 'fetched' | 'refreshed' | 'stale_fallback'
+  stale_fallback?: boolean
+  holding_status: {
+    is_held: boolean
+    holding_id: number | null
+  }
+  basic: {
+    code: string
+    name: string
+    full_name: string | null
+    fund_type_raw: string | null
+    fund_category: 'index' | 'active' | 'bond' | 'gold' | 'other'
+    fund_category_label: string
+    is_qdii: boolean
+    is_index: boolean
+    is_bond: boolean
+    is_gold: boolean
+    share_class: string
+    currency: string
+    direction_key: string
+    direction_label: string
+    company: string | null
+    custodian: string | null
+    estab_date: string | null
+    risk_level: string | null
+    fund_size_billion: number | null
+    fund_size_date: string | null
+    benchmark_name: string | null
+    index_code: string | null
+    index_name: string | null
+    tracking_error_pct: number | null
+    investment_target: string | null
+    purchase_status: string | null
+    redemption_status: string | null
+    daily_limit_yuan: number | null
+    daily_limit_text: string | null
+    min_purchase_yuan: number | null
+    buy_confirm: string | null
+    sell_confirm: string | null
+    latest_nav: number | null
+    nav_date: string | null
+    daily_return_pct: number | null
+    nav_disclosure_rule: string | null
+    provenance: DossierProvenance
+  }
+  fees: {
+    management_fee_pct: number | null
+    custody_fee_pct: number | null
+    sales_service_fee_pct: number | null
+    total_annual_fee_pct: number | null
+    purchase_tiers: DossierPurchaseTier[]
+    redemption_tiers: DossierRedemptionTier[]
+    confirm_rules: Record<string, string>
+    trade_amounts: Record<string, string>
+    notice: string
+    provenance: DossierProvenance
+  }
+  share_class_comparison: DossierShareClassComparison
+  performance_metrics: DossierPeriodMetric[]
+  performance_provenance: DossierProvenance
+  holdings_disclosure: {
+    report_period: string | null
+    asset_allocation: {
+      report_period: string | null
+      stock_pct: number | null
+      bond_pct: number | null
+      cash_pct: number | null
+      fund_pct: number | null
+      other_pct: number | null
+      net_asset_billion: number | null
+    } | null
+    top_stocks: DossierTopStock[]
+    top_stocks_weight_sum_pct: number | null
+    top_bonds: DossierTopBond[]
+    etf_penetration: {
+      code: string
+      name: string
+      report_period: string | null
+      penetrated: boolean
+    } | null
+    top_industries: { name: string; weight_pct: number }[]
+    industry_report_period: string | null
+    region_allocation: {
+      report_period: string | null
+      scope: string
+      note: string
+      top10_market_breakdown: { region: string; top10_weight_pct: number }[]
+    }
+    provenance: DossierProvenance
+  }
+  managers: {
+    name: string
+    start_date: string | null
+    tenure_days: number | null
+    tenure_years: number | null
+    tenure_return_pct: number | null
+  }[]
+  managers_provenance: DossierProvenance
+  type_evaluation: {
+    primary_category: string
+    primary_category_label: string | null
+    is_qdii: boolean
+    index?: {
+      total_annual_fee_pct: number | null
+      tracking_error_pct: number | null
+      tracking_error_note: string
+      fund_size_billion: number | null
+      fund_size_date: string | null
+      index_code: string | null
+      index_name: string | null
+      target_etf: { code: string; name: string; report_period: string | null; penetrated: boolean } | null
+    }
+    active?: {
+      lead_manager_name: string | null
+      lead_manager_start_date: string | null
+      lead_manager_tenure_years: number | null
+      lead_manager_return_pct: number | null
+      manager_count: number
+      return_1y_pct: number | null
+      return_3y_pct: number | null
+      max_drawdown_1y_pct: number | null
+      excess_return_note: string
+      style_drift: {
+        status: 'stable' | 'moderate_change' | 'shifted' | 'insufficient_data'
+        label: string
+        quarters_compared: number
+        latest_period?: string
+        oldest_period?: string
+        details: string | null
+      }
+    }
+    bond?: {
+      duration_clue: string
+      duration_boundary_note: string
+      credit_risk_clue: string
+      bond_leverage_pct: number | null
+      top5_bond_weight_pct: number | null
+      top5_rate_bond_weight_pct: number | null
+      max_drawdown_1m_pct: number | null
+      max_drawdown_1y_pct: number | null
+      max_drawdown_3y_pct: number | null
+      annualized_volatility_1y_pct: number | null
+    }
+    gold?: {
+      spot_benchmark: string
+      tracking_error_pct: number | null
+      total_annual_fee_pct: number | null
+      fund_size_billion: number | null
+      target_etf: { code: string; name: string; report_period: string | null; penetrated: boolean } | null
+      spot_tracking_note: string
+    }
+    qdii?: {
+      fx_exposure: string[]
+      fx_note: string
+      purchase_status: string | null
+      redemption_status: string | null
+      daily_limit_text: string | null
+      buy_confirm: string | null
+      sell_confirm: string | null
+      limit_notice: string
+    }
+  }
+  market_linkage: FundMarketLinkage | null
+  overlap: {
+    overall_level: 'high' | 'medium' | 'low' | 'none' | 'unknown'
+    overall_label: string
+    checked_holding_count: number
+    missing_dossier_count: number
+    missing_dossier_codes: string[]
+    matches: DossierOverlapMatch[]
+    basis_note: string
+  }
+  peer_comparison: DossierPeerComparison
+  notices: string[]
+  warnings: string[]
+}
+
+export interface FundDossiersSyncResponse {
+  total: number
+  refreshed_count: number
+  cached_count: number
+  failed_count: number
+  refreshed_codes: string[]
+  cached_codes: string[]
+  failures: { code: string; error: string }[]
 }

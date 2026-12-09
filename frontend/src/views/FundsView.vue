@@ -14,8 +14,10 @@ import {
 import {
   fetchFunds,
   refreshFunds,
+  searchFunds,
 } from '@/api/client'
 import {
+  type FundSearchHit,
   type FundsRefreshResponse,
   type FundsResponse,
   type HoldingRow,
@@ -99,6 +101,10 @@ let loadedAt = 0
 let checkTimer: ReturnType<typeof setInterval> | null = null
 
 const searchQuery = ref('')
+const publicSearchHits = ref<FundSearchHit[]>([])
+const publicSearching = ref(false)
+const publicSearchError = ref<string | null>(null)
+let publicSearchTimer: ReturnType<typeof setTimeout> | null = null
 const statusFilter = ref<ValuationFilter>('all')
 const marketFilterSymbol = ref<string | null>(null)
 const marketDrawerOpen = ref(false)
@@ -530,6 +536,7 @@ onBeforeUnmount(() => {
   initialBackfillPending = false
   stopChecks()
   if (flashTimer) clearTimeout(flashTimer)
+  if (publicSearchTimer) clearTimeout(publicSearchTimer)
   wideSplitMedia?.removeEventListener('change', onWideSplitMediaEvent)
   wideSplitMedia = null
   document.removeEventListener('visibilitychange', onVisibilityChange)
@@ -636,6 +643,121 @@ watch(rowValueSignature, (next, prev) => {
     flashTimer = null
   }, 1000)
 })
+
+const heldCodeSet = computed(() => new Set(
+  (funds.value?.rows ?? [])
+    .filter((row) => !row.is_cash_asset)
+    .map((row) => row.code),
+))
+
+watch(searchQuery, (raw) => {
+  if (publicSearchTimer) clearTimeout(publicSearchTimer)
+  const key = raw.trim()
+  publicSearchError.value = null
+  if (key.length < 2) {
+    publicSearchHits.value = []
+    publicSearching.value = false
+    return
+  }
+  publicSearching.value = true
+  publicSearchTimer = setTimeout(async () => {
+    try {
+      const res = await searchFunds(key, 8)
+      if (searchQuery.value.trim() !== key) return
+      publicSearchHits.value = res.items
+    } catch (caught) {
+      if (searchQuery.value.trim() !== key) return
+      publicSearchError.value = caught instanceof Error ? caught.message : '全市场基金搜索暂不可用'
+      publicSearchHits.value = []
+    } finally {
+      if (searchQuery.value.trim() === key) publicSearching.value = false
+    }
+  }, 260)
+})
+
+function buildUnheldLookupRow(code: string, name: string): HoldingRow {
+  const emptyProfit = {
+    amount: null,
+    kind: 'unknown' as const,
+    return_date: null,
+    source: null,
+    basis_amount: null,
+    basis_status: 'unknown' as const,
+    included: false,
+    reason_codes: [],
+    return_pct: null,
+  }
+  return {
+    id: -1,
+    code,
+    name: name || code,
+    amount: null,
+    shares: null,
+    weight_pct: null,
+    cost: null,
+    amount_nav_date: null,
+    amount_basis_status: 'unknown',
+    amount_basis_source: null,
+    daily_return_pct: null,
+    daily_return_state: 'muted',
+    daily_profit: null,
+    daily_profit_state: 'muted',
+    today_profit: emptyProfit,
+    monitoring_profit: emptyProfit,
+    overseas_recent: null,
+    official_scenario: null,
+    estimate_scenario: null,
+    imported_daily_profit: null,
+    estimated_nav: null,
+    estimated_return_pct: null,
+    estimated_return_state: 'muted',
+    estimated_daily_profit: null,
+    estimated_daily_profit_state: 'muted',
+    estimate_basis_status: null,
+    estimate_basis_reason_codes: [],
+    estimated_at: null,
+    estimated_source: null,
+    estimated_status: null,
+    estimated_warning: null,
+    estimated_unavailable_reason: null,
+    holding_profit: null,
+    holding_profit_state: 'muted',
+    holding_profit_rate: null,
+    holding_profit_rate_state: 'muted',
+    holding_profit_amount_source: null,
+    holding_profit_rate_source: null,
+    profit_snapshot_date: null,
+    profit_source: null,
+    holding_profit_conflict: false,
+    holding_profit_conflict_reason_codes: [],
+    cumulative_profit: null,
+    cumulative_profit_state: 'muted',
+    year_profit: null,
+    year_profit_state: 'muted',
+    asset_type: null,
+    is_cash_asset: false,
+    is_fund_asset: true,
+    asset_class: null,
+    theme: null,
+    latest_nav: null,
+    nav_date: null,
+    fetched_at: null,
+    market_status: 'missing',
+    accuracy: null,
+    is_unheld_lookup: true,
+  }
+}
+
+function openFundByCode(payload: { code: string; name: string }): void {
+  const code = payload.code.trim()
+  if (!code) return
+  const existing = (funds.value?.rows ?? []).find((row) => row.code === code)
+  if (existing) {
+    openFundDrawer(existing)
+    return
+  }
+  openFundDrawer(buildUnheldLookupRow(code, payload.name))
+}
 
 function openFundDrawer(row: HoldingRow): void {
   if (wideSplit.value) {
@@ -864,7 +986,7 @@ function closeMobileSearch() {
               <Input
                 id="funds-search"
                 v-model="searchQuery"
-                placeholder="搜索基金代码/名称"
+                placeholder="搜持仓或查全市场基金（代码/名称）"
                 size="sm"
                 autocomplete="off"
                 aria-label="搜索基金"
@@ -982,6 +1104,53 @@ function closeMobileSearch() {
             </button>
           </template>
         </DataToolbar>
+
+        <!-- 全市场查基金结果（不新增页面，点击直接在估值页同一详情面板打开） -->
+        <div
+          v-if="searchQuery.trim().length >= 2 && (publicSearching || publicSearchError || publicSearchHits.length)"
+          class="public-fund-lookup"
+          aria-label="全市场查基金结果"
+        >
+          <div class="public-fund-lookup__head">
+            <span class="public-fund-lookup__title">查全市场基金</span>
+            <span class="public-fund-lookup__hint">点击在当前页打开档案、费率与重叠检查</span>
+          </div>
+          <p
+            v-if="publicSearching"
+            class="public-fund-lookup__status"
+          >
+            正在查询公开基金目录…
+          </p>
+          <p
+            v-else-if="publicSearchError"
+            class="public-fund-lookup__status is-warn"
+          >
+            {{ publicSearchError }}
+          </p>
+          <div
+            v-else
+            class="public-fund-lookup__list"
+          >
+            <button
+              v-for="hit in publicSearchHits"
+              :key="`pub-${hit.code}`"
+              type="button"
+              class="public-fund-lookup__item ui-press"
+              @click="openFundByCode(hit)"
+            >
+              <span class="public-fund-lookup__item-main">
+                <span class="public-fund-lookup__name">{{ hit.name }}</span>
+                <span class="public-fund-lookup__code font-numeric">{{ hit.code }}</span>
+              </span>
+              <span
+                class="inline-badge public-fund-lookup__badge"
+                :class="heldCodeSet.has(hit.code) ? '' : 'is-info'"
+              >
+                {{ heldCodeSet.has(hit.code) ? '已持有' : '未持有 · 查档案' }}
+              </span>
+            </button>
+          </div>
+        </div>
 
         <!-- 手机端列表（两列：左名称+金额+状态，右今日变动） -->
         <div class="fund-mobile-list">
@@ -1345,6 +1514,7 @@ function closeMobileSearch() {
             :today-date="todayDateISO"
             :market-session-status="csiSessionStatus"
             @analyze-fund="dailyBrief?.analyze([$event])"
+            @open-fund="openFundByCode"
           />
         </div>
       </aside>
@@ -1375,6 +1545,7 @@ function closeMobileSearch() {
       @close="closeFundDrawer"
       @copy-code="copyCode"
       @analyze-fund="closeFundDrawer(); dailyBrief?.analyze([$event])"
+      @open-fund="openFundByCode"
     />
     <DailyBriefDrawer
       ref="dailyBrief"
@@ -1517,6 +1688,101 @@ function closeMobileSearch() {
 
 .market-filter-pill:hover {
   background: var(--bg-elevated-hover);
+}
+
+.public-fund-lookup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.public-fund-lookup__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.public-fund-lookup__title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.public-fund-lookup__hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.public-fund-lookup__status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.public-fund-lookup__status.is-warn {
+  color: var(--status-warning);
+}
+
+.public-fund-lookup__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px;
+}
+
+.public-fund-lookup__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  min-width: 0;
+}
+
+.public-fund-lookup__item:hover {
+  background: var(--bg-surface-hover);
+}
+
+.public-fund-lookup__item-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.public-fund-lookup__name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.public-fund-lookup__code {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.public-fund-lookup__badge {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media (prefers-color-scheme: light) {
+  .public-fund-lookup {
+    background: var(--bg-canvas);
+  }
 }
 
 @media (max-width: 768px) {

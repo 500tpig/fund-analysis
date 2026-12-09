@@ -284,6 +284,10 @@ class WebApiTest(unittest.TestCase):
                 "/api/holdings/{holding_id}",
                 "/api/funds",
                 "/api/funds/search",
+                "/api/funds/compare",
+                "/api/funds/dossiers/sync",
+                "/api/funds/{code}/dossier",
+                "/api/funds/{code}/dossier/refresh",
                 "/api/funds/portfolio-risk",
                 "/api/funds/{code}/performance",
                 "/api/funds/{code}/intraday-curve",
@@ -310,7 +314,7 @@ class WebApiTest(unittest.TestCase):
                 "/api/portfolio-analysis/daily-brief/reports/{report_id}",
             },
         )
-        self.assertEqual(sum(len(operations) for operations in paths.values()), 39)
+        self.assertEqual(sum(len(operations) for operations in paths.values()), 43)
 
     def test_funds_payload_embeds_latest_market_quotes(self) -> None:
         empty = self.client.get("/api/funds").json()["market_quotes"]

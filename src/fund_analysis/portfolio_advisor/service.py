@@ -371,6 +371,20 @@ class PortfolioAnalysisService:
             raise PortfolioNotFoundError("未找到组合分析报告")
         return self._decorate_report_row(row, self.clock())
 
+    def _read_public_catalog_dossiers(self) -> dict[str, dict[str, Any]]:
+        """Read-only lookup of cached public dossiers strictly for catalog candidates."""
+        try:
+            from ..fund_dossier import FundDossierStore
+
+            store = FundDossierStore(
+                self.main_db_path,
+                portfolio_db_path=self.portfolio_db_path,
+            )
+            catalog_codes = [spec.code for spec in self.catalog.candidates]
+            return store.get_many(catalog_codes)
+        except Exception:
+            return {}
+
     def _current_signature(self, now: datetime) -> str | None:
         try:
             profile = self.get_profile()
@@ -381,6 +395,7 @@ class PortfolioAnalysisService:
                 market_snapshots_by_code=main_snapshot["market_snapshots_by_code"],
                 metadata_by_code=main_snapshot["metadata_by_code"],
                 as_of_iso=_utc_text(now),
+                dossiers_by_code=self._read_public_catalog_dossiers(),
             )
             return _source_signature(profile, main_snapshot, public_bundle)
         except Exception:
@@ -500,6 +515,7 @@ class PortfolioAnalysisService:
             market_snapshots_by_code=main_snapshot["market_snapshots_by_code"],
             metadata_by_code=main_snapshot["metadata_by_code"],
             as_of_iso=as_of_text,
+            dossiers_by_code=self._read_public_catalog_dossiers(),
         )
         # 严格公开资料模式：只传独立公开候选池与公开市场/规则证据
         public_model_payload = build_public_model_payload(public_bundle)

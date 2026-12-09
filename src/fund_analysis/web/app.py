@@ -36,7 +36,16 @@ from ..fund_data import (
     is_cdb_carry_forward,
     search_public_funds,
 )
+from ..fund_dossier import (
+    FundDossierFetcher,
+    FundDossierService,
+    FundDossierStore,
+    build_fund_dossier_api_payload,
+    build_peer_comparison,
+)
 from ..fund_metadata import RULE_CN_SAME_DAY_NIGHT
+from ..portfolio_advisor.public_catalog import DEFAULT_PUBLIC_CATALOG
+from ..portfolio_advisor.readonly_main_db import read_main_db_snapshot
 from ..market_linkage import (
     build_portfolio_market_linkage,
     build_row_market_linkage,
@@ -620,6 +629,156 @@ def api_search_funds(
     return {"query": keyword, "items": items}
 
 
+def _read_dossier_context(request: Request) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """Read current holdings, market quotes, and metadata without mutating main DB."""
+    storage = request.app.state.storage
+    if storage is not None:
+        payload = _build_funds_api_payload(storage)
+        return (
+            payload.get("rows") or [],
+            payload.get("market_quotes") or {},
+            storage.get_all_fund_metadata(),
+        )
+    db_path = Path(request.app.state.db_path)
+    if db_path.exists():
+        snapshot = read_main_db_snapshot(db_path, now=datetime.now(CHINA_TZ))
+        hp = snapshot.get("holdings_payload") or {}
+        return (
+            hp.get("rows") or [],
+            hp.get("market_quotes") or {},
+            snapshot.get("metadata_by_code") or {},
+        )
+    return ([], {"items": []}, {})
+
+
+@router.get("/api/funds/compare", response_class=JSONResponse)
+def api_compare_funds(
+    request: Request,
+    codes: str = Query(..., min_length=6, max_length=80),
+) -> JSONResponse:
+    raw_codes = [part.strip() for part in codes.split(",") if part.strip()]
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for code in raw_codes:
+        if len(code) != 6 or not code.isascii() or not code.isdigit():
+            raise HTTPException(status_code=400, detail=f"无效的基金代码：{code}")
+        if code not in seen:
+            ordered.append(code)
+            seen.add(code)
+    if len(ordered) < 2 or len(ordered) > 5:
+        raise HTTPException(status_code=400, detail="请提供 2 到 5 只 6 位基金代码进行比较")
+
+    dossier_service: FundDossierService = request.app.state.dossier_service
+    dossiers: dict[str, dict[str, Any]] = {}
+    failures: list[dict[str, str]] = []
+    for code in ordered:
+        try:
+            dossiers[code] = dossier_service.get_public_dossier(code)
+        except FundDataFetchError as exc:
+            failures.append({"code": code, "error": str(exc)})
+    if ordered[0] not in dossiers:
+        raise HTTPException(status_code=502, detail=failures[0]["error"] if failures else "无法获取主基金档案")
+
+    holding_rows, _, _ = _read_dossier_context(request)
+    holding_codes = {
+        str(row.get("code") or "").strip()
+        for row in holding_rows
+        if not row.get("is_cash_asset") and str(row.get("code") or "").strip()
+    }
+    comparison = build_peer_comparison(
+        target_dossier=dossiers[ordered[0]],
+        holding_codes=holding_codes,
+        available_dossiers=dossiers,
+        extra_codes=ordered[1:],
+    )
+    return JSONResponse(
+        content={"codes": ordered, "comparison": comparison, "failures": failures},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/api/funds/dossiers/sync", response_class=JSONResponse)
+async def api_sync_fund_dossiers(request: Request) -> JSONResponse:
+    body: dict[str, Any] = {}
+    raw_body = await request.body()
+    if raw_body.strip():
+        body = await _json_payload(request)
+    force = bool(body.get("force", False))
+    requested_codes = body.get("codes")
+    if requested_codes is not None:
+        if not isinstance(requested_codes, list):
+            raise HTTPException(status_code=400, detail="codes 必须为基金代码列表")
+        codes = [str(c).strip() for c in requested_codes if str(c).strip()]
+    else:
+        holding_rows, _, _ = _read_dossier_context(request)
+        codes = [
+            str(row.get("code") or "").strip()
+            for row in holding_rows
+            if not row.get("is_cash_asset") and str(row.get("code") or "").strip()
+        ]
+        codes.extend(spec.code for spec in DEFAULT_PUBLIC_CATALOG.candidates)
+    dossier_service: FundDossierService = request.app.state.dossier_service
+    summary = await run_in_threadpool(dossier_service.sync_codes, codes, force_refresh=force)
+    return JSONResponse(content=summary, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/funds/{code}/dossier", response_class=JSONResponse)
+def api_fund_dossier(
+    request: Request,
+    code: str,
+    compare: str = Query("", max_length=60),
+) -> JSONResponse:
+    normalized = code.strip()
+    if len(normalized) != 6 or not normalized.isascii() or not normalized.isdigit():
+        raise HTTPException(status_code=400, detail="基金代码必须为 6 位数字")
+    extra_codes = [c.strip() for c in compare.split(",") if c.strip()]
+    holding_rows, market_quotes, metadata_by_code = _read_dossier_context(request)
+    dossier_service: FundDossierService = request.app.state.dossier_service
+    try:
+        payload = build_fund_dossier_api_payload(
+            code=normalized,
+            dossier_service=dossier_service,
+            holding_rows=holding_rows,
+            market_quotes_payload=market_quotes,
+            metadata_by_code=metadata_by_code,
+            extra_compare_codes=extra_codes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FundDataFetchError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/funds/{code}/dossier/refresh", response_class=JSONResponse)
+def api_refresh_fund_dossier(
+    request: Request,
+    code: str,
+    compare: str = Query("", max_length=60),
+) -> JSONResponse:
+    normalized = code.strip()
+    if len(normalized) != 6 or not normalized.isascii() or not normalized.isdigit():
+        raise HTTPException(status_code=400, detail="基金代码必须为 6 位数字")
+    extra_codes = [c.strip() for c in compare.split(",") if c.strip()]
+    holding_rows, market_quotes, metadata_by_code = _read_dossier_context(request)
+    dossier_service: FundDossierService = request.app.state.dossier_service
+    try:
+        payload = build_fund_dossier_api_payload(
+            code=normalized,
+            dossier_service=dossier_service,
+            holding_rows=holding_rows,
+            market_quotes_payload=market_quotes,
+            metadata_by_code=metadata_by_code,
+            force_refresh=True,
+            extra_compare_codes=extra_codes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FundDataFetchError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/api/funds/portfolio-risk", response_class=JSONResponse)
 def api_portfolio_risk(
     request: Request,
@@ -926,6 +1085,8 @@ def create_app(
     comparison: Comparison | None = None,
     portfolio_analysis_db_path: Path | str | None = None,
     portfolio_analysis_service: PortfolioAnalysisService | None = None,
+    dossier_db_path: Path | str | None = None,
+    dossier_service: FundDossierService | None = None,
 ) -> FastAPI:
     resolved_main_db = Path(db_path).resolve()
     if analysis_service is not None and (
@@ -1019,6 +1180,19 @@ def create_app(
     )
     web_app.state.curve_provider = curve_provider or FundCurveProvider()
     web_app.state.fund_searcher = fund_searcher or search_public_funds
+    if dossier_service is not None:
+        web_app.state.dossier_service = dossier_service
+    else:
+        dossier_store = FundDossierStore(
+            resolved_main_db,
+            dossier_db_path=dossier_db_path,
+            simulation_db_path=portfolio_sim_db,
+            portfolio_db_path=resolved_portfolio_service.portfolio_db_path,
+        )
+        web_app.state.dossier_service = FundDossierService(
+            dossier_store,
+            FundDossierFetcher(fund_searcher=web_app.state.fund_searcher),
+        )
     web_app.state.holdings_recognizer = holdings_recognizer or StructuredHoldingsRecognizer()
     web_app.state.refresh_lock = threading.Lock()
     web_app.state.last_refresh_result = None

@@ -36,9 +36,25 @@ const emit = defineEmits<{
         />
       </Button>
     </div>
+    <div
+      v-if="fund.is_unheld_lookup"
+      class="mt-1 flex items-center gap-2 text-[12px] text-(--text-secondary)"
+    >
+      <span class="font-numeric">{{ fund.code }}</span>
+      <span>·</span>
+      <span class="inline-badge is-info unheld-lookup-badge">未持有 · 公开档案</span>
+    </div>
     <DataStatus
+      v-else
       class="mt-1"
       :row="fund"
     />
   </div>
 </template>
+
+<style scoped>
+.unheld-lookup-badge {
+  font-size: 12px;
+  line-height: 18px;
+}
+</style>

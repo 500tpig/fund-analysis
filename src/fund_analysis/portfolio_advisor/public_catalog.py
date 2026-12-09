@@ -307,6 +307,7 @@ def build_public_evidence_bundle(
     market_snapshots_by_code: Mapping[str, Mapping[str, Any]],
     metadata_by_code: Mapping[str, Mapping[str, Any]],
     as_of_iso: str,
+    dossiers_by_code: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Assemble public-only evidence & candidate facts strictly independent of user holdings.
 
@@ -316,6 +317,7 @@ def build_public_evidence_bundle(
     from ``catalog.candidates``.
     """
     evidence: dict[str, dict[str, Any]] = {}
+    dossiers_map = dossiers_by_code or {}
 
     def add_evidence(
         *,
@@ -459,37 +461,66 @@ def build_public_evidence_bundle(
     public_candidates: list[dict[str, Any]] = []
     for spec in catalog.candidates:
         ev_ids: list[str] = []
-        # 公开季报 / 产品定位证据
+        dossier = dossiers_map.get(spec.code) if isinstance(dossiers_map.get(spec.code), Mapping) else None
+        d_disc = (dossier.get("holdings_disclosure") or {}) if dossier else {}
+        d_disc_prov = (d_disc.get("provenance") or {}) if isinstance(d_disc, Mapping) else {}
+        d_fees = (dossier.get("fees") or {}) if dossier else {}
+        d_fees_prov = (d_fees.get("provenance") or {}) if isinstance(d_fees, Mapping) else {}
+
+        filing_period = d_disc.get("report_period") or spec.report_period
+        filing_data_date = d_disc_prov.get("data_date") or d_disc.get("report_period")
+        filing_source = d_disc_prov.get("source") or spec.filing_source or "公开基金招募与定期报告目录"
+        filing_url = d_disc_prov.get("source_url") or spec.filing_url
+        dossier_top_stocks = [
+            (str(s.get("name") or s.get("code") or ""), f"{s.get('weight_pct')}%")
+            for s in (d_disc.get("top_stocks") or [])[:5]
+            if isinstance(s, Mapping) and (s.get("name") or s.get("code"))
+        ]
+        top_holdings_pairs = dossier_top_stocks or list(spec.disclosed_top_holdings)
+
+        # 公开季报 / 产品定位证据（严格保留真实资料日期，不以报告生成时间冒充）
         filing_eid = add_evidence(
             kind="public_filing",
-            source=spec.filing_source or "公开基金招募与定期报告目录",
+            source=filing_source,
             record=f"{spec.code} {spec.name} · 公开产品与披露摘要",
-            obtained_at=as_of_iso,
-            status="recorded" if spec.report_period else "incomplete",
-            url=spec.filing_url,
+            obtained_at=d_disc_prov.get("fetched_at"),
+            status="recorded" if filing_data_date else "catalog_summary",
+            url=filing_url,
             details={
                 "份额类别": spec.share_class,
                 "业绩比较基准": spec.benchmark_name,
                 "基准币种": spec.benchmark_currency,
-                "披露期": spec.report_period,
+                "披露期": filing_period,
+                "资料日期": filing_data_date or "未核对最新季报日期",
                 "地区说明": spec.disclosed_region_note,
                 "行业说明": spec.disclosed_sector_note,
-                "披露重仓摘录": "、".join(f"{k} {v}" for k, v in spec.disclosed_top_holdings) or None,
+                "披露重仓摘录": "、".join(f"{k} {v}" for k, v in top_holdings_pairs) or None,
             },
         )
         ev_ids.append(filing_eid)
 
-        # 公开费率与限额规则证据
+        # Use the dossier provenance only when the evidence actually uses its fees.
+        has_dossier_fees = d_fees.get("total_annual_fee_pct") is not None
+        rule_data_date = d_fees_prov.get("data_date") if has_dossier_fees else spec.rule_effective_date
+        rule_source = d_fees_prov.get("source") if has_dossier_fees else spec.rule_source
+        rule_url = d_fees_prov.get("source_url") if has_dossier_fees else spec.rule_url
+        annual_fee_detail = spec.annual_fee_note
+        if has_dossier_fees:
+            annual_fee_detail = (
+                f"管理费 {d_fees.get('management_fee_pct')}% + 托管费 {d_fees.get('custody_fee_pct')}% + "
+                f"销售服务费 {d_fees.get('sales_service_fee_pct')}% = 年化 {d_fees.get('total_annual_fee_pct')}%"
+            )
         rule_eid = add_evidence(
             kind="public_rule",
-            source=spec.rule_source or "公开基金公告与费率说明",
+            source=rule_source or "公开基金公告与费率说明",
             record=f"{spec.code} 公开费率与限额规则",
-            obtained_at=as_of_iso,
-            status="recorded" if spec.rule_effective_date else "needs_channel_check",
-            url=spec.rule_url,
+            obtained_at=d_fees_prov.get("fetched_at") if has_dossier_fees else None,
+            status="recorded" if rule_data_date else "needs_channel_check",
+            url=rule_url,
             details={
+                "资料日期": rule_data_date or "未知",
                 "生效日": spec.rule_effective_date,
-                "运作费口径": spec.annual_fee_note,
+                "运作费口径": annual_fee_detail,
                 "限额口径": spec.public_daily_limit_note,
                 "公开限额(元)": spec.public_daily_limit_amount,
                 "公开起购额(元)": spec.public_min_purchase_amount,
