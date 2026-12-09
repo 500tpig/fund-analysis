@@ -353,7 +353,10 @@ def build_public_evidence_bundle(
         "SPX": ("us_equity", "美股"),
         "AU9999": ("gold", "黄金"),
         "CSI_AGG_BOND": ("cn_bond", "境内债券"),
+        "CN10Y_YIELD": ("cn_bond", "境内债券"),
+        "CN10Y_CDB_YIELD": ("cn_bond", "境内债券"),
         "CSI_ALL_SHARE": ("cn_equity", "A股"),
+        "CSI300": ("cn_equity", "A股"),
         "CSI_BANKS": ("cn_equity", "A股"),
         "CSI_DIV_LOW_VOL": ("cn_equity", "A股"),
         "CSI_DIGITAL_ECON": ("cn_equity", "A股"),
@@ -369,6 +372,23 @@ def build_public_evidence_bundle(
         q_status = str(quote.get("status") or "missing")
         if quote.get("session_status") == "unknown" and q_status == "fresh":
             q_status = "calendar_or_session_unknown"
+        is_bond_yield = quote.get("instrument_type") == "bond_yield"
+        change_value = quote.get("change_value")
+        change_bp = round(float(change_value) * 100, 2) if is_bond_yield and isinstance(change_value, (int, float)) else None
+        quote_details: dict[str, Any] = {
+            "市场": group_label,
+            "交易日": quote.get("trade_date"),
+            "报价时间": quote.get("quoted_at"),
+            "币种": quote.get("currency"),
+            "时段状态": quote.get("session_label"),
+            "提示": quote.get("warning"),
+        }
+        if is_bond_yield:
+            quote_details["收益率(%)"] = quote.get("last_price")
+            quote_details["变动(bp)"] = change_bp
+        else:
+            quote_details["最新值"] = quote.get("last_price")
+            quote_details["涨跌幅(%)"] = quote.get("change_pct")
         eid = add_evidence(
             kind="market_quote",
             source=str(quote.get("source") or "市场行情快照"),
@@ -376,28 +396,22 @@ def build_public_evidence_bundle(
             obtained_at=quote.get("fetched_at"),
             status=q_status,
             url=quote.get("source_url"),
-            details={
-                "市场": group_label,
-                "交易日": quote.get("trade_date"),
-                "报价时间": quote.get("quoted_at"),
-                "币种": quote.get("currency"),
-                "最新值": quote.get("last_price"),
-                "涨跌幅(%)": quote.get("change_pct"),
-                "时段状态": quote.get("session_label"),
-                "提示": quote.get("warning"),
-            },
+            details=quote_details,
         )
         market_items.append(
             {
                 "symbol": symbol,
                 "market_key": group_key,
                 "market_label": group_label,
+                "instrument_type": quote.get("instrument_type"),
                 "name": str(quote.get("name") or symbol),
                 "currency": str(quote.get("currency") or "CNY"),
                 "trade_date": quote.get("trade_date"),
                 "quoted_at": quote.get("quoted_at"),
                 "last_price": quote.get("last_price"),
-                "change_pct": quote.get("change_pct"),
+                "change_value": change_value,
+                "change_bp": change_bp,
+                "change_pct": None if is_bond_yield else quote.get("change_pct"),
                 "status": q_status,
                 "session_label": str(quote.get("session_label") or "时段未知"),
                 "warning": quote.get("warning"),

@@ -5,6 +5,7 @@ from datetime import date, time
 from unittest import mock
 
 from fund_analysis.trading_calendar import (
+    CALENDAR_CN_INTERBANK,
     CALENDAR_CN_STOCK,
     CALENDAR_HK_STOCK,
     CALENDAR_US_STOCK,
@@ -144,6 +145,24 @@ class TestTradingCalendar(unittest.TestCase):
             self.assertEqual(unverified.status, CLOSE_STATUS_UNVERIFIED)
             self.assertEqual(unverified.close_time, time(12, 0))
             self.assertEqual(unverified.regular_close_time, time(16, 0))
+
+    def test_cn_interbank_makeup_workdays_and_close_time(self) -> None:
+        # 2026-10-10 (Saturday) is a verified CFETS makeup trading day, while A-share is closed
+        self.assertFalse(is_trading_day(CALENDAR_CN_STOCK, date(2026, 10, 10)))
+        self.assertTrue(is_trading_day(CALENDAR_CN_INTERBANK, date(2026, 10, 10)))
+        self.assertEqual(
+            get_previous_trading_day(CALENDAR_CN_INTERBANK, date(2026, 10, 12)),
+            date(2026, 10, 10),
+        )
+        # Ordinary weekend and statutory holidays remain closed
+        self.assertFalse(is_trading_day(CALENDAR_CN_INTERBANK, date(2026, 10, 11)))
+        self.assertFalse(is_trading_day(CALENDAR_CN_INTERBANK, date(2026, 10, 1)))
+        self.assertTrue(is_trading_day(CALENDAR_CN_INTERBANK, date(2026, 9, 20)))
+        self.assertTrue(is_trading_day(CALENDAR_CN_INTERBANK, date(2025, 10, 11)))
+        info = get_market_close_time(CALENDAR_CN_INTERBANK, date(2026, 10, 10))
+        self.assertEqual((info.is_trading_day, info.status, info.close_time), (True, CLOSE_STATUS_REGULAR, time(17, 0)))
+        with self.assertRaises(ValueError):
+            is_trading_day(CALENDAR_CN_INTERBANK, date(2027, 1, 4))
 
 
 if __name__ == "__main__":

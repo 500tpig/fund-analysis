@@ -16,6 +16,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import PortfolioProfileDrawer from '@/components/PortfolioProfileDrawer.vue'
 import WorkbenchPageHeader from '@/components/WorkbenchPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
+import { formatBeijingDateTime } from '@/shared/formatters'
 import { formatBeijing, formatDecimal, newIdempotencyKey } from '@/shared/simulation'
 
 const loading = ref(true)
@@ -750,12 +751,20 @@ onMounted(loadInitial)
                   class="flex flex-wrap items-baseline justify-between gap-2"
                 >
                   <span>
-                    {{ ind.name }}（{{ ind.currency }} · {{ ind.trade_date || '日期待补' }} · {{ evidenceStatusLabel[ind.status] ?? ind.status }}）
+                    {{ ind.name }}（{{ ind.currency }} · {{ ind.trade_date || '日期待补' }}<template v-if="ind.quoted_at && ind.quoted_at.length > 10"> · 报价 {{ formatBeijingDateTime(ind.quoted_at, '—') }} 北京时间</template> · {{ evidenceStatusLabel[ind.status] ?? ind.status }}）
                   </span>
                   <span class="font-numeric text-[var(--text-primary)]">
-                    {{ ind.last_price ?? '—' }}
-                    <template v-if="ind.change_pct !== null && ind.change_pct !== undefined">
-                      / {{ typeof ind.change_pct === 'number' ? `${ind.change_pct > 0 ? '+' : ''}${ind.change_pct.toFixed(2)}%` : ind.change_pct }}
+                    <template v-if="ind.instrument_type === 'bond_yield'">
+                      {{ typeof ind.last_price === 'number' ? `${ind.last_price.toFixed(4)}%` : (ind.last_price ?? '—') }}
+                      <template v-if="typeof ind.change_bp === 'number'">
+                        / {{ `${ind.change_bp > 0 ? '+' : ''}${ind.change_bp.toFixed(2)} bp` }}
+                      </template>
+                    </template>
+                    <template v-else>
+                      {{ ind.last_price ?? '—' }}
+                      <template v-if="ind.change_pct !== null && ind.change_pct !== undefined">
+                        / {{ typeof ind.change_pct === 'number' ? `${ind.change_pct > 0 ? '+' : ''}${ind.change_pct.toFixed(2)}%` : ind.change_pct }}
+                      </template>
                     </template>
                   </span>
                 </li>

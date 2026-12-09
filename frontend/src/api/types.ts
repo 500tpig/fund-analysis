@@ -66,8 +66,10 @@ export type MarketSessionStatus = 'trading' | 'break' | 'closed' | 'unknown'
 export type MarketQuoteCadence = 'intraday' | 'daily_fixing' | 'eod'
 export type MarketQuoteSymbol =
   | 'CSI_ALL_SHARE'
+  | 'CSI300'
   | 'AU9999'
   | 'NDX'
+  | 'SPX'
   | 'CSI_HKC_INTERNET'
   | 'HSI'
   | 'CSI_DIGITAL_ECON'
@@ -78,13 +80,17 @@ export type MarketQuoteSymbol =
   | 'HKDCNY_PARITY'
   | 'HKDCNH'
   | 'CSI_AGG_BOND'
+  | 'CN10Y_YIELD'
+  | 'CN10Y_CDB_YIELD'
   | string
+
+export type MarketQuoteInstrumentType = 'index' | 'spot' | 'fx' | 'bond_eod' | 'bond_yield'
 
 export interface MarketQuoteItem {
   symbol: MarketQuoteSymbol
   name: string
   short_name?: string
-  instrument_type: 'index' | 'spot' | 'fx' | 'bond_eod'
+  instrument_type: MarketQuoteInstrumentType
   market: string
   currency: string
   quote_cadence?: MarketQuoteCadence
@@ -116,7 +122,7 @@ export interface MarketLinkageQuoteSummary {
   symbol: MarketQuoteSymbol
   name: string
   short_name: string
-  instrument_type: 'index' | 'spot' | 'fx' | 'bond_eod'
+  instrument_type: MarketQuoteInstrumentType
   market: string
   currency: string
   quote_cadence: MarketQuoteCadence
@@ -1526,11 +1532,14 @@ export interface PortfolioMarketIndicator {
   symbol: string
   market_key: string
   market_label: string
+  instrument_type?: MarketQuoteInstrumentType | string | null
   name: string
   currency: string
   trade_date: string | null
   quoted_at: string | null
   last_price: string | number | null
+  change_value?: number | null
+  change_bp?: number | null
   change_pct: string | number | null
   status: string
   session_label: string

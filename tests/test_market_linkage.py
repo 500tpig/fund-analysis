@@ -181,6 +181,22 @@ class MarketLinkageTest(unittest.TestCase):
         self.assertEqual(unlisted["status"], "unknown")
         self.assertEqual(unlisted["filter_symbols"], [])
 
+    def test_spx_and_bond_yields_do_not_proxy_008401_or_021011(self) -> None:
+        quotes = _sample_quotes_payload()
+        symbols = [item["symbol"] for item in quotes["items"]]
+        self.assertEqual(len(symbols), 17)
+        for required in ("SPX", "CSI300", "CN10Y_YIELD", "CN10Y_CDB_YIELD"):
+            self.assertIn(required, symbols)
+        qmap = {item["symbol"]: item for item in quotes["items"]}
+        for code in ("008401", "021011"):
+            linkage = build_row_market_linkage(
+                {"code": code, "name": code, "nav_date": "2026-12-01", "is_cash_asset": False},
+                qmap,
+            )
+            assert linkage is not None
+            self.assertEqual(linkage["status"], "unknown")
+            self.assertEqual(linkage["components"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

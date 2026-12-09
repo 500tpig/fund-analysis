@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from .trading_calendar import (
+    CALENDAR_CN_INTERBANK,
     CALENDAR_CN_STOCK,
     CALENDAR_HK_STOCK,
     CALENDAR_US_STOCK,
@@ -29,6 +30,8 @@ from .trading_calendar import (
 EASTMONEY_MARKET_QUOTE_SOURCE = "eastmoney_market_quote"
 EASTMONEY_MARKET_QUOTE_URL = "https://push2.eastmoney.com/api/qt/ulist.np/get"
 CFETS_PARITY_URL = "https://www.chinamoney.com.cn/r/cms/www/chinamoney/data/fx/ccpr.json"
+CFETS_YIELD_CURVE_URL = "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/RtimeYldCurv"
+CFETS_YIELD_CURVE_SOURCE = "cfets_yield_curve"
 CSINDEX_PERF_URL = "https://www.csindex.com.cn/csindex-home/perf/index-perf"
 MARKET_QUOTE_FIELDS = "f12,f14,f2,f1,f18,f124,f4,f3,f13"
 CORE_MARKET_QUOTE_ORDER = ("CSI_ALL_SHARE", "AU9999", "NDX")
@@ -41,8 +44,10 @@ MOBILE_STRIP_DEFAULT_ORDER = (
 )
 MARKET_QUOTE_ORDER = (
     "CSI_ALL_SHARE",
+    "CSI300",
     "AU9999",
     "NDX",
+    "SPX",
     "CSI_HKC_INTERNET",
     "HSI",
     "CSI_DIGITAL_ECON",
@@ -53,11 +58,14 @@ MARKET_QUOTE_ORDER = (
     "HKDCNY_PARITY",
     "HKDCNH",
     "CSI_AGG_BOND",
+    "CN10Y_YIELD",
+    "CN10Y_CDB_YIELD",
 )
 JsonGetter = Callable[[str, Mapping[str, str]], Mapping[str, Any]]
 
 CN_EQUITY_SYMBOLS = frozenset({
     "CSI_ALL_SHARE",
+    "CSI300",
     "CSI_DIGITAL_ECON",
     "CSI_DIV_LOW_VOL",
     "CSI_BANKS",
@@ -65,6 +73,10 @@ CN_EQUITY_SYMBOLS = frozenset({
 HK_EQUITY_SYMBOLS = frozenset({
     "CSI_HKC_INTERNET",
     "HSI",
+})
+US_EQUITY_SYMBOLS = frozenset({
+    "NDX",
+    "SPX",
 })
 FX_PARITY_SYMBOLS = frozenset({
     "USDCNY_PARITY",
@@ -74,10 +86,22 @@ FX_OFFSHORE_SYMBOLS = frozenset({
     "USDCNH",
     "HKDCNH",
 })
+CN_BOND_YIELD_SYMBOLS = frozenset({
+    "CN10Y_YIELD",
+    "CN10Y_CDB_YIELD",
+})
+CFETS_YIELD_CURVE_BOND_TYPES: Mapping[str, tuple[str, str]] = {
+    # symbol: (cfets_bond_type, tenor_years_str)
+    "CN10Y_YIELD": ("100101", "10.0"),
+    "CN10Y_CDB_YIELD": ("230101", "10.0"),
+}
+SINGLE_SOURCE_SYMBOLS = frozenset({"CSI_AGG_BOND", *CN_BOND_YIELD_SYMBOLS})
 TENCENT_INDEX_BACKUP: Mapping[str, tuple[str, str, str]] = {
     # symbol: (qt_code, js_var, expected_field2)
     "CSI_ALL_SHARE": ("sh000985", "v_sh000985", "000985"),
+    "CSI300": ("sh000300", "v_sh000300", "000300"),
     "NDX": ("usNDX", "v_usNDX", ".NDX"),
+    "SPX": ("usINX", "v_usINX", ".INX"),
     "CSI_HKC_INTERNET": ("cs931637", "v_cs931637", "931637"),
     "CSI_DIGITAL_ECON": ("cs931582", "v_cs931582", "931582"),
     "CSI_DIV_LOW_VOL": ("csH30269", "v_csH30269", "H30269"),
@@ -122,6 +146,16 @@ MARKET_QUOTE_SPECS: dict[str, MarketQuoteSpec] = {
         currency="CNY",
         timezone_name="Asia/Shanghai",
     ),
+    "CSI300": MarketQuoteSpec(
+        symbol="CSI300",
+        secid="1.000300",
+        name="沪深 300",
+        short_name="沪深 300",
+        instrument_type="index",
+        market="中证指数",
+        currency="CNY",
+        timezone_name="Asia/Shanghai",
+    ),
     "AU9999": MarketQuoteSpec(
         symbol="AU9999",
         secid="118.AU9999",
@@ -139,6 +173,16 @@ MARKET_QUOTE_SPECS: dict[str, MarketQuoteSpec] = {
         short_name="纳指 100",
         instrument_type="index",
         market="Nasdaq",
+        currency="USD",
+        timezone_name="America/New_York",
+    ),
+    "SPX": MarketQuoteSpec(
+        symbol="SPX",
+        secid="100.SPX",
+        name="标普 500",
+        short_name="标普 500",
+        instrument_type="index",
+        market="标普道琼斯",
         currency="USD",
         timezone_name="America/New_York",
     ),
@@ -253,6 +297,32 @@ MARKET_QUOTE_SPECS: dict[str, MarketQuoteSpec] = {
         in_intraday_strip=False,
         decimals=2,
     ),
+    "CN10Y_YIELD": MarketQuoteSpec(
+        symbol="CN10Y_YIELD",
+        secid="",
+        name="10 年期国债收益率",
+        short_name="10Y国债",
+        instrument_type="bond_yield",
+        market="中国货币网",
+        currency="%",
+        timezone_name="Asia/Shanghai",
+        quote_cadence="intraday",
+        in_intraday_strip=False,
+        decimals=4,
+    ),
+    "CN10Y_CDB_YIELD": MarketQuoteSpec(
+        symbol="CN10Y_CDB_YIELD",
+        secid="",
+        name="10 年期国开债收益率",
+        short_name="10Y国开",
+        instrument_type="bond_yield",
+        market="中国货币网",
+        currency="%",
+        timezone_name="Asia/Shanghai",
+        quote_cadence="intraday",
+        in_intraday_strip=False,
+        decimals=4,
+    ),
 }
 
 
@@ -302,7 +372,7 @@ class EastmoneyMarketQuoteProvider:
     def fetch_all(self) -> MarketQuoteBatch:
         quotes: dict[str, MarketQuote] = {}
         failures: dict[str, str] = {}
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=6) as pool:
             results = pool.map(self._fetch_with_backup, self._symbols)
             for symbol, result in zip(self._symbols, results, strict=True):
                 if isinstance(result, MarketQuote):
@@ -315,7 +385,7 @@ class EastmoneyMarketQuoteProvider:
         try:
             return self.fetch(symbol)
         except Exception as exc:
-            if symbol == "CSI_AGG_BOND":
+            if symbol in SINGLE_SOURCE_SYMBOLS:
                 return str(exc)
             try:
                 quote = self._fetch_backup(symbol)
@@ -332,6 +402,8 @@ class EastmoneyMarketQuoteProvider:
 
         if symbol == "CSI_AGG_BOND":
             return self._fetch_csindex_eod(symbol, "H11009")
+        if symbol in CFETS_YIELD_CURVE_BOND_TYPES:
+            return self._fetch_cfets_yield_curve(symbol)
 
         params = {"secids": spec.secid, "fields": MARKET_QUOTE_FIELDS}
         payload = self._get_json(EASTMONEY_MARKET_QUOTE_URL, params)
@@ -397,6 +469,40 @@ class EastmoneyMarketQuoteProvider:
             payload,
             expected_index_code=index_code,
             source_url=f"{CSINDEX_PERF_URL}?{urlencode(params)}",
+        )
+
+    def _fetch_cfets_yield_curve(self, symbol: str) -> MarketQuote:
+        bond_type, tenor = CFETS_YIELD_CURVE_BOND_TYPES[symbol]
+        latest_params = {"lang": "CN", "bondType": bond_type, "qttndate": "", "qttntime": ""}
+        latest_payload = self._get_json(
+            CFETS_YIELD_CURVE_URL,
+            latest_params,
+            referer="https://www.chinamoney.com.cn/",
+        )
+        curve_day, _curve_time, _yield_pct, _row = _extract_cfets_yield_point(
+            symbol, latest_payload, tenor=tenor
+        )
+        try:
+            previous_day = get_previous_trading_day(CALENDAR_CN_INTERBANK, curve_day)
+        except ValueError as exc:
+            raise MarketQuoteFetchError(f"{symbol}: trading calendar unavailable for {curve_day.isoformat()}") from exc
+        previous_params = {
+            "lang": "CN",
+            "bondType": bond_type,
+            "qttndate": previous_day.isoformat(),
+            "qttntime": "16:59",
+        }
+        previous_payload = self._get_json(
+            CFETS_YIELD_CURVE_URL,
+            previous_params,
+            referer="https://www.chinamoney.com.cn/",
+        )
+        return parse_cfets_yield_curve_quote(
+            symbol,
+            latest_payload,
+            previous_payload,
+            expected_previous_date=previous_day.isoformat(),
+            source_url=f"{CFETS_YIELD_CURVE_URL}?{urlencode(latest_params)}",
         )
 
     def _fetch_backup(self, symbol: str) -> MarketQuote:
@@ -570,6 +676,108 @@ def parse_csindex_eod_quote(
     )
 
 
+def _extract_cfets_yield_point(
+    symbol: str,
+    payload: Mapping[str, Any],
+    *,
+    tenor: str = "10.0",
+) -> tuple[date, str, float, list[Any]]:
+    data = payload.get("data")
+    if not isinstance(data, Mapping):
+        raise MarketQuoteFetchError(f"{symbol}: invalid CFETS yield curve payload")
+    raw_date = str(data.get("date") or "").strip()
+    raw_time = str(data.get("time") or "").strip()
+    if not raw_date or not raw_time:
+        raise MarketQuoteFetchError(f"{symbol}: missing CFETS yield curve timestamp")
+    try:
+        curve_day = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        datetime.strptime(raw_time, "%H:%M")
+    except ValueError as exc:
+        raise MarketQuoteFetchError(
+            f"{symbol}: invalid CFETS yield curve timestamp {raw_date} {raw_time}"
+        ) from exc
+    rows = data.get("data")
+    if not isinstance(rows, list) or not rows:
+        raise MarketQuoteFetchError(f"{symbol}: missing CFETS yield curve rows")
+    allowed_tenors = {tenor, tenor.removesuffix(".0")}
+    for row in rows:
+        if not isinstance(row, list) or len(row) <= 6:
+            continue
+        if str(row[3]).strip() not in allowed_tenors:
+            continue
+        raw_yield = str(row[6] or "").strip()
+        if not raw_yield:
+            continue
+        value = _number(raw_yield, "mean_yield")
+        if value <= 0:
+            raise MarketQuoteFetchError(f"{symbol}: non-positive CFETS yield {value}")
+        return curve_day, raw_time, value, list(row)
+    raise MarketQuoteFetchError(f"{symbol}: missing {tenor}Y yield point")
+
+
+def parse_cfets_yield_curve_quote(
+    symbol: str,
+    latest_payload: Mapping[str, Any],
+    previous_payload: Mapping[str, Any],
+    *,
+    expected_previous_date: str,
+    expected_previous_time: str = "16:59",
+    source_url: str = CFETS_YIELD_CURVE_URL,
+) -> MarketQuote:
+    spec = MARKET_QUOTE_SPECS[symbol]
+    bond_meta = CFETS_YIELD_CURVE_BOND_TYPES.get(symbol)
+    if bond_meta is None:
+        raise MarketQuoteFetchError(f"{symbol}: unsupported CFETS yield curve symbol")
+    bond_type, tenor = bond_meta
+    curve_day, curve_time, latest_yield, latest_row = _extract_cfets_yield_point(
+        symbol, latest_payload, tenor=tenor
+    )
+    quoted = datetime.strptime(f"{curve_day.isoformat()} {curve_time}", "%Y-%m-%d %H:%M").replace(
+        tzinfo=ZoneInfo("Asia/Shanghai")
+    )
+    if quoted > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise MarketQuoteFetchError(f"{symbol}: future CFETS yield curve timestamp")
+    prev_day, prev_time, previous_yield, prev_row = _extract_cfets_yield_point(
+        symbol, previous_payload, tenor=tenor
+    )
+    if prev_day.isoformat() != expected_previous_date or prev_time != expected_previous_time:
+        raise MarketQuoteFetchError(
+            f"{symbol}: unexpected CFETS previous curve point {prev_day.isoformat()} {prev_time}"
+        )
+    last = round(latest_yield, 4)
+    previous = round(previous_yield, 4)
+    change = round(last - previous, 4)
+    pct = round((last / previous - 1) * 100, 4)
+    return MarketQuote(
+        symbol=symbol,
+        name=spec.name,
+        instrument_type=spec.instrument_type,
+        market=spec.market,
+        currency=spec.currency,
+        last_price=last,
+        previous_close=previous,
+        change_value=change,
+        change_pct=pct,
+        trade_date=curve_day.isoformat(),
+        quoted_at=quoted.isoformat(timespec="seconds"),
+        source=CFETS_YIELD_CURVE_SOURCE,
+        source_url=source_url,
+        fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        payload={
+            "bondType": bond_type,
+            "tenor_years": 10,
+            "date": curve_day.isoformat(),
+            "time": curve_time,
+            "previous_date": prev_day.isoformat(),
+            "previous_time": prev_time,
+            "change_bp": round(change * 100, 2),
+            "row": latest_row,
+            "previous_row": prev_row,
+        },
+        warnings=[],
+    )
+
+
 def parse_backup_quote(symbol: str, text: str) -> MarketQuote:
     spec = MARKET_QUOTE_SPECS[symbol]
     if symbol == "AU9999":
@@ -633,7 +841,7 @@ def parse_backup_quote(symbol: str, text: str) -> MarketQuote:
                 raise ValueError("unexpected index instrument")
             last, previous = _number(fields[3], "last"), _number(fields[4], "previous")
             change, pct = _number(fields[31], "change"), _number(fields[32], "change_pct")
-            fmt = "%Y-%m-%d %H:%M:%S" if symbol == "NDX" else "%Y%m%d%H%M%S"
+            fmt = "%Y-%m-%d %H:%M:%S" if symbol in US_EQUITY_SYMBOLS else "%Y%m%d%H%M%S"
             quoted = datetime.strptime(fields[30].strip(), fmt).replace(
                 tzinfo=ZoneInfo(spec.timezone_name)
             )
@@ -778,7 +986,7 @@ def _gold_night_session(local: datetime) -> tuple[str, str] | None:
 
 def market_session(symbol: str, now: datetime | None = None) -> tuple[str, str]:
     current = now or datetime.now(timezone.utc)
-    if symbol == "NDX":
+    if symbol in US_EQUITY_SYMBOLS:
         local = current.astimezone(ZoneInfo("America/New_York"))
         return _equity_session(
             local.time(),
@@ -826,6 +1034,16 @@ def market_session(symbol: str, now: datetime | None = None) -> tuple[str, str]:
             return "unknown", "日历待更新"
         return "closed", "日终收盘"
 
+    if symbol in CN_BOND_YIELD_SYMBOLS:
+        open_day = _calendar_open(CALENDAR_CN_INTERBANK, local.date())
+        if open_day is None:
+            return "unknown", "日历待更新"
+        if not open_day:
+            return "closed", "休市"
+        if time(9, 30) <= local.time() < time(17):
+            return "trading", "交易中"
+        return "closed", "已收盘"
+
     if symbol != "AU9999":
         return "unknown", "状态未知"
     night = _gold_night_session(local)
@@ -868,6 +1086,37 @@ def _stale_reason(
         if not trade_date or trade_date < expected_prev.isoformat():
             return f"日终收盘数据滞后于 {expected_prev.isoformat()}"
         return None
+    if spec.symbol in CN_BOND_YIELD_SYMBOLS:
+        local = current.astimezone(ZoneInfo("Asia/Shanghai"))
+        if session_status == "trading":
+            # 后台 15 分钟采集槽 + 公开曲线约 10 分钟延迟，09:45 前暂不误报延迟，盘中容差 30 分钟。
+            if local.time() >= time(9, 45):
+                quoted_at = _datetime_or_none(row.get("quoted_at"))
+                if quoted_at is None or current.astimezone(timezone.utc) - quoted_at.astimezone(timezone.utc) > timedelta(minutes=30):
+                    return "收益率曲线超过 30 分钟未更新"
+            return None
+        if session_status == "closed":
+            try:
+                expected = get_latest_trading_day(
+                    CALENDAR_CN_INTERBANK,
+                    local.date(),
+                    include_today=local.time() >= time(17),
+                )
+            except ValueError:
+                return None
+            trade_date = str(row.get("trade_date") or "").strip()[:10]
+            if not trade_date or trade_date < expected.isoformat():
+                return f"报价日早于最近交易日 {expected.isoformat()}"
+            # 收盘后校验报价时刻是否已推进至 17:00 尾盘附近（16:45 起），防止盘中旧快照收盘后洗白。
+            quoted_at = _datetime_or_none(row.get("quoted_at"))
+            quoted_local = quoted_at.astimezone(ZoneInfo("Asia/Shanghai")) if quoted_at is not None else None
+            if (
+                quoted_local is None
+                or quoted_local.date() < expected
+                or (quoted_local.date() == expected and quoted_local.time() < time(16, 45))
+            ):
+                return "收盘收益率曲线尚未更新"
+        return None
     if session_status == "trading":
         quoted_at = _datetime_or_none(row.get("quoted_at"))
         if quoted_at is None or current.astimezone(timezone.utc) - quoted_at.astimezone(timezone.utc) > timedelta(minutes=20):
@@ -877,7 +1126,7 @@ def _stale_reason(
             calendar = CALENDAR_CN_STOCK
         elif spec.symbol in HK_EQUITY_SYMBOLS:
             calendar = CALENDAR_HK_STOCK
-        elif spec.symbol == "NDX":
+        elif spec.symbol in US_EQUITY_SYMBOLS:
             calendar = CALENDAR_US_STOCK
         else:
             return None
@@ -900,6 +1149,28 @@ def _stale_reason(
         trade_date = str(row.get("trade_date") or "").strip()[:10]
         if trade_date < expected.isoformat():
             return f"报价日早于最近交易日 {expected.isoformat()}"
+        if session_status == "closed" and trade_date == expected.isoformat():
+            expected_close = _calendar_close_time(calendar, expected)
+            if (
+                expected_close is not None
+                and expected_close.close_time is not None
+                and expected_close.status != CLOSE_STATUS_UNVERIFIED
+            ):
+                close_cutoff = (
+                    datetime.combine(expected, expected_close.close_time) - timedelta(minutes=15)
+                ).time()
+                quoted_at = _datetime_or_none(row.get("quoted_at"))
+                quoted_local = (
+                    quoted_at.astimezone(ZoneInfo(spec.timezone_name))
+                    if quoted_at is not None
+                    else None
+                )
+                if (
+                    quoted_local is None
+                    or quoted_local.date() < expected
+                    or (quoted_local.date() == expected and quoted_local.time() < close_cutoff)
+                ):
+                    return "收盘报价尚未更新"
     return None
 
 

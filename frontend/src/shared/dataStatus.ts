@@ -341,6 +341,7 @@ export function sourceDisplayName(
   if (!source) return short ? '未记录' : '实时推算'
   if (source === 'eastmoney_lsjz_confirmed_basis') return '官方净值比例更新'
   if (source === 'cfets_parity_quote') return '中国外汇交易中心'
+  if (source === 'cfets_yield_curve') return '中国货币网'
   if (source === CDB_CURVE_ESTIMATE_SOURCE) return short ? '中国货币网' : CDB_CURVE_ESTIMATE_LABEL
   if (source === 'csindex_eod_quote') return '中证指数官网'
   if (source === 'tencent_market_quote') return '腾讯财经'

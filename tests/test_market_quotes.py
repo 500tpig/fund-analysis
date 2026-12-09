@@ -13,15 +13,18 @@ from fund_analysis.trading_calendar import (
 )
 
 from fund_analysis.market_quotes import (
+    CFETS_YIELD_CURVE_URL,
     CORE_MARKET_QUOTE_ORDER,
     EASTMONEY_MARKET_QUOTE_URL,
     MARKET_QUOTE_ORDER,
+    SINGLE_SOURCE_SYMBOLS,
     EastmoneyMarketQuoteProvider,
     MarketQuoteFetchError,
     build_market_quotes_payload,
     market_session,
     parse_backup_quote,
     parse_cfets_parity_quote,
+    parse_cfets_yield_curve_quote,
     parse_csindex_eod_quote,
 )
 
@@ -284,12 +287,13 @@ class MarketQuoteProviderTest(unittest.TestCase):
         batch = EastmoneyMarketQuoteProvider(json_getter=get_json).fetch_all()
         self.assertEqual(batch.quotes, {})
         self.assertEqual(set(batch.failures), set(MARKET_QUOTE_ORDER))
-        self.assertEqual(batch.failures["CSI_AGG_BOND"], "upstream down")
+        for single_sym in SINGLE_SOURCE_SYMBOLS:
+            self.assertEqual(batch.failures[single_sym], "upstream down")
         self.assertTrue(
             all(
                 error == "upstream down; backup: backup down"
                 for symbol, error in batch.failures.items()
-                if symbol != "CSI_AGG_BOND"
+                if symbol not in SINGLE_SOURCE_SYMBOLS
             )
         )
 
@@ -718,3 +722,235 @@ class MarketQuotePayloadTest(unittest.TestCase):
             self.assertEqual((ndx["session_status"], ndx["session_label"]), ("unknown", "收盘时间待核实"))
             self.assertEqual(ndx["status"], "fresh")
             self.assertIsNone(ndx["warning"])
+
+
+class Stage12AdditionalQuotesTest(unittest.TestCase):
+    def test_parses_spx_and_csi300_primary_and_backup_quotes(self) -> None:
+        payloads = {
+            "100.SPX": {
+                "rc": 0,
+                "data": {"diff": [{
+                    "f1": 2, "f2": 725708, "f3": 48, "f4": 3454,
+                    "f12": "SPX", "f13": 100, "f14": "标普500", "f18": 722254, "f124": 1796763584,
+                }]},
+            },
+            "1.000300": {
+                "rc": 0,
+                "data": {"diff": [{
+                    "f1": 2, "f2": 399674, "f3": -43, "f4": -1710,
+                    "f12": "000300", "f13": 1, "f14": "沪深300", "f18": 401384, "f124": 1796781624,
+                }]},
+            },
+        }
+        provider = EastmoneyMarketQuoteProvider(
+            json_getter=lambda _u, p: payloads[p["secids"]],
+            symbols=("SPX", "CSI300"),
+        )
+        spx = provider.fetch("SPX")
+        csi300 = provider.fetch("CSI300")
+        self.assertEqual((spx.name, spx.last_price, spx.change_pct, spx.trade_date), ("标普 500", 7257.08, 0.48, "2026-12-08"))
+        self.assertEqual((csi300.name, csi300.last_price, csi300.change_pct, csi300.trade_date), ("沪深 300", 3996.74, -0.43, "2026-12-09"))
+
+        fields_us = ["0"] * 33
+        for idx, val in {2: ".INX", 3: "7257.08", 4: "7222.54", 30: "2026-12-08 16:27:48", 31: "34.54", 32: "0.48"}.items():
+            fields_us[idx] = val
+        spx_bk = parse_backup_quote("SPX", 'v_usINX="' + "~".join(fields_us) + '";')
+        self.assertEqual((spx_bk.last_price, spx_bk.change_pct, spx_bk.source), (7257.08, 0.48, "tencent_market_quote"))
+        self.assertEqual(spx_bk.quoted_at, "2026-12-08T16:27:48-05:00")
+
+        fields_cn = ["0"] * 33
+        for idx, val in {2: "000300", 3: "3996.74", 4: "4013.84", 30: "20261209100024", 31: "-17.10", 32: "-0.43"}.items():
+            fields_cn[idx] = val
+        csi_bk = parse_backup_quote("CSI300", 'v_sh000300="' + "~".join(fields_cn) + '";')
+        self.assertEqual((csi_bk.last_price, csi_bk.change_pct, csi_bk.source), (3996.74, -0.43, "tencent_market_quote"))
+        self.assertEqual(csi_bk.quoted_at, "2026-12-09T10:00:24+08:00")
+
+    def test_spx_follows_us_half_day_close(self) -> None:
+        ny = ZoneInfo("America/New_York")
+        self.assertEqual(market_session("SPX", datetime(2026, 12, 24, 14, 0, tzinfo=ny)), ("closed", "已收盘"))
+        payload = build_market_quotes_payload(
+            [{"symbol": "SPX", "trade_date": "2026-12-24", "quoted_at": "2026-12-24T13:00:00-05:00", "last_price": 7250.0}],
+            [],
+            now=datetime(2026, 12, 24, 14, 0, tzinfo=ny),
+        )
+        spx = next(item for item in payload["items"] if item["symbol"] == "SPX")
+        self.assertEqual((spx["status"], spx["session_status"]), ("fresh", "closed"))
+
+    def test_cfets_bond_yields_fetch_and_parse_10y_points(self) -> None:
+        latest_gov = {
+            "data": {
+                "date": "2026-12-09",
+                "time": "10:01",
+                "data": [
+                    ["", "", "", "7.0", "", "1.45", "1.44", "1.43"],
+                    ["", "", "", "10.0", "", "1.5481", "1.5445", "1.541"],
+                    ["", "", "", "10.0", "true", "", "", ""],
+                ],
+            }
+        }
+        prev_gov = {
+            "data": {
+                "date": "2026-12-08",
+                "time": "16:59",
+                "data": [
+                    ["", "", "", "10.0", "", "1.5479", "1.5447", "1.5414"],
+                ],
+            }
+        }
+        latest_cdb = {
+            "data": {
+                "date": "2026-12-09",
+                "time": "10:01",
+                "data": [
+                    ["", "", "", "10.0", "", "1.6897", "1.6882", "1.6866"],
+                ],
+            }
+        }
+        prev_cdb = {
+            "data": {
+                "date": "2026-12-08",
+                "time": "16:59",
+                "data": [
+                    ["", "", "", "10.0", "", "1.6878", "1.6865", "1.6852"],
+                ],
+            }
+        }
+
+        calls: list[dict[str, str]] = []
+
+        def fake_get_json(url: str, params: dict[str, str]):
+            self.assertEqual(url, CFETS_YIELD_CURVE_URL)
+            calls.append(dict(params))
+            bt = params["bondType"]
+            if bt == "100101":
+                return latest_gov if not params["qttndate"] else prev_gov
+            if bt == "230101":
+                return latest_cdb if not params["qttndate"] else prev_cdb
+            raise AssertionError(f"unexpected bondType {bt}")
+
+        provider = EastmoneyMarketQuoteProvider(
+            json_getter=fake_get_json,
+            symbols=("CN10Y_YIELD", "CN10Y_CDB_YIELD"),
+        )
+        gov = provider.fetch("CN10Y_YIELD")
+        cdb = provider.fetch("CN10Y_CDB_YIELD")
+
+        self.assertEqual((gov.instrument_type, gov.currency, gov.source), ("bond_yield", "%", "cfets_yield_curve"))
+        self.assertEqual((gov.last_price, gov.previous_close, gov.change_value), (1.5445, 1.5447, -0.0002))
+        self.assertEqual(gov.payload["change_bp"], -0.02)
+        self.assertEqual((gov.trade_date, gov.quoted_at), ("2026-12-09", "2026-12-09T10:01:00+08:00"))
+
+        self.assertEqual((cdb.last_price, cdb.previous_close, cdb.change_value), (1.6882, 1.6865, 0.0017))
+        self.assertEqual(cdb.payload["change_bp"], 0.17)
+        # Verify prior-day lookup used 2026-12-08 16:59
+        prev_calls = [c for c in calls if c["qttndate"]]
+        self.assertEqual([(c["bondType"], c["qttndate"], c["qttntime"]) for c in prev_calls], [
+            ("100101", "2026-12-08", "16:59"),
+            ("230101", "2026-12-08", "16:59"),
+        ])
+
+        # Reject mismatched previous date or missing 10Y point
+        with self.assertRaisesRegex(MarketQuoteFetchError, "unexpected CFETS previous curve point"):
+            parse_cfets_yield_curve_quote(
+                "CN10Y_YIELD", latest_gov, prev_gov, expected_previous_date="2026-12-07"
+            )
+        with self.assertRaisesRegex(MarketQuoteFetchError, "missing 10.0Y yield point"):
+            parse_cfets_yield_curve_quote(
+                "CN10Y_YIELD",
+                {"data": {"date": "2026-12-09", "time": "10:01", "data": [["", "", "", "7.0", "", "1.4", "1.4", "1.4"]]}},
+                prev_gov,
+                expected_previous_date="2026-12-08",
+            )
+
+    def test_bond_yield_session_and_staleness(self) -> None:
+        shanghai = ZoneInfo("Asia/Shanghai")
+        self.assertEqual(market_session("CN10Y_YIELD", datetime(2026, 12, 9, 10, 0, tzinfo=shanghai)), ("trading", "交易中"))
+        self.assertEqual(market_session("CN10Y_YIELD", datetime(2026, 12, 9, 17, 5, tzinfo=shanghai)), ("closed", "已收盘"))
+        self.assertEqual(market_session("CN10Y_YIELD", datetime(2026, 12, 6, 10, 0, tzinfo=shanghai)), ("closed", "休市"))
+        self.assertEqual(market_session("CN10Y_YIELD", datetime(2027, 1, 4, 10, 0, tzinfo=shanghai)), ("unknown", "日历待更新"))
+
+        # At 09:40 (before 09:45 grace), prior close quote is not falsely flagged stale
+        grace_payload = build_market_quotes_payload(
+            [{"symbol": "CN10Y_YIELD", "trade_date": "2026-12-08", "quoted_at": "2026-12-08T16:59:00+08:00", "last_price": 1.5447}],
+            [],
+            now=datetime(2026, 12, 9, 9, 40, tzinfo=shanghai),
+        )
+        gov_grace = next(item for item in grace_payload["items"] if item["symbol"] == "CN10Y_YIELD")
+        self.assertEqual(gov_grace["status"], "fresh")
+        self.assertFalse(gov_grace["in_intraday_strip"])
+
+        # At 10:30 with 09:50 quote (>30m lag), marked stale
+        stale_payload = build_market_quotes_payload(
+            [{"symbol": "CN10Y_YIELD", "trade_date": "2026-12-09", "quoted_at": "2026-12-09T09:50:00+08:00", "last_price": 1.5445}],
+            [],
+            now=datetime(2026, 12, 9, 10, 30, tzinfo=shanghai),
+        )
+        gov_stale = next(item for item in stale_payload["items"] if item["symbol"] == "CN10Y_YIELD")
+        self.assertEqual(gov_stale["status"], "stale")
+        self.assertIn("30 分钟", gov_stale["warning"])
+
+        # After 17:00 close, prior day's quote is marked stale
+        eod_stale_payload = build_market_quotes_payload(
+            [{"symbol": "CN10Y_CDB_YIELD", "trade_date": "2026-12-08", "quoted_at": "2026-12-08T16:59:00+08:00", "last_price": 1.6865}],
+            [],
+            now=datetime(2026, 12, 9, 17, 15, tzinfo=shanghai),
+        )
+        cdb_stale = next(item for item in eod_stale_payload["items"] if item["symbol"] == "CN10Y_CDB_YIELD")
+        self.assertEqual(cdb_stale["status"], "stale")
+        self.assertIn("2026-12-09", cdb_stale["warning"])
+
+    def test_cfets_makeup_saturday_uses_saturday_previous_close(self) -> None:
+        """2026-10-10 (Saturday) is a CFETS interbank trading day; 10-12 must compare against 10-10."""
+        shanghai = ZoneInfo("Asia/Shanghai")
+        self.assertEqual(
+            market_session("CN10Y_YIELD", datetime(2026, 10, 10, 14, 0, tzinfo=shanghai)),
+            ("trading", "交易中"),
+        )
+        curves = {
+            ("100101", ""): {"data": {"date": "2026-10-12", "time": "10:00", "data": [["", "", "", "10.0", "", "1.678", "1.6765", "1.675"]]}},
+            ("100101", "2026-10-10"): {"data": {"date": "2026-10-10", "time": "16:59", "data": [["", "", "", "10.0", "", "1.683", "1.6818", "1.680"]]}},
+            ("230101", ""): {"data": {"date": "2026-10-12", "time": "10:00", "data": [["", "", "", "10.0", "", "1.753", "1.7519", "1.750"]]}},
+            ("230101", "2026-10-10"): {"data": {"date": "2026-10-10", "time": "16:59", "data": [["", "", "", "10.0", "", "1.757", "1.7554", "1.754"]]}},
+        }
+        provider = EastmoneyMarketQuoteProvider(
+            json_getter=lambda _u, p: curves[(p["bondType"], p["qttndate"])],
+            symbols=("CN10Y_YIELD", "CN10Y_CDB_YIELD"),
+        )
+        gov = provider.fetch("CN10Y_YIELD")
+        cdb = provider.fetch("CN10Y_CDB_YIELD")
+        self.assertEqual((gov.previous_close, gov.payload["change_bp"]), (1.6818, -0.53))
+        self.assertEqual((cdb.previous_close, cdb.payload["change_bp"]), (1.7554, -0.35))
+
+    def test_post_close_does_not_mark_stale_intraday_snapshot_as_fresh(self) -> None:
+        """Same-day intraday stale snapshots remain stale after market close for bonds and equities."""
+        shanghai = ZoneInfo("Asia/Shanghai")
+        ny = ZoneInfo("America/New_York")
+
+        # 1. Bond yield 10:00 snapshot stays stale at 16:59 AND after 17:00 close; 16:59 snapshot is fresh
+        old_bond = [{"symbol": "CN10Y_YIELD", "trade_date": "2026-12-09", "quoted_at": "2026-12-09T10:00:00+08:00", "last_price": 1.5445}]
+        at_1659 = build_market_quotes_payload(old_bond, [], now=datetime(2026, 12, 9, 16, 59, tzinfo=shanghai))
+        at_1705 = build_market_quotes_payload(old_bond, [], now=datetime(2026, 12, 9, 17, 5, tzinfo=shanghai))
+        self.assertEqual(next(i for i in at_1659["items"] if i["symbol"] == "CN10Y_YIELD")["status"], "stale")
+        post_bond = next(i for i in at_1705["items"] if i["symbol"] == "CN10Y_YIELD")
+        self.assertEqual((post_bond["status"], post_bond["warning"]), ("stale", "收盘收益率曲线尚未更新"))
+
+        closed_bond = [{"symbol": "CN10Y_YIELD", "trade_date": "2026-12-09", "quoted_at": "2026-12-09T16:59:00+08:00", "last_price": 1.5444}]
+        at_1715 = build_market_quotes_payload(closed_bond, [], now=datetime(2026, 12, 9, 17, 15, tzinfo=shanghai))
+        self.assertEqual(next(i for i in at_1715["items"] if i["symbol"] == "CN10Y_YIELD")["status"], "fresh")
+
+        # 2. US SPX Friday 15:30 ET snapshot stays stale after Friday 16:00 close and on Saturday
+        old_spx = [{"symbol": "SPX", "trade_date": "2026-12-11", "quoted_at": "2026-12-11T15:30:00-05:00", "last_price": 7200.0}]
+        fri_after = build_market_quotes_payload(old_spx, [], now=datetime(2026, 12, 11, 16, 30, tzinfo=ny))
+        sat_check = build_market_quotes_payload(old_spx, [], now=datetime(2026, 12, 12, 10, 0, tzinfo=ny))
+        for p in (fri_after, sat_check):
+            spx = next(i for i in p["items"] if i["symbol"] == "SPX")
+            self.assertEqual((spx["status"], spx["warning"]), ("stale", "收盘报价尚未更新"))
+
+        # Fresh US close at 16:00 ET is fresh; half-day 2026-12-24 12:00 ET is stale after 13:00 close
+        closed_spx = [{"symbol": "SPX", "trade_date": "2026-12-11", "quoted_at": "2026-12-11T16:00:00-05:00", "last_price": 7250.0}]
+        sat_fresh = build_market_quotes_payload(closed_spx, [], now=datetime(2026, 12, 12, 10, 0, tzinfo=ny))
+        self.assertEqual(next(i for i in sat_fresh["items"] if i["symbol"] == "SPX")["status"], "fresh")
+
+        early_old = [{"symbol": "SPX", "trade_date": "2026-12-24", "quoted_at": "2026-12-24T12:00:00-05:00", "last_price": 7240.0}]
+        early_after = build_market_quotes_payload(early_old, [], now=datetime(2026, 12, 24, 14, 0, tzinfo=ny))
+        self.assertEqual(next(i for i in early_after["items"] if i["symbol"] == "SPX")["status"], "stale")

@@ -994,6 +994,66 @@ class ReadonlyMainDbClockTest(unittest.TestCase):
 
             self._assert_payloads_aligned(readonly_payload, api_payload)
 
+    def test_public_evidence_bundle_handles_bond_yield_and_csi300(self) -> None:
+        from fund_analysis.portfolio_advisor.public_catalog import DEFAULT_PUBLIC_CATALOG, build_public_evidence_bundle
+
+        bundle = build_public_evidence_bundle(
+            catalog=DEFAULT_PUBLIC_CATALOG,
+            market_quotes_payload={
+                "items": [
+                    {
+                        "symbol": "CSI300",
+                        "name": "沪深 300",
+                        "instrument_type": "index",
+                        "currency": "CNY",
+                        "trade_date": "2026-12-09",
+                        "quoted_at": "2026-12-09T10:00:24+08:00",
+                        "last_price": 3996.74,
+                        "change_value": -17.10,
+                        "change_pct": -0.43,
+                        "status": "fresh",
+                        "session_status": "trading",
+                        "session_label": "交易中",
+                        "source": "eastmoney_market_quote",
+                        "source_url": "https://push2.eastmoney.com/api/qt/ulist.np/get",
+                        "fetched_at": "2026-12-09T02:01:00+00:00",
+                        "warning": None,
+                    },
+                    {
+                        "symbol": "CN10Y_CDB_YIELD",
+                        "name": "10 年期国开债收益率",
+                        "instrument_type": "bond_yield",
+                        "currency": "%",
+                        "trade_date": "2026-12-09",
+                        "quoted_at": "2026-12-09T10:01:00+08:00",
+                        "last_price": 1.6882,
+                        "change_value": 0.0017,
+                        "change_pct": 0.1008,
+                        "status": "fresh",
+                        "session_status": "trading",
+                        "session_label": "交易中",
+                        "source": "cfets_yield_curve",
+                        "source_url": "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/RtimeYldCurv",
+                        "fetched_at": "2026-12-09T02:02:00+00:00",
+                        "warning": None,
+                    },
+                ]
+            },
+            market_snapshots_by_code={},
+            metadata_by_code={},
+            as_of_iso="2026-12-09T10:05:00+08:00",
+        )
+        by_sym = {item["symbol"]: item for item in bundle["markets"]}
+        self.assertEqual(by_sym["CSI300"]["market_key"], "cn_equity")
+        self.assertEqual(by_sym["CSI300"]["change_pct"], -0.43)
+        self.assertEqual(by_sym["CN10Y_CDB_YIELD"]["market_key"], "cn_bond")
+        self.assertEqual(by_sym["CN10Y_CDB_YIELD"]["change_bp"], 0.17)
+        self.assertIsNone(by_sym["CN10Y_CDB_YIELD"]["change_pct"])
+        ev = bundle["evidence"][by_sym["CN10Y_CDB_YIELD"]["evidence_id"]]
+        self.assertEqual(ev["details"]["收益率(%)"], 1.6882)
+        self.assertEqual(ev["details"]["变动(bp)"], 0.17)
+        self.assertNotIn("涨跌幅(%)", ev["details"])
+
 
 if __name__ == "__main__":
     unittest.main()

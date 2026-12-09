@@ -12,7 +12,7 @@ import type {
 import Drawer from '@/components/ui/Drawer.vue'
 import { sourceDisplayName } from '@/shared/dataStatus'
 import {
-  formatDateTime,
+  formatBeijingDateTime,
   formatMoney,
   formatMonthDay,
   formatPercent,
@@ -59,11 +59,16 @@ const linkedCountBySymbol = computed(() => {
 })
 
 const marketSections = computed(() => {
-  const definitions = [
+  const definitions: Array<{
+    key: string
+    title: string
+    note?: string
+    symbols: string[]
+  }> = [
     {
       key: 'cn',
       title: 'A 股与商品',
-      symbols: ['CSI_ALL_SHARE', 'CSI_DIGITAL_ECON', 'AU9999', 'CSI_DIV_LOW_VOL', 'CSI_BANKS'],
+      symbols: ['CSI_ALL_SHARE', 'CSI300', 'CSI_DIGITAL_ECON', 'AU9999', 'CSI_DIV_LOW_VOL', 'CSI_BANKS'],
     },
     {
       key: 'hk',
@@ -73,7 +78,13 @@ const marketSections = computed(() => {
     {
       key: 'us',
       title: '美股',
-      symbols: ['NDX'],
+      symbols: ['NDX', 'SPX'],
+    },
+    {
+      key: 'bond',
+      title: '债券与利率',
+      note: '收益率变动按 bp 计，收益率上行对应债价承压；中证综合债为日终收盘',
+      symbols: ['CN10Y_YIELD', 'CN10Y_CDB_YIELD', 'CSI_AGG_BOND'],
     },
   ]
   return definitions
@@ -86,17 +97,29 @@ const marketSections = computed(() => {
     .filter((sec) => sec.items.length > 0)
 })
 
-function formatQuotePrice(item: { last_price: number | null; decimals?: number }): string {
+function formatQuotePrice(item: { last_price: number | null; decimals?: number; instrument_type?: string }): string {
   if (item.last_price == null) return '—'
   const dec = item.decimals ?? 2
-  return item.last_price.toLocaleString('zh-CN', {
+  const text = item.last_price.toLocaleString('zh-CN', {
     minimumFractionDigits: dec,
     maximumFractionDigits: dec,
   })
+  return item.instrument_type === 'bond_yield' ? `${text}%` : text
 }
 
-function quoteState(item: { change_pct: number | null; status: string }): ValueState {
-  if (item.status === 'missing') return 'muted'
+function formatQuoteChange(item: Pick<MarketQuoteItem, 'instrument_type' | 'change_value' | 'change_pct'>): string {
+  if (item.instrument_type === 'bond_yield') {
+    if (item.change_value == null || !Number.isFinite(item.change_value)) return '—'
+    const bp = Math.round(item.change_value * 10000) / 100
+    if (bp === 0) return '0.00 bp'
+    const sign = bp > 0 ? '+' : ''
+    return `${sign}${bp.toFixed(2)} bp`
+  }
+  return formatPercent(item.change_pct)
+}
+
+function quoteState(item: { change_pct: number | null; status: string; instrument_type?: string }): ValueState {
+  if (item.status === 'missing' || item.instrument_type === 'bond_yield') return 'muted'
   return signedState(item.change_pct)
 }
 
@@ -112,7 +135,7 @@ function quoteTimeLabel(item: Pick<MarketLinkageQuoteSummary, 'quoted_at' | 'tra
   if (item.quote_cadence === 'eod') {
     return item.trade_date ? `${formatMonthDay(item.trade_date)} 日终` : '暂无日期'
   }
-  if (item.quoted_at) return formatDateTime(item.quoted_at, '时间未知')
+  if (item.quoted_at) return `${formatBeijingDateTime(item.quoted_at, '时间未知')} 北京时间`
   if (item.trade_date) return formatMonthDay(item.trade_date)
   return '未记录'
 }
@@ -321,7 +344,7 @@ function chooseSymbol(symbol: string): void {
       >
         <header class="linkage-card__head">
           <h3>分市场行情与交易状态</h3>
-          <p>区分盘中与已收盘 · 仅含盘中可核验指数与现货</p>
+          <p>区分盘中、已收盘与日终 · 报价时间统一按北京时间展示</p>
         </header>
         <div class="linkage-market-groups">
           <div
@@ -332,6 +355,12 @@ function chooseSymbol(symbol: string): void {
             <h4 class="linkage-market-group__title">
               {{ section.title }}
             </h4>
+            <p
+              v-if="section.note"
+              class="linkage-market-group__note"
+            >
+              {{ section.note }}
+            </p>
             <ul class="linkage-market-list">
               <li
                 v-for="item in section.items"
@@ -349,7 +378,8 @@ function chooseSymbol(symbol: string): void {
                   </div>
                   <div class="linkage-market-row__sub font-numeric">
                     <span>交易日 {{ item.trade_date ? formatMonthDay(item.trade_date) : '—' }}</span>
-                    <span>· 报价 {{ item.quoted_at ? formatDateTime(item.quoted_at, '—') : '—' }}</span>
+                    <span v-if="item.quote_cadence === 'eod'">· 日终收盘</span>
+                    <span v-else>· 报价 {{ item.quoted_at ? `${formatBeijingDateTime(item.quoted_at, '—')} 北京时间` : '—' }}</span>
                     <span>· {{ sourceDisplayName(item.source, true) }}</span>
                   </div>
                   <p
@@ -367,7 +397,7 @@ function chooseSymbol(symbol: string): void {
                     class="linkage-market-row__pct"
                     :class="valueStateClass(quoteState(item))"
                   >
-                    {{ formatPercent(item.change_pct) }}
+                    {{ formatQuoteChange(item) }}
                   </div>
                   <button
                     v-if="(linkedCountBySymbol.get(item.symbol) ?? 0) > 0"
@@ -688,10 +718,17 @@ function chooseSymbol(symbol: string): void {
 }
 
 .linkage-market-group__title {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.linkage-market-group__note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-tertiary);
 }
 
 .linkage-market-row {

@@ -11,6 +11,7 @@ from typing import Final, Mapping
 
 # Market calendar identifiers
 CALENDAR_CN_STOCK: Final[str] = "CN_STOCK"
+CALENDAR_CN_INTERBANK: Final[str] = "CN_INTERBANK"
 CALENDAR_HK_STOCK: Final[str] = "HK_STOCK"
 CALENDAR_US_STOCK: Final[str] = "US_STOCK"
 SUPPORTED_CALENDAR_YEARS: Final[frozenset[int]] = frozenset({2025, 2026})
@@ -24,6 +25,7 @@ CLOSE_STATUS_UNVERIFIED: Final[str] = "close_time_unverified"
 # Regular local closing times (continuous trading end, matching market_quotes.py)
 REGULAR_CLOSE_TIMES: Final[Mapping[str, time]] = {
     CALENDAR_CN_STOCK: time(15, 0),
+    CALENDAR_CN_INTERBANK: time(17, 0),
     CALENDAR_HK_STOCK: time(16, 0),
     CALENDAR_US_STOCK: time(16, 0),
 }
@@ -35,6 +37,7 @@ REGULAR_CLOSE_TIMES: Final[Mapping[str, time]] = {
 # 2027 early-close dates are intentionally deferred until 2027 calendar coverage is enabled.
 VERIFIED_EARLY_CLOSES: Final[Mapping[str, Mapping[str, time]]] = {
     CALENDAR_CN_STOCK: {},
+    CALENDAR_CN_INTERBANK: {},
     CALENDAR_HK_STOCK: {
         # 2025 (HKEX CT/063/24)
         "2025-01-28": time(12, 0),
@@ -60,6 +63,7 @@ VERIFIED_EARLY_CLOSES: Final[Mapping[str, Mapping[str, time]]] = {
 # All 2025-2026 HK/US half-day dates are officially verified above; keep empty unless unverified.
 UNVERIFIED_EARLY_CLOSES: Final[Mapping[str, Mapping[str, time]]] = {
     CALENDAR_CN_STOCK: {},
+    CALENDAR_CN_INTERBANK: {},
     CALENDAR_HK_STOCK: {},
     CALENDAR_US_STOCK: {},
 }
@@ -125,6 +129,17 @@ HK_STOCK_HOLIDAYS: Final[frozenset[str]] = frozenset({
 })
 
 
+# Officially verified weekend makeup trading days for China interbank bond market (CFETS).
+# Sources: CFETS 2025 & 2026 National Interbank Bond Market Holiday Notices (chinamoney.com.cn).
+# Weekday holiday closures match CN_STOCK_HOLIDAYS for 2025-2026.
+CN_INTERBANK_MAKEUP_WORKDAYS: Final[frozenset[str]] = frozenset({
+    # 2025
+    "2025-01-26", "2025-02-08", "2025-04-27", "2025-09-28", "2025-10-11",
+    # 2026
+    "2026-01-04", "2026-02-14", "2026-02-28", "2026-05-09", "2026-09-20", "2026-10-10",
+})
+
+
 def _parse_date(d: date | str) -> date:
     if isinstance(d, date):
         return d
@@ -135,16 +150,20 @@ def is_trading_day(calendar: str, query_date: date | str) -> bool:
     """Check whether query_date is a trading day on the specified calendar."""
     d = _parse_date(query_date)
     cal = str(calendar or "").upper()
-    if cal not in {CALENDAR_CN_STOCK, CALENDAR_HK_STOCK, CALENDAR_US_STOCK}:
+    if cal not in {CALENDAR_CN_STOCK, CALENDAR_CN_INTERBANK, CALENDAR_HK_STOCK, CALENDAR_US_STOCK}:
         raise ValueError(f"unsupported trading calendar: {calendar}")
     if d.year not in SUPPORTED_CALENDAR_YEARS:
         raise ValueError(f"trading calendar year is not covered: {d.year}")
 
-    # Weekends (Saturday=5, Sunday=6) are always non-trading
+    date_str = d.strftime("%Y-%m-%d")
+    if cal == CALENDAR_CN_INTERBANK:
+        if d.weekday() >= 5:
+            return date_str in CN_INTERBANK_MAKEUP_WORKDAYS
+        return date_str not in CN_STOCK_HOLIDAYS
+
+    # Equity markets: weekends (Saturday=5, Sunday=6) are always non-trading
     if d.weekday() >= 5:
         return False
-
-    date_str = d.strftime("%Y-%m-%d")
 
     if cal == CALENDAR_CN_STOCK:
         return date_str not in CN_STOCK_HOLIDAYS

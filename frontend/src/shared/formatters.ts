@@ -76,6 +76,37 @@ export function formatDateTime(
   return `${stamp.month}-${stamp.day}`
 }
 
+const BEIJING_DATETIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Shanghai',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+/** 统一换算为北京时间（MM-DD HH:MM），不随设备时区变化；纯日期回退 MM-DD。 */
+export function formatBeijingDateTime(
+  value: string | null | undefined,
+  fallback = '暂无',
+): string {
+  if (!value) return fallback
+  const trimmed = value.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed.slice(5, 10)
+  }
+  if (hasTimezone(trimmed)) {
+    const parsed = parseDateValue(trimmed)
+    if (parsed) {
+      const parts = Object.fromEntries(
+        BEIJING_DATETIME_FORMATTER.formatToParts(parsed).map((part) => [part.type, part.value]),
+      )
+      return `${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`
+    }
+  }
+  return formatDateTime(trimmed, fallback)
+}
+
 export function formatDate(value: string | null | undefined, fallback = '暂无'): string {
   return formatMonthDay(value, fallback)
 }
