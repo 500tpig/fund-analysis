@@ -275,10 +275,12 @@ def evaluate_decision(
             unregistered_missing.add(id(record))
         return record
 
-    cash_ready = active is not None and ledger["capacity_status"] == "ready"
+    cash_ready = active is not None and ledger["capacity_status"] == "ready" and not profile.get("reconciliation_gaps")
     ready_for_candidates = cash_ready and total > ZERO
     if not active:
         result("missing_data", "rule", "先在组合分析确认首版规则。")
+    elif profile.get("reconciliation_gaps"):
+        result("missing_data", "reconciliation", "；".join(profile["reconciliation_gaps"]))
     elif not cash_ready:
         result("missing_data", "cash", "先核对可用现金和未清流水。")
     elif total <= ZERO:

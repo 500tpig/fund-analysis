@@ -718,6 +718,7 @@ def expand_recurring_flows(
                 category="recurring",
                 label=f"{fund_code} {fund_name} 本期其余定投",
                 fund_code=fund_code,
+                event_id=plan.get("id"),
             )
         ], ZERO
 
@@ -831,6 +832,7 @@ def expand_recurring_flows(
                 category="recurring",
                 label=lbl,
                 fund_code=fund_code,
+                event_id=plan.get("id"),
             )
         )
     return flows, skipped_today
@@ -932,6 +934,7 @@ def _run_single_scenario(
                             "label": it.label,
                             "amount": money_str(it.amount),
                             "is_pending_arrival": it.is_pending_arrival,
+                            "event_id": it.event_id,
                         }
                         for it in day_items
                     ],
@@ -1553,7 +1556,7 @@ def build_cash_ledger(
     """Build standalone Stage-13 cash ledger payload usable even with zero action_intents."""
     verified_raw = profile.get("cash_verified_at")
     verified_date = parse_verified_date(verified_raw)
-    verification_warnings: list[str] = []
+    verification_warnings: list[str] = list(profile.get("reconciliation_gaps") or [])
 
     if not cash_ready:
         capacity_status = "incomplete"

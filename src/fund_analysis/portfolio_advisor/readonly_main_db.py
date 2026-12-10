@@ -8,6 +8,7 @@ and metadata seeding).
 from __future__ import annotations
 
 import contextlib
+import json
 import sqlite3
 from collections.abc import Iterator
 from datetime import datetime, timedelta
@@ -57,6 +58,46 @@ def read_daily_brief_check(main_db_path: Path, report: dict[str, Any], *, now: d
 def _existing_tables(conn: sqlite3.Connection) -> set[str]:
     rows = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
     return {str(row["name"]) for row in rows}
+
+
+def read_tracking_records(path: Path, *, operation_id: int | None = None,
+                          decision_id: str | None = None, action: str | None = None,
+                          include_linked: bool = False) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    with _read_transaction(path) as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(personal_operations)")}
+        if not columns or (decision_id is not None and "decision_id" not in columns):
+            return []
+        if operation_id is not None:
+            row = conn.execute("SELECT * FROM personal_operations WHERE id = ?", (operation_id,)).fetchone()
+            if row is None:
+                return []
+            entry = dict(row)
+            decision_id, action = entry.get("decision_id"), entry.get("decision_action")
+            if not include_linked or not decision_id:
+                return [entry]
+        rows = conn.execute("""SELECT * FROM personal_operations WHERE decision_id = ? AND decision_action = ?
+                              ORDER BY nav_date, applied_on, id""", (decision_id, action))
+        return [dict(row) for row in rows]
+
+
+def read_tracking_nav(path: Path, codes: set[str], start: str, end: str) -> dict[str, list[dict[str, Any]]]:
+    histories: dict[str, list[dict[str, Any]]] = {code: [] for code in codes}
+    if not codes or not path.exists():
+        return histories
+    with _read_transaction(path) as conn:
+        if "fund_unit_nav_observations" not in _existing_tables(conn):
+            return histories
+        placeholders = ", ".join("?" for _ in codes)
+        rows = conn.execute(f"""SELECT code, nav_date, nav, return_pct, evidence_json
+                               FROM fund_unit_nav_observations WHERE code IN ({placeholders})
+                               AND nav_date BETWEEN ? AND ? ORDER BY nav_date""", (*sorted(codes), start, end))
+        for row in rows:
+            evidence = json.loads(row["evidence_json"])
+            histories[row["code"]].append({**evidence, "FSRQ": row["nav_date"], "DWJZ": row["nav"],
+                                            "JZZZL": row["return_pct"]})
+    return histories
 
 
 def _read_valuation_holdings(conn: sqlite3.Connection, tables: set[str]) -> list[dict[str, Any]]:
@@ -185,6 +226,7 @@ def read_main_db_snapshot(
     now: datetime,
     include_brief_evidence: bool = False,
     include_decision_history: bool = False,
+    operations_start_on: str | None = None,
 ) -> dict[str, Any]:
     """Freeze a point-in-time read-only view of holdings, quotes, metadata, and operations."""
     as_of = beijing_now(now)
@@ -277,7 +319,8 @@ def read_main_db_snapshot(
             [
                 dict(row)
                 for row in conn.execute(
-                    "SELECT * FROM personal_operations ORDER BY created_at DESC, id DESC LIMIT 100"
+                    "SELECT * FROM personal_operations ORDER BY created_at DESC, id DESC"
+                    + ("" if operations_start_on else " LIMIT 100")
                 )
             ]
             if "personal_operations" in tables

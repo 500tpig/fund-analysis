@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -147,5 +147,23 @@ def generate_decision(request: Request, key: IdempotencyKey):
 def get_decision(request: Request, report_id: str):
     try:
         return _service(request).get_decision(report_id)
+    except PortfolioNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/decision/reports/{report_id}/tracking")
+def track_report(request: Request, report_id: str, action: Literal["primary", "companion"] = "primary"):
+    try:
+        return _service(request).track_decision(request.app.state.market_provider.fetch_unit_nav_history,
+                                                report_id=report_id, action=action)
+    except PortfolioNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/decision/operations/{operation_id}/tracking")
+def track_operation(request: Request, operation_id: int):
+    try:
+        return _service(request).track_decision(request.app.state.market_provider.fetch_unit_nav_history,
+                                                operation_id=operation_id)
     except PortfolioNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

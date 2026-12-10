@@ -5,6 +5,7 @@ import type {
   DecisionReportSummary,
   DecisionRuleChange,
   DecisionRuleState,
+  DecisionTracking,
   DossierPeerComparison,
   FundDossierResponse,
   FundDossiersSyncResponse,
@@ -402,6 +403,14 @@ export function fetchDecisions(): Promise<{ items: DecisionReportSummary[] }> {
 
 export function fetchDecision(id: string): Promise<DecisionReport> {
   return requestJson(`${decisionPath}/reports/${encodeURIComponent(id)}`)
+}
+
+export function fetchDecisionTracking(id: string, action: 'primary' | 'companion'): Promise<DecisionTracking> {
+  return requestJson(`${decisionPath}/reports/${encodeURIComponent(id)}/tracking?action=${action}`)
+}
+
+export function fetchOperationTracking(id: number): Promise<DecisionTracking> {
+  return requestJson(`${decisionPath}/operations/${id}/tracking`)
 }
 
 export function fetchDecisionRules(): Promise<DecisionRuleState> {

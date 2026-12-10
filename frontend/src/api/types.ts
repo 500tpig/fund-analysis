@@ -1298,6 +1298,20 @@ export interface JournalFacts {
   shares: string | null
   reason: string | null
   tags: string[]
+  requested_amount?: string | null
+  redemption_gross?: string | null
+  fee?: string | null
+  confirmed_nav?: string | null
+  voucher_ref?: string | null
+  decision_id?: string | null
+  decision_action?: 'primary' | 'companion' | null
+  execution?: 'as_suggested' | 'partial' | 'different' | null
+  budget_source?: 'one_time' | 'monthly' | 'recurring' | null
+  cash_event_id?: string | null
+  cash_in_starting_balance?: boolean | null
+  channel_pending_included?: boolean
+  channel_usage_included?: boolean | null
+  recurring_plan_id?: string | null
 }
 
 export interface JournalEntry extends JournalFacts {
@@ -1418,6 +1432,7 @@ export interface PortfolioFundingProfile {
   exists: boolean
   starting_cash: string | null
   cash_verified_at: string | null
+  operations_start_on?: string | null
   cash_floor: string | null
   one_time_budget: string | null
   used_one_time_budget: string
@@ -2389,6 +2404,7 @@ export interface DecisionCandidate {
     estimated_confirm_date?: string | null
     estimated_confirm_note?: string | null
     estimated_arrival_note?: string | null
+    estimated_arrival_date?: string | null
   }
   comparison?: DossierPeerComparison
   after_over_limit?: string[]
@@ -2417,3 +2433,21 @@ export interface DecisionReport {
 }
 
 export type DecisionReportSummary = Pick<DecisionReport, 'id' | 'as_of' | 'expired' | 'status'>
+
+export interface DecisionTracking {
+  report_id: string | null
+  as_of: string | null
+  scope: 'portfolio' | 'transaction'
+  suggestion: DecisionCandidate | null
+  operations: Omit<JournalEntry, 'created_at' | 'updated_at' | 'nav_date_evidence' | 'tags'>[]
+  operation_count: number
+  total_fees: string | null
+  fee_difference: string | null
+  amount_difference: string | null
+  cash_minimum: Record<'hold' | 'suggested' | 'actual', string | null>
+  from_date: string
+  through_date: string | null
+  valuation_points: number
+  results: Partial<Record<'hold' | 'suggested' | 'actual', { profit: string; return_pct: string; drawdown_pct: string }>>
+  gaps: string[]
+}

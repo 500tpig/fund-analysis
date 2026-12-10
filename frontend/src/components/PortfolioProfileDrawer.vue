@@ -24,6 +24,7 @@ const emit = defineEmits<{
 interface EditableProfile {
   starting_cash: string
   cash_verified_at: string
+  operations_start_on: string
   cash_floor: string
   one_time_budget: string
   used_one_time_budget: string
@@ -53,6 +54,7 @@ function blankForm(): EditableProfile {
   return {
     starting_cash: '',
     cash_verified_at: '',
+    operations_start_on: '',
     cash_floor: '',
     one_time_budget: '',
     used_one_time_budget: '0.00',
@@ -78,6 +80,7 @@ function hydrate(source: PortfolioFundingProfile | null) {
   form.value = {
     starting_cash: source.starting_cash ?? '',
     cash_verified_at: source.cash_verified_at ?? '',
+    operations_start_on: source.operations_start_on ?? '',
     cash_floor: source.cash_floor ?? '',
     one_time_budget: source.one_time_budget ?? '',
     used_one_time_budget: source.used_one_time_budget ?? '0.00',
@@ -275,6 +278,7 @@ async function submit() {
     const saved = await savePortfolioProfile({
       starting_cash: opt(f.starting_cash),
       cash_verified_at: opt(f.cash_verified_at),
+      operations_start_on: opt(f.operations_start_on),
       cash_floor: opt(f.cash_floor),
       one_time_budget: opt(f.one_time_budget),
       used_one_time_budget: opt(f.used_one_time_budget) ?? '0.00',
@@ -452,6 +456,14 @@ const sectionTabs = [
             >
           </label>
           <label class="pf-field">
+            <span>操作日记接账日</span>
+            <small>当日及以后确认的申购按凭证计入预算，手填已用额度只填接账日前的金额</small>
+            <input
+              v-model="form.operations_start_on"
+              type="date"
+            >
+          </label>
+          <label class="pf-field">
             <span>一次性新增预算上限（元）</span>
             <small>允许为 0，留空表示未设上限</small>
             <input
@@ -482,7 +494,7 @@ const sectionTabs = [
           </label>
           <label class="pf-field">
             <span>本月已用额外追加（元）</span>
-            <small>扣减本月剩余额外追加额度</small>
+            <small>{{ form.operations_start_on ? '仅填接账日所在月、接账日前的已用额' : '扣减本月剩余额外追加额度' }}</small>
             <input
               v-model="form.used_monthly_budget"
               inputmode="decimal"

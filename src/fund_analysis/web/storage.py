@@ -148,6 +148,7 @@ class LocalStorage:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with contextlib.closing(self._get_conn()) as conn, conn:
             conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY)"
             )
@@ -160,6 +161,20 @@ class LocalStorage:
                 shares TEXT, reason TEXT, tags TEXT NOT NULL,
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )""")
+            operation_columns = {row["name"] for row in conn.execute("PRAGMA table_info(personal_operations)")}
+            for name, sql_type in {
+                "requested_amount": "TEXT", "redemption_gross": "TEXT", "fee": "TEXT",
+                "confirmed_nav": "TEXT", "voucher_ref": "TEXT", "decision_id": "TEXT",
+                "decision_action": "TEXT", "execution": "TEXT", "budget_source": "TEXT",
+                "cash_event_id": "TEXT", "cash_in_starting_balance": "INTEGER",
+                "channel_pending_included": "INTEGER NOT NULL DEFAULT 0",
+                "channel_usage_included": "INTEGER", "recurring_plan_id": "TEXT",
+            }.items():
+                if name not in operation_columns:
+                    conn.execute(f"ALTER TABLE personal_operations ADD COLUMN {name} {sql_type}")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_operation_voucher ON personal_operations(voucher_ref)")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_operation_cash_event ON personal_operations(cash_event_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_operation_decision ON personal_operations(decision_id)")
             self._create_holdings_table(conn)
             self._ensure_holding_columns(conn)
             self._create_fund_market_snapshots_table(conn)
@@ -814,7 +829,11 @@ class LocalStorage:
             sql += " WHERE code = ?"
         with contextlib.closing(self._get_conn()) as conn:
             rows = conn.execute(sql + " ORDER BY created_at DESC, id DESC", (code,) if code is not None else ())
-            return [{**row, "tags": json.loads(row["tags"])} for row in rows]
+            return [{**row, "tags": json.loads(row["tags"]),
+                     "cash_in_starting_balance": None if row["cash_in_starting_balance"] is None else bool(row["cash_in_starting_balance"]),
+                     "channel_pending_included": bool(row["channel_pending_included"]),
+                     "channel_usage_included": None if row["channel_usage_included"] is None else bool(row["channel_usage_included"])}
+                    for row in rows]
 
     def write_operation(self, data: dict[str, Any] | None, operation_id: int | None = None,
                         expected: str | None = None) -> int:

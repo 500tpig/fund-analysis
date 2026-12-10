@@ -800,6 +800,34 @@ defineExpose({ openDecision })
           >
             请在支付宝下单页核对当日实际费率与限额后手动执行。
           </p>
+          <div class="flex flex-wrap gap-x-3">
+            <RouterLink
+              :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'primary', track: '1' } }"
+              class="text-filter min-h-[44px]"
+            >
+              查看对账与跟踪
+            </RouterLink>
+            <RouterLink
+              :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'primary' } }"
+              class="text-filter min-h-[44px]"
+            >
+              {{ report.primary.status === 'action' && report.primary.fund_code ? '按凭证记录成交' : '记录实际操作' }}
+            </RouterLink>
+            <template v-if="report.companion">
+              <RouterLink
+                :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'companion', track: '1' } }"
+                class="text-filter min-h-[44px]"
+              >
+                查看配合方案跟踪
+              </RouterLink>
+              <RouterLink
+                :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'companion' } }"
+                class="text-filter min-h-[44px]"
+              >
+                记录配合方案成交
+              </RouterLink>
+            </template>
+          </div>
         </section>
 
         <!-- 现金安全一句速览 -->

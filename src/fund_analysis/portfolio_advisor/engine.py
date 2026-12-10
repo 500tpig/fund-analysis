@@ -319,7 +319,10 @@ def evaluate_portfolio_plan(
             adjusted_recurring_flows.extend(a_flows)
 
     # 3. 测算基线现金（五情景统一压力测试 + 独立资金底账）
-    cash_ready = starting_cash is not None and cash_floor is not None
+    reconciliation_gaps = profile.get("reconciliation_gaps") or []
+    for label in reconciliation_gaps:
+        gaps.append({"code": "journal_reconciliation", "fund_code": None, "severity": "blocking", "label": label})
+    cash_ready = starting_cash is not None and cash_floor is not None and not reconciliation_gaps
     unincluded_channel_flows: list[FlowEntry] = []
     recurring_codes_with_today_occ = {
         str(p["fund_code"]) for p in recurring_plans if (_d(p.get("today_occupied_amount")) or ZERO) > ZERO

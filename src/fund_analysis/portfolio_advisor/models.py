@@ -357,6 +357,7 @@ class FundingProfileInput(BaseModel):
 
     starting_cash: str | None = None
     cash_verified_at: str | None = Field(default=None, max_length=64)
+    operations_start_on: str | None = None
     cash_floor: str | None = None
     one_time_budget: str | None = None
     used_one_time_budget: str = "0.00"
@@ -389,7 +390,7 @@ class FundingProfileInput(BaseModel):
     def validate_used_budget(cls, value: object, info) -> str:
         return _money_text(value if value not in (None, "") else "0", info.field_name, allow_zero=True) or "0.00"  # type: ignore[arg-type]
 
-    @field_validator("horizon_end_date", mode="before")
+    @field_validator("horizon_end_date", "operations_start_on", mode="before")
     @classmethod
     def validate_horizon_end(cls, value: object) -> str | None:
         return _iso_day(None if value is None else str(value))
@@ -444,6 +445,7 @@ def empty_profile_payload() -> dict:
         "exists": False,
         "starting_cash": None,
         "cash_verified_at": None,
+        "operations_start_on": None,
         "cash_floor": None,
         "one_time_budget": None,
         "used_one_time_budget": "0.00",

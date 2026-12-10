@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import sqlite3
 import threading
 from datetime import date, datetime
 from math import isfinite
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from ..ai_analysis.api import PREFIX as ANALYSIS_API_PREFIX, router as analysis_router
@@ -45,7 +47,8 @@ from ..fund_dossier import (
 )
 from ..fund_metadata import RULE_CN_SAME_DAY_NIGHT
 from ..portfolio_advisor.public_catalog import DEFAULT_PUBLIC_CATALOG
-from ..portfolio_advisor.readonly_main_db import read_main_db_snapshot
+from ..portfolio_advisor.readonly_main_db import read_main_db_snapshot, read_tracking_records
+from ..portfolio_advisor.service import PortfolioNotFoundError
 from ..market_linkage import (
     build_portfolio_market_linkage,
     build_row_market_linkage,
@@ -519,22 +522,57 @@ def list_operations(request: Request, code: str | None = Query(None, pattern=r"^
 
 @router.post("/api/personal-operations", status_code=201)
 def create_operation(request: Request, payload: OperationInput):
-    return {"id": _get_storage(request).write_operation(payload.model_dump(exclude={"confirmed"}))}
+    return _change_operation(request, None, None, payload)
 
 
-def _change_operation(request: Request, operation_id: int, expected: str, data: dict | None):
+def _change_operation(request: Request, operation_id: int | None, expected: str | None, payload: OperationInput | None):
     try:
+        if operation_id is not None and payload:
+            optional = OperationInput.model_fields.keys() - {
+                "confirmed", "code", "name", "side", "applied_on", "nav_date", "nav_date_evidence",
+                "confirmed_on", "received_on", "paid_amount", "received_amount", "shares", "reason", "tags",
+            }
+            missing = optional - payload.model_fields_set
+            if missing:
+                existing = read_tracking_records(_get_storage(request).db_path, operation_id=operation_id)
+                if existing and existing[0]["updated_at"] != expected:
+                    raise OperationConflictError("日记已被修正，请重新打开最新记录")
+                retained = {key: existing[0][key] for key in missing} if existing else {}
+                for key in ("cash_in_starting_balance", "channel_pending_included", "channel_usage_included"):
+                    if retained.get(key) is not None:
+                        retained[key] = bool(retained[key])
+                if retained:
+                    payload = OperationInput.model_validate({**payload.model_dump(exclude=missing | {"expected_updated_at"}), **retained})
+        if payload and payload.decision_id:
+            try:
+                report = request.app.state.portfolio_analysis_service.get_decision(payload.decision_id)
+            except PortfolioNotFoundError as exc:
+                raise HTTPException(422, "找不到关联建议") from exc
+            action = report.get(payload.decision_action)
+            if not action:
+                raise HTTPException(422, "找不到关联建议的操作")
+            if payload.execution != "different" and (
+                action.get("status") != "action" or not action.get("fund_code")
+                or payload.code != action["fund_code"] or (action["kind"] == "sell") != (payload.side == "sell")
+            ):
+                raise HTTPException(422, "成交方向或基金与建议不同，须标记未按建议执行")
+        data = payload.model_dump(exclude={"confirmed", "expected_updated_at"}) if payload else None
         return {"id": _get_storage(request).write_operation(data, operation_id, expected)}
     except OperationConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
     except KeyError as exc:
         raise HTTPException(404, "日记不存在") from exc
+    except ValidationError as exc:
+        raise HTTPException(422, exc.errors()[0]["msg"]) from exc
+    except sqlite3.IntegrityError as exc:
+        if exc.sqlite_errorname != "SQLITE_CONSTRAINT_UNIQUE":
+            raise
+        raise HTTPException(409, "该凭证号或现金事件已关联另一笔日记") from exc
 
 
 @router.put("/api/personal-operations/{operation_id}")
 def update_operation(request: Request, operation_id: int, payload: OperationUpdate):
-    return _change_operation(request, operation_id, payload.expected_updated_at,
-                             payload.model_dump(exclude={"confirmed", "expected_updated_at"}))
+    return _change_operation(request, operation_id, payload.expected_updated_at, payload)
 
 
 @router.delete("/api/personal-operations/{operation_id}")
@@ -1128,7 +1166,8 @@ def create_app(
             request.url.path == PORTFOLIO_ANALYSIS_PREFIX
             or request.url.path.startswith(PORTFOLIO_ANALYSIS_PREFIX + "/")
         )
-        protected_private = protected_analysis or protected_comparison or protected_portfolio
+        protected_journal = request.url.path == "/api/personal-operations" or request.url.path.startswith("/api/personal-operations/")
+        protected_private = protected_analysis or protected_comparison or protected_portfolio or protected_journal
         if protected_private or request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             # scheme 由 Uvicorn 仅对可信 loopback 代理采用转发值；不读取转发 Host。
             host = request.headers.get("host", "")

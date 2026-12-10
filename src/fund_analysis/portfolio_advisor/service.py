@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ..simulation.rules import SHANGHAI
+from ..fund_data import FundDataFetchError
 from ..simulation.store import DEFAULT_SIMULATION_DB_PATH, SIMULATION_DB_ENV
 from ..today_profit import beijing_now
 from ..trading_calendar import CALENDAR_CN_STOCK
@@ -27,7 +28,9 @@ from .decision_rules import RuleChangeInput, RuleSettings, cooling_off
 from .engine import evaluate_portfolio_plan
 from .models import FundingProfileInput, GenerateReportInput, empty_profile_payload
 from .public_catalog import DEFAULT_PUBLIC_CATALOG, PublicCatalog, build_public_evidence_bundle
-from .readonly_main_db import read_daily_brief_check, read_main_db_snapshot
+from .readonly_main_db import read_daily_brief_check, read_main_db_snapshot, read_tracking_nav, read_tracking_records
+from .reconciliation import reconcile_funding
+from .tracking import build_tracking
 from .stub_model import (
     LOCAL_STUB_LABEL,
     LOCAL_STUB_MODEL_NAME,
@@ -218,6 +221,8 @@ def _source_signature(
             "holdings": holdings_rows,
             "quotes": quotes,
             "catalog_version": public_bundle["catalog_version"],
+            **({"operations": [(row["id"], row["updated_at"]) for row in main_snapshot["personal_operations"]]}
+               if profile.get("operations_start_on") else {}),
         }
     )
 
@@ -371,10 +376,12 @@ class PortfolioAnalysisService:
                     ):
                         raise PortfolioConflictError("现金保留线已由生效规则管理，请在规则管理中确认修改")
                     stored_data["cash_floor"] = floor
-                existing = conn.execute("SELECT updated_at FROM funding_profile WHERE id = 1").fetchone()
+                existing = conn.execute("SELECT updated_at, payload_json FROM funding_profile WHERE id = 1").fetchone()
                 if existing is not None:
                     if expected is not None and existing["updated_at"] != expected:
                         raise PortfolioConflictError("资金档案已在其他窗口更新，请刷新后重新保存")
+                    if "operations_start_on" not in payload.model_fields_set:
+                        stored_data["operations_start_on"] = json.loads(existing["payload_json"]).get("operations_start_on")
                     conn.execute(
                         "UPDATE funding_profile SET payload_json = ?, updated_at = ? WHERE id = 1",
                         (_encode(stored_data), now_text),
@@ -504,8 +511,10 @@ class PortfolioAnalysisService:
             existing = conn.execute("SELECT report_json FROM decision_reports WHERE idempotency_key = ?", (key,)).fetchone()
             if existing:
                 return _decorate_decision(json.loads(existing["report_json"]), active, now)
-            snapshot = read_main_db_snapshot(self.main_db_path, now=now, include_decision_history=True)
-            profile = self._read_profile(conn, active)
+            saved_profile = self._read_profile(conn, active)
+            snapshot = read_main_db_snapshot(self.main_db_path, now=now, include_decision_history=True,
+                                             operations_start_on=saved_profile.get("operations_start_on"))
+            profile = reconcile_funding(saved_profile, snapshot["personal_operations"], now.date())
             settings = RuleSettings.model_validate(active["settings"]) if active else None
             codes = {spec.code for spec in self.catalog.candidates} | {row["code"] for row in holding_rows(snapshot)}
             codes.update(row["fund_code"] for row in profile["channel_conditions"])
@@ -525,6 +534,13 @@ class PortfolioAnalysisService:
                 "rule_version_id": active["id"] if active else None,
                 "rule_version_number": active["id"] if active else None,
                 "rule_snapshot": active["settings"] if active else None,
+                "tracking_basis": {
+                    "starting_cash": profile.get("starting_cash"),
+                    "positions": [{"code": row["code"], "amount": row["amount"],
+                                   "nav_date": row.get("amount_nav_date"), "shares": row.get("shares")}
+                                  for row in holding_rows(snapshot) if (Decimal(str(row.get("amount") or 0))) > 0],
+                    "journal_ids": [row["id"] for row in snapshot["personal_operations"]],
+                },
                 "cooling_off_state": self._cooling_state(settings or RuleSettings(), now, snapshot=snapshot,
                                                          conn=conn, persist=True),
                 **evaluate_decision(rules=settings, profile=profile, snapshot=snapshot,
@@ -568,6 +584,48 @@ class PortfolioAnalysisService:
                             beijing_now(self.clock()),
                         )
         raise PortfolioNotFoundError("找不到这条历史决策")
+
+    def track_decision(self, fetch_nav: Callable[[str, str, str], list[dict[str, Any]]], *,
+                       report_id: str | None = None, action: str | None = None,
+                       operation_id: int | None = None) -> dict[str, Any]:
+        if operation_id is not None:
+            records = read_tracking_records(self.main_db_path, operation_id=operation_id, include_linked=True)
+            if not records:
+                raise PortfolioNotFoundError("找不到这笔成交日记")
+            report_id, action = records[0].get("decision_id"), records[0].get("decision_action")
+        else:
+            records = []
+        report = self.get_decision(report_id) if report_id else None
+        if report:
+            if not report.get(action):
+                raise PortfolioNotFoundError("找不到这条建议的操作")
+            if operation_id is None:
+                records = read_tracking_records(self.main_db_path, decision_id=report_id, action=action)
+        today = beijing_now(self.clock()).date().isoformat()
+        required: dict[str, set[str]] = {}
+        for row in records:
+            if day := row.get("nav_date"):
+                required.setdefault(row["code"], set()).add(day)
+        if report and report[action].get("fund_code"):
+            days = required.setdefault(report[action]["fund_code"], set())
+            if target := (report[action].get("timing") or {}).get("effective_trade_date"):
+                days.add(target)
+
+        def load_history(codes, start, end):
+            histories = read_tracking_nav(self.main_db_path, codes, start, end)
+            for code in sorted(required.keys() & codes):
+                # 未持有的候选不会进入常规持仓采集，查阅时使用现有官方历史净值入口。
+                if histories[code] and required[code] <= {row["FSRQ"] for row in histories[code]}:
+                    continue
+                try:
+                    public_rows = fetch_nav(code, start, end)
+                except (FundDataFetchError, KeyError, TypeError, ValueError):
+                    continue
+                if public_rows:
+                    histories[code] = public_rows
+            return histories
+
+        return build_tracking(report=report, action=action, operations=records, today=today, load_history=load_history)
 
     def list_reports(self, *, limit: int = 30) -> list[dict[str, Any]]:
         conn = self._connect_readonly_if_exists()
@@ -639,7 +697,8 @@ class PortfolioAnalysisService:
     def _current_signature(self, now: datetime) -> str | None:
         try:
             profile = self.get_profile()
-            main_snapshot = read_main_db_snapshot(self.main_db_path, now=now)
+            main_snapshot = read_main_db_snapshot(self.main_db_path, now=now,
+                                                 operations_start_on=profile.get("operations_start_on"))
             public_bundle = build_public_evidence_bundle(
                 catalog=self.catalog,
                 market_quotes_payload=main_snapshot["holdings_payload"]["market_quotes"],
@@ -764,9 +823,11 @@ class PortfolioAnalysisService:
         valid_until = min(valid_candidates)
         valid_until_text = _utc_text(valid_until)
 
-        profile = self.get_profile()
+        saved_profile = self.get_profile()
         # 严格只读事务冻结主库快照（绝不调用 LocalStorage 初始化）
-        main_snapshot = read_main_db_snapshot(self.main_db_path, now=now)
+        main_snapshot = read_main_db_snapshot(self.main_db_path, now=now,
+                                             operations_start_on=saved_profile.get("operations_start_on"))
+        profile = reconcile_funding(saved_profile, main_snapshot["personal_operations"], local_now.date())
         public_bundle = build_public_evidence_bundle(
             catalog=self.catalog,
             market_quotes_payload=main_snapshot["holdings_payload"]["market_quotes"],
@@ -801,7 +862,7 @@ class PortfolioAnalysisService:
             snapshot=main_snapshot,
             dossiers=allocation_dossiers,
         )
-        sig = _source_signature(profile, main_snapshot, public_bundle)
+        sig = _source_signature(saved_profile, main_snapshot, public_bundle)
         report_id = f"pa_{uuid.uuid4().hex[:16]}"
         headline = evaluated["hero"]["next_step_headline"]
 
