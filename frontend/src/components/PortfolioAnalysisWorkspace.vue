@@ -14,7 +14,9 @@ import type {
   PortfolioReportSummary,
 } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
+import DecisionRulesDrawer from '@/components/DecisionRulesDrawer.vue'
 import PortfolioProfileDrawer from '@/components/PortfolioProfileDrawer.vue'
+import TodayDecisionDrawer from '@/components/TodayDecisionDrawer.vue'
 import WorkbenchPageHeader from '@/components/WorkbenchPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
 import { formatBeijingDateTime } from '@/shared/formatters'
@@ -28,6 +30,8 @@ const profile = ref<PortfolioFundingProfile | null>(null)
 const history = ref<PortfolioReportSummary[]>([])
 const report = ref<PortfolioAnalysisReport | null>(null)
 const drawerOpen = ref(false)
+const rulesOpen = ref(false)
+const todayDecision = ref<InstanceType<typeof TodayDecisionDrawer> | null>(null)
 const holdingFilter = ref<'actionable' | 'all'>('all')
 const activeLedgerScenario = ref<'normal' | 'salary_delayed' | 'redemption_delayed' | 'without_pending' | 'combined_stress'>('normal')
 const dailyShowAll = ref(false)
@@ -207,6 +211,22 @@ onMounted(loadInitial)
       <template #actions>
         <div class="header-actions flex flex-wrap items-center gap-2">
           <Button
+            variant="primary"
+            size="sm"
+            class="min-h-[44px]"
+            @click="todayDecision?.openDecision()"
+          >
+            今天该不该动？
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            class="min-h-[44px]"
+            @click="rulesOpen = true"
+          >
+            规则管理
+          </Button>
+          <Button
             variant="secondary"
             size="sm"
             class="min-h-[44px]"
@@ -220,7 +240,7 @@ onMounted(loadInitial)
             <span>资金与条件</span>
           </Button>
           <Button
-            variant="primary"
+            variant="secondary"
             size="sm"
             class="min-h-[44px]"
             :loading="generating"
@@ -1520,6 +1540,11 @@ onMounted(loadInitial)
       </article>
     </div>
 
+    <TodayDecisionDrawer ref="todayDecision" />
+    <DecisionRulesDrawer
+      v-model:show="rulesOpen"
+      @updated="loadInitial"
+    />
     <PortfolioProfileDrawer
       v-model:show="drawerOpen"
       :profile="profile"

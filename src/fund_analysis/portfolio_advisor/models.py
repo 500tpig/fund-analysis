@@ -209,10 +209,18 @@ class ChannelConditionInput(BaseModel):
     daily_limit: str | None = None
     today_used_amount: str = "0.00"
     today_used_included_in_starting_cash: bool = True
+    limit_verified_unlimited: bool = False
     min_purchase_amount: str | None = None
     purchase_fee_rate: str | None = None
     redemption_fee_rate: str | None = None
     sellable_shares: str | None = None
+    zero_fee_sellable_shares: str | None = None
+    shares_fee_age_status: Literal["unknown", "verified_zero_fee", "holding_under_7d", "fee_tier_nonzero"] = "unknown"
+    earliest_zero_fee_date: str | None = None
+    in_transit_buy_amount: str = "0.00"
+    last_batch_status: Literal["none", "in_transit", "confirmed"] = "none"
+    last_batch_confirmed_date: str | None = None
+    confirmed_batch_count: int = Field(default=0, ge=0)
     estimated_unit_nav: str | None = None
     redemption_settlement_note: str | None = Field(default=None, max_length=200)
     closed_dates: list[str] = Field(default_factory=list)
@@ -224,20 +232,45 @@ class ChannelConditionInput(BaseModel):
     def validate_positive_money(cls, value: object, info) -> str | None:
         return _money_text(value, info.field_name, allow_zero=False)  # type: ignore[arg-type]
 
-    @field_validator("today_used_amount", mode="before")
+    @field_validator("today_used_amount", "in_transit_buy_amount", mode="before")
     @classmethod
-    def validate_today_used(cls, value: object) -> str:
-        return _money_text(value if value not in (None, "") else "0", "today_used_amount", allow_zero=True) or "0.00"  # type: ignore[arg-type]
+    def validate_today_used(cls, value: object, info) -> str:
+        return _money_text(value if value not in (None, "") else "0", info.field_name, allow_zero=True) or "0.00"  # type: ignore[arg-type]
 
     @field_validator("purchase_fee_rate", "redemption_fee_rate", mode="before")
     @classmethod
     def validate_rates(cls, value: object, info) -> str | None:
         return _rate_text(value, info.field_name)  # type: ignore[arg-type]
 
-    @field_validator("sellable_shares", "estimated_unit_nav", mode="before")
+    @field_validator("sellable_shares", "estimated_unit_nav", "zero_fee_sellable_shares", mode="before")
     @classmethod
     def validate_shares(cls, value: object, info) -> str | None:
         return _shares_text(value, info.field_name)  # type: ignore[arg-type]
+
+    @field_validator("earliest_zero_fee_date", "last_batch_confirmed_date", mode="before")
+    @classmethod
+    def validate_decision_dates(cls, value: object) -> str | None:
+        return _iso_day(None if value is None else str(value))
+
+    @field_validator("confirmed_batch_count", mode="before")
+    @classmethod
+    def validate_confirmed_batch_count(cls, value: object) -> int:
+        if value is None or value == "":
+            return 0
+        if isinstance(value, bool):
+            raise ValueError("已确认大额批数必须为非负整数")
+        return int(value)  # type: ignore[arg-type]
+
+    @model_validator(mode="after")
+    def validate_decision_conditions(self):
+        if self.limit_verified_unlimited and self.daily_limit is not None:
+            raise ValueError("日限额和已核对不限购只能填写一项")
+        if (self.sellable_shares is not None and self.zero_fee_sellable_shares is not None
+                and Decimal(self.zero_fee_sellable_shares) > Decimal(self.sellable_shares)):
+            raise ValueError("零费可卖份额不能超过总可卖份额")
+        if self.confirmed_batch_count and not self.last_batch_confirmed_date:
+            raise ValueError("已确认大额批数大于零时须填写最近确认日")
+        return self
 
     @field_validator("closed_dates", mode="before")
     @classmethod

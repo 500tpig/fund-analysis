@@ -10,7 +10,7 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -184,6 +184,7 @@ def read_main_db_snapshot(
     *,
     now: datetime,
     include_brief_evidence: bool = False,
+    include_decision_history: bool = False,
 ) -> dict[str, Any]:
     """Freeze a point-in-time read-only view of holdings, quotes, metadata, and operations."""
     as_of = beijing_now(now)
@@ -212,6 +213,7 @@ def read_main_db_snapshot(
             "latest_runs": [],
             "brief_nav_evidence": {},
             "nav_updates": [],
+            "decision_nav_history": {},
         }
 
     with _read_transaction(resolved) as conn:
@@ -290,6 +292,21 @@ def read_main_db_snapshot(
             read_brief_nav_evidence(conn, tables, all_holdings, metadata_by_code, as_of)
             if include_brief_evidence else {}
         )
+        decision_nav_history: dict[str, list[dict[str, Any]]] = {}
+        if include_decision_history and "fund_unit_nav_observations" in tables:
+            start = (today - timedelta(days=120)).isoformat()
+            has_updates = "fund_nav_updates" in tables
+            seen = "COALESCE(u.first_seen_at, n.updated_at)" if has_updates else "n.updated_at"
+            first_seen = "u.first_seen_at" if has_updates else "NULL"
+            join = ("LEFT JOIN fund_nav_updates AS u ON u.code = n.code AND u.nav_date = n.nav_date"
+                    if has_updates else "")
+            for row in conn.execute(
+                f"""SELECT n.code, n.nav_date, n.return_pct, {seen} AS seen_at, {first_seen} AS first_seen_at
+                    FROM fund_unit_nav_observations AS n {join}
+                    WHERE n.nav_date BETWEEN ? AND ? ORDER BY n.nav_date""",
+                (start, today.isoformat()),
+            ):
+                decision_nav_history.setdefault(row["code"], []).append(dict(row))
 
     payload = build_holdings_api_payload(
         all_holdings,
@@ -328,4 +345,5 @@ def read_main_db_snapshot(
         "latest_runs": latest_runs,
         "brief_nav_evidence": brief_nav_evidence,
         "nav_updates": nav_updates,
+        "decision_nav_history": decision_nav_history,
     }

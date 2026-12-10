@@ -11,7 +11,8 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -21,6 +22,8 @@ from ..today_profit import beijing_now
 from ..trading_calendar import CALENDAR_CN_STOCK
 from .cash_ledger import CUTOFF_TIME, safe_is_trading_day
 from .daily_brief import build_daily_brief
+from .decision import evaluate_decision, holding_rows, weights_for_nav
+from .decision_rules import RuleChangeInput, RuleSettings, cooling_off
 from .engine import evaluate_portfolio_plan
 from .models import FundingProfileInput, GenerateReportInput, empty_profile_payload
 from .public_catalog import DEFAULT_PUBLIC_CATALOG, PublicCatalog, build_public_evidence_bundle
@@ -38,8 +41,10 @@ from .stub_model import (
 PORTFOLIO_DB_ENV = "FUND_ANALYSIS_PORTFOLIO_DB_PATH"
 DEFAULT_PORTFOLIO_DB_NAME = "portfolio_analysis.db"
 REPORT_SCHEMA_VERSION = "portfolio_analysis_report.v1"
+_SCHEMA_LOCK = threading.Lock()
 
 SCHEMA = """
+BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS funding_profile (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     payload_json TEXT NOT NULL,
@@ -72,6 +77,34 @@ CREATE TABLE IF NOT EXISTS daily_brief_reports (
     report_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_daily_brief_reports_as_of ON daily_brief_reports(as_of DESC);
+CREATE TABLE IF NOT EXISTS decision_rule_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    base_id INTEGER REFERENCES decision_rule_versions(id),
+    state TEXT NOT NULL CHECK (state IN ('active', 'pending_effective', 'superseded')),
+    created_at TEXT NOT NULL,
+    effective_at TEXT,
+    reason TEXT NOT NULL,
+    settings_json TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_decision_one_active
+    ON decision_rule_versions(state) WHERE state = 'active';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_decision_one_pending
+    ON decision_rule_versions(state) WHERE state = 'pending_effective';
+CREATE TABLE IF NOT EXISTS decision_reports (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    as_of TEXT NOT NULL,
+    valid_until TEXT NOT NULL,
+    rule_version_id INTEGER REFERENCES decision_rule_versions(id),
+    status TEXT NOT NULL,
+    report_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS decision_cooling_off (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    trigger_date TEXT NOT NULL,
+    until_date TEXT NOT NULL
+);
+COMMIT;
 """
 
 
@@ -98,6 +131,30 @@ def _encode(value: object) -> str:
 def _sha256_json(value: object) -> str:
     encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _decision_tables(conn: sqlite3.Connection) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'decision_rule_versions'"
+    ).fetchone() is not None
+
+
+def _rule_version(conn: sqlite3.Connection, state: str) -> dict[str, Any] | None:
+    if not _decision_tables(conn):
+        return None
+    row = conn.execute("SELECT * FROM decision_rule_versions WHERE state = ?", (state,)).fetchone()
+    if row is None:
+        return None
+    version = dict(row)
+    version["settings"] = json.loads(version.pop("settings_json"))
+    return version
+
+
+def _decorate_decision(report: dict[str, Any], version: dict[str, Any] | None, now: datetime) -> dict[str, Any]:
+    changed = report["rule_version_id"] != (version["id"] if version else None)
+    expired_time = now >= datetime.fromisoformat(report["valid_until"])
+    return {**report, "expired": changed or expired_time,
+            "expired_reason": "生效规则版本已更新" if changed else "建议已过有效期" if expired_time else None}
 
 
 def resolve_portfolio_db_path(
@@ -190,6 +247,7 @@ class PortfolioAnalysisService:
         self.clock = clock
         self.timeout = timeout
         self._lock = threading.Lock()
+        self.read_cached_dossiers: Callable[[list[str]], dict[str, dict[str, Any]]] | None = None
         # 严格延迟创建：__init__ 不创建 portfolio_analysis.db
 
     def _connect_readonly_if_exists(self) -> sqlite3.Connection | None:
@@ -205,9 +263,11 @@ class PortfolioAnalysisService:
         conn = sqlite3.connect(self.portfolio_db_path, isolation_level=None)
         try:
             conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA foreign_keys=ON")
-            conn.executescript(SCHEMA)
+            with _SCHEMA_LOCK:
+                # Serialise first-open conversion to WAL across service instances.
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.executescript(SCHEMA)
         except Exception:
             conn.close()
             raise
@@ -218,28 +278,23 @@ class PortfolioAnalysisService:
         if conn is None:
             return empty_profile_payload()
         with contextlib.closing(conn):
-            row = conn.execute("SELECT payload_json, updated_at FROM funding_profile WHERE id = 1").fetchone()
-            if row is None:
-                return empty_profile_payload()
-            data = json.loads(row["payload_json"])
-            raw_events = data.get("cash_events") or []
-            normalized_events = [
-                {
-                    "recurrence": "once",
-                    "day_of_month": None,
-                    "end_date": None,
-                    "included_occurrence_date": None,
-                    **ev,
-                }
-                for ev in raw_events
+            return self._read_profile(conn, _rule_version(conn, "active"))
+
+    @staticmethod
+    def _read_profile(conn: sqlite3.Connection, version: dict[str, Any] | None) -> dict[str, Any]:
+        data = empty_profile_payload()
+        exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'funding_profile'").fetchone()
+        row = conn.execute("SELECT payload_json, updated_at FROM funding_profile WHERE id = 1").fetchone() if exists else None
+        if row is not None:
+            data.update(json.loads(row["payload_json"]))
+            data.update(exists=True, updated_at=row["updated_at"])
+            data["cash_events"] = [
+                {"recurrence": "once", "day_of_month": None, "end_date": None, "included_occurrence_date": None, **ev}
+                for ev in data["cash_events"]
             ]
-            return {
-                **empty_profile_payload(),
-                **data,
-                "cash_events": normalized_events,
-                "exists": True,
-                "updated_at": row["updated_at"],
-            }
+        if version is not None:
+            data.update(cash_floor=version["settings"]["discipline"]["cash_floor"], cash_floor_locked=True)
+        return data
 
     @contextlib.contextmanager
     def _read_daily_briefs(self) -> Iterator[sqlite3.Connection | None]:
@@ -308,6 +363,14 @@ class PortfolioAnalysisService:
         with self._lock, contextlib.closing(self._connect_write()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                version = _rule_version(conn, "active")
+                if version is not None:
+                    floor = version["settings"]["discipline"]["cash_floor"]
+                    if "cash_floor" in payload.model_fields_set and (
+                        payload.cash_floor is None or Decimal(payload.cash_floor) != Decimal(floor)
+                    ):
+                        raise PortfolioConflictError("现金保留线已由生效规则管理，请在规则管理中确认修改")
+                    stored_data["cash_floor"] = floor
                 existing = conn.execute("SELECT updated_at FROM funding_profile WHERE id = 1").fetchone()
                 if existing is not None:
                     if expected is not None and existing["updated_at"] != expected:
@@ -330,9 +393,181 @@ class PortfolioAnalysisService:
         return {
             **empty_profile_payload(),
             **stored_data,
+            "cash_floor_locked": version is not None,
             "exists": True,
             "updated_at": now_text,
         }
+
+    def _cooling_state(self, settings: RuleSettings, now: datetime, *,
+                       snapshot: dict[str, Any] | None = None, conn: sqlite3.Connection | None = None,
+                       persist: bool = False) -> dict[str, Any]:
+        if snapshot is None:
+            snapshot = read_main_db_snapshot(self.main_db_path, now=now, include_decision_history=True)
+        weights = weights_for_nav(snapshot)
+        state = cooling_off(snapshot["decision_nav_history"], weights, now, settings)
+        state["has_holdings"] = bool(weights)
+        if conn is not None and _decision_tables(conn):
+            saved = conn.execute("SELECT trigger_date, until_date FROM decision_cooling_off WHERE id = 1").fetchone()
+            if saved and saved["until_date"] > (state["until"] or ""):
+                until = date.fromisoformat(saved["until_date"])
+                state.update(trigger_date=saved["trigger_date"], until=saved["until_date"],
+                             active=now.date() <= until,
+                             first_confirmation_date=(until + timedelta(days=1)).isoformat())
+            if persist and state["active"]:
+                conn.execute(
+                    """INSERT INTO decision_cooling_off (id, trigger_date, until_date) VALUES (1, ?, ?)
+                       ON CONFLICT(id) DO UPDATE SET trigger_date = excluded.trigger_date,
+                       until_date = excluded.until_date WHERE excluded.until_date > decision_cooling_off.until_date""",
+                    (state["trigger_date"], state["until"]),
+                )
+        return state
+
+    def decision_rules(self) -> dict[str, Any]:
+        conn = self._connect_readonly_if_exists()
+        active = pending = None
+        history: list[dict[str, Any]] = []
+        now = beijing_now(self.clock())
+        state = None
+        if conn is not None:
+            with contextlib.closing(conn):
+                conn.execute("BEGIN")
+                active = _rule_version(conn, "active")
+                pending = _rule_version(conn, "pending_effective")
+                if _decision_tables(conn):
+                    history = [dict(row) for row in conn.execute(
+                        "SELECT id, state, reason, created_at, effective_at FROM decision_rule_versions ORDER BY id DESC"
+                    )]
+                settings = RuleSettings.model_validate(active["settings"]) if active else RuleSettings()
+                state = self._cooling_state(settings, now, conn=conn)
+        return {"defaults": RuleSettings().model_dump(mode="json"), "active": active, "pending": pending,
+                "history": history, "cooling_off": state or self._cooling_state(RuleSettings(), now)}
+
+    def change_decision_rules(self, change: RuleChangeInput) -> int:
+        now = beijing_now(self.clock())
+        with self._lock, contextlib.closing(self._connect_write()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            active = _rule_version(conn, "active")
+            if change.base_version_id != (active["id"] if active else None):
+                raise PortfolioConflictError("生效规则已更新，请重新比较后确认")
+            before = RuleSettings.model_validate(active["settings"]) if active else RuleSettings()
+            if active and before == change.settings:
+                raise ValueError("规则没有变化")
+            discipline_changed = (
+                before.discipline != change.settings.discipline
+                or before.drop_5d_pct != change.settings.drop_5d_pct
+                or before.drawdown_20d_pct != change.settings.drawdown_20d_pct
+                or before.cooling_days != change.settings.cooling_days
+            )
+            if (not active or discipline_changed) and not change.confirm_discipline:
+                raise ValueError("请单独确认纪律和冷静期设置")
+            if (not active or before.strategy != change.settings.strategy) and not change.confirm_review:
+                raise ValueError("请确认本次属于定期复查并已比较新旧策略")
+            state = self._cooling_state(before, now, conn=conn, persist=True)
+            deferred = state["active"] or (active and state["has_holdings"] and not state["coverage_ready"])
+            conn.execute("UPDATE decision_rule_versions SET state = 'superseded' WHERE state = 'pending_effective'")
+            if not deferred:
+                conn.execute("UPDATE decision_rule_versions SET state = 'superseded' WHERE state = 'active'")
+            row = conn.execute(
+                """INSERT INTO decision_rule_versions (base_id, state, created_at, effective_at, reason, settings_json)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (change.base_version_id, "pending_effective" if deferred else "active", _utc_text(now),
+                 None if deferred else _utc_text(now), change.reason, _encode(change.settings.model_dump(mode="json"))),
+            )
+            assert row.lastrowid is not None
+            return row.lastrowid
+
+    def confirm_pending_rules(self, version_id: int) -> None:
+        now = beijing_now(self.clock())
+        with self._lock, contextlib.closing(self._connect_write()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            active = _rule_version(conn, "active")
+            pending = _rule_version(conn, "pending_effective")
+            if active and active["id"] == version_id:
+                return
+            if not pending or pending["id"] != version_id or pending["base_id"] != (active["id"] if active else None):
+                raise PortfolioConflictError("待生效规则已更新，请重新核对")
+            before = RuleSettings.model_validate(active["settings"]) if active else RuleSettings()
+            state = self._cooling_state(before, now, conn=conn, persist=True)
+            if state["active"]:
+                raise PortfolioConflictError(f"冷静期至 {state['until']}，期满后再确认")
+            if active and state["has_holdings"] and not state["coverage_ready"]:
+                raise PortfolioConflictError("官方净值观测不足，冷静期状态待核对")
+            conn.execute("UPDATE decision_rule_versions SET state = 'superseded' WHERE state = 'active'")
+            conn.execute("UPDATE decision_rule_versions SET state = 'active', effective_at = ? WHERE id = ?",
+                         (_utc_text(now), version_id))
+
+    def generate_decision(self, key: str) -> dict[str, Any]:
+        now = beijing_now(self.clock())
+        with self._lock, contextlib.closing(self._connect_write()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            active = _rule_version(conn, "active")
+            existing = conn.execute("SELECT report_json FROM decision_reports WHERE idempotency_key = ?", (key,)).fetchone()
+            if existing:
+                return _decorate_decision(json.loads(existing["report_json"]), active, now)
+            snapshot = read_main_db_snapshot(self.main_db_path, now=now, include_decision_history=True)
+            profile = self._read_profile(conn, active)
+            settings = RuleSettings.model_validate(active["settings"]) if active else None
+            codes = {spec.code for spec in self.catalog.candidates} | {row["code"] for row in holding_rows(snapshot)}
+            codes.update(row["fund_code"] for row in profile["channel_conditions"])
+            codes.update(row["fund_code"] for row in profile["recurring_plans"])
+            dossiers = self._read_public_catalog_dossiers(sorted(codes))
+            bundle = build_public_evidence_bundle(
+                catalog=self.catalog, market_quotes_payload=snapshot["holdings_payload"]["market_quotes"],
+                market_snapshots_by_code=snapshot["market_snapshots_by_code"], metadata_by_code=snapshot["metadata_by_code"],
+                as_of_iso=_utc_text(now), dossiers_by_code=dossiers,
+            )
+            cutoff = datetime.combine(now.date(), CUTOFF_TIME, SHANGHAI)
+            midnight = datetime.combine(now.date() + timedelta(days=1), time.min, SHANGHAI)
+            valid_until = min(now + timedelta(minutes=30), cutoff if now < cutoff else midnight)
+            report = {
+                "id": f"decision_{uuid.uuid4().hex[:16]}",
+                "as_of": now.isoformat(), "valid_until": valid_until.isoformat(),
+                "rule_version_id": active["id"] if active else None,
+                "rule_version_number": active["id"] if active else None,
+                "rule_snapshot": active["settings"] if active else None,
+                "cooling_off_state": self._cooling_state(settings or RuleSettings(), now, snapshot=snapshot,
+                                                         conn=conn, persist=True),
+                **evaluate_decision(rules=settings, profile=profile, snapshot=snapshot,
+                                    public_bundle=bundle, dossiers=dossiers, now=now),
+            }
+            conn.execute(
+                """INSERT INTO decision_reports (id, idempotency_key, as_of, valid_until, rule_version_id, status, report_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (report["id"], key, report["as_of"], report["valid_until"], report["rule_version_id"],
+                 report["status"], _encode(report)),
+            )
+            return _decorate_decision(report, active, now)
+
+    def list_decisions(self) -> list[dict[str, Any]]:
+        conn = self._connect_readonly_if_exists()
+        if conn is None:
+            return []
+        now = beijing_now(self.clock())
+        with contextlib.closing(conn):
+            if not _decision_tables(conn):
+                return []
+            conn.execute("BEGIN")
+            active = _rule_version(conn, "active")
+            rows = conn.execute(
+                """SELECT id, as_of, valid_until, rule_version_id, status
+                   FROM decision_reports ORDER BY rowid DESC LIMIT 20"""
+            )
+            return [_decorate_decision(dict(row), active, now) for row in rows]
+
+    def get_decision(self, report_id: str) -> dict[str, Any]:
+        conn = self._connect_readonly_if_exists()
+        if conn is not None:
+            with contextlib.closing(conn):
+                conn.execute("BEGIN")
+                if _decision_tables(conn):
+                    row = conn.execute("SELECT report_json FROM decision_reports WHERE id = ?", (report_id,)).fetchone()
+                    if row:
+                        return _decorate_decision(
+                            json.loads(row["report_json"]),
+                            _rule_version(conn, "active"),
+                            beijing_now(self.clock()),
+                        )
+        raise PortfolioNotFoundError("找不到这条历史决策")
 
     def list_reports(self, *, limit: int = 30) -> list[dict[str, Any]]:
         conn = self._connect_readonly_if_exists()
@@ -385,16 +620,18 @@ class PortfolioAnalysisService:
             raise PortfolioNotFoundError("未找到组合分析报告")
         return self._decorate_report_row(row, self.clock())
 
-    def _read_public_catalog_dossiers(self) -> dict[str, dict[str, Any]]:
+    def _read_public_catalog_dossiers(self, codes: list[str] | None = None) -> dict[str, dict[str, Any]]:
         """Read-only lookup of cached public dossiers strictly for catalog candidates."""
         try:
+            catalog_codes = codes if codes is not None else [spec.code for spec in self.catalog.candidates]
+            if self.read_cached_dossiers is not None:
+                return self.read_cached_dossiers(catalog_codes)
             from ..fund_dossier import FundDossierStore
 
             store = FundDossierStore(
                 self.main_db_path,
                 portfolio_db_path=self.portfolio_db_path,
             )
-            catalog_codes = [spec.code for spec in self.catalog.candidates]
             return store.get_many(catalog_codes)
         except Exception:
             return {}

@@ -33,6 +33,7 @@ import MarketQuoteStrip from '@/components/MarketQuoteStrip.vue'
 import PortfolioAnalysisPanel from '@/components/PortfolioAnalysisPanel.vue'
 import MarketValue from '@/components/MarketValue.vue'
 import SortableTh from '@/components/SortableTh.vue'
+import TodayDecisionDrawer from '@/components/TodayDecisionDrawer.vue'
 import ValuationSummary from '@/components/ValuationSummary.vue'
 import WorkbenchPageHeader from '@/components/WorkbenchPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
@@ -109,6 +110,7 @@ const statusFilter = ref<ValuationFilter>('all')
 const marketFilterSymbol = ref<string | null>(null)
 const marketDrawerOpen = ref(false)
 const dailyBrief = ref<InstanceType<typeof DailyBriefDrawer> | null>(null)
+const todayDecision = ref<InstanceType<typeof TodayDecisionDrawer> | null>(null)
 const mobileSearchOpen = ref(false)
 
 const selectedFund = ref<HoldingRow | null>(null)
@@ -889,6 +891,13 @@ function closeMobileSearch() {
           <Button
             variant="primary"
             class="min-h-[44px]"
+            @click="todayDecision?.openDecision()"
+          >
+            今天该不该动？
+          </Button>
+          <Button
+            variant="secondary"
+            class="min-h-[44px]"
             :disabled="!funds?.summary.fund_holding_count"
             @click="dailyBrief?.analyze(null)"
           >
@@ -941,18 +950,27 @@ function closeMobileSearch() {
 
     <div class="valuation-mobile-only daily-brief-actions">
       <Button
+        variant="primary"
+        class="whitespace-nowrap"
+        @click="todayDecision?.openDecision()"
+      >
+        今天该不该动？
+      </Button>
+      <Button
         variant="ghost"
         :disabled="!funds?.summary.fund_holding_count"
-        class="daily-brief-actions__primary"
+        class="whitespace-nowrap"
         @click="dailyBrief?.analyze(null)"
       >
         分析今天
       </Button>
       <Button
         variant="ghost"
+        class="whitespace-nowrap"
+        aria-label="历史报告"
         @click="dailyBrief?.openHistory()"
       >
-        历史报告
+        历史
       </Button>
     </div>
 
@@ -1551,6 +1569,7 @@ function closeMobileSearch() {
       ref="dailyBrief"
       :funds="funds?.rows ?? []"
     />
+    <TodayDecisionDrawer ref="todayDecision" />
   </div>
 </template>
 
@@ -1565,11 +1584,6 @@ function closeMobileSearch() {
 
 .daily-brief-actions button {
   min-height: 44px;
-}
-
-.daily-brief-actions__primary {
-  color: var(--text-primary);
-  font-weight: 600;
 }
 
 .funds-status-cell {

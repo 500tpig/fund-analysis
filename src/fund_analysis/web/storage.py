@@ -465,7 +465,10 @@ class LocalStorage:
             (code, nav_date, nav, return_pct, evidence_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(code, nav_date) DO UPDATE SET nav = excluded.nav,
             return_pct = excluded.return_pct, evidence_json = excluded.evidence_json,
-            updated_at = excluded.updated_at""",
+            updated_at = excluded.updated_at
+            WHERE fund_unit_nav_observations.nav IS NOT excluded.nav
+             OR fund_unit_nav_observations.return_pct IS NOT excluded.return_pct
+             OR fund_unit_nav_observations.evidence_json IS NOT excluded.evidence_json""",
             (code, day, str(number(nav)), str(return_pct) if return_pct is not None else None,
              json.dumps(evidence, ensure_ascii=False), now))
 

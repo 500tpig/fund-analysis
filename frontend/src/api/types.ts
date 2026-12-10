@@ -1377,12 +1377,20 @@ export interface PortfolioChannelCondition {
   channel_name: string
   open_for_subscription: boolean
   daily_limit: string | null
+  limit_verified_unlimited?: boolean
   today_used_amount: string
   today_used_included_in_starting_cash: boolean
   min_purchase_amount: string | null
   purchase_fee_rate: string | null
   redemption_fee_rate: string | null
   sellable_shares: string | null
+  zero_fee_sellable_shares?: string | null
+  shares_fee_age_status?: 'unknown' | 'verified_zero_fee' | 'holding_under_7d' | 'fee_tier_nonzero'
+  earliest_zero_fee_date?: string | null
+  in_transit_buy_amount?: string
+  last_batch_status?: 'none' | 'in_transit' | 'confirmed'
+  last_batch_confirmed_date?: string | null
+  confirmed_batch_count?: number
   estimated_unit_nav: string | null
   redemption_settlement_note: string | null
   closed_dates: string[]
@@ -1406,6 +1414,7 @@ export interface PortfolioActionIntent {
 }
 
 export interface PortfolioFundingProfile {
+  cash_floor_locked?: boolean
   exists: boolean
   starting_cash: string | null
   cash_verified_at: string | null
@@ -2302,3 +2311,102 @@ export interface FundDossiersSyncResponse {
   cached_codes: string[]
   failures: { code: string; error: string }[]
 }
+
+export interface DecisionCoolingOff {
+  active: boolean
+  until: string | null
+  first_confirmation_date: string | null
+  coverage_ready: boolean
+  has_holdings: boolean
+}
+
+export interface DecisionRuleSettings {
+  discipline: Record<'cash_floor' | 'single_pct' | 'tech_qdii_pct' | 'qdii_pct' | 'cn_equity_pct' | 'hk_theme_pct' | 'one_time_budget' | 'monthly_budget', string>
+  strategy: Record<'trial_budget' | 'batch_target' | 'batch_min' | 'monthly_recurring' | 'recurring_daily' | 'monthly_extra', string> & {
+    batch_gap: number
+    allow_cn_buy: boolean
+    targets: Record<string, [string, string]>
+  }
+  drop_5d_pct: string
+  drawdown_20d_pct: string
+  cooling_days: number
+}
+
+export interface DecisionRuleHistory {
+  id: number
+  state: 'active' | 'pending_effective' | 'superseded'
+  reason: string
+  created_at: string
+  effective_at: string | null
+}
+
+export interface DecisionRuleVersion extends DecisionRuleHistory {
+  settings: DecisionRuleSettings
+}
+
+export interface DecisionRuleState {
+  defaults: DecisionRuleSettings
+  active: DecisionRuleVersion | null
+  pending: DecisionRuleVersion | null
+  history: DecisionRuleHistory[]
+  cooling_off: DecisionCoolingOff
+}
+
+export interface DecisionRuleChange {
+  settings: DecisionRuleSettings
+  reason: string
+  base_version_id: number | null
+  confirm_discipline: boolean
+  confirm_review: boolean
+}
+
+export interface DecisionCandidate {
+  status: 'action' | 'wait' | 'missing_data'
+  kind: string
+  reason: string
+  review_date: string
+  fund_code: string | null
+  fund_name: string | null
+  share_class?: string | null
+  codes?: string[]
+  amount?: string
+  shares?: string
+  recurring_note?: string | null
+  fee?: string | null
+  net?: string | null
+  limits?: Record<string, string | null>
+  timing?: {
+    payment_deduction_date?: string | null
+    effective_trade_date?: string | null
+    submit_deadline?: string | null
+    estimated_confirm_date?: string | null
+    estimated_confirm_note?: string | null
+    estimated_arrival_note?: string | null
+  }
+  comparison?: DossierPeerComparison
+  after_over_limit?: string[]
+}
+
+export interface DecisionReport {
+  id: string
+  as_of: string
+  valid_until: string
+  expired: boolean
+  expired_reason: string | null
+  rule_version_number: number | null
+  cooling_off_state: DecisionCoolingOff
+  status: DecisionCandidate['status']
+  primary: DecisionCandidate
+  companion: DecisionCandidate | null
+  candidates: DecisionCandidate[]
+  cash: PortfolioCashLedger
+  comparisons: Record<string, PortfolioScenarioItem>
+  holdings: { code: string; name: string; nav_date: string | null; amount: string | number | null; direction: string }[]
+  allocation: { total: string; pending: string; directions: Record<string, string> }
+  markets: PortfolioMarketSection[]
+  market_links: { code: string; symbol: string; name: string; trade_date: string; quoted_at: string; reason: string }[]
+  evidence: Record<string, PortfolioEvidenceItem>
+  answers: Record<'salary' | 'alternative' | 'partial', string>
+}
+
+export type DecisionReportSummary = Pick<DecisionReport, 'id' | 'as_of' | 'expired' | 'status'>

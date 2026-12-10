@@ -474,7 +474,8 @@ def evaluate_portfolio_plan(
 
             daily_limit = _d(ch.get("daily_limit")) if ch else None
             limit_source = "支付宝核对"
-            if daily_limit is None and pub_spec and pub_spec.get("public_daily_limit_amount"):
+            if (daily_limit is None and not (ch or {}).get("limit_verified_unlimited")
+                    and pub_spec and pub_spec.get("public_daily_limit_amount")):
                 daily_limit = _d(pub_spec["public_daily_limit_amount"])
                 limit_source = "公开公告参考（需核对支付宝页）"
             channel_remaining = max(ZERO, daily_limit - occupied_today) if daily_limit is not None else None
@@ -494,10 +495,13 @@ def evaluate_portfolio_plan(
                 (holding_row and str(holding_row.get("valuation_market") or "").upper() in {"US", "HK", "GLOBAL"})
                 or (pub_spec and pub_spec.get("market_group") in {"us_equity", "hk_equity", "global_qdii"})
             )
+            if "is_qdii" in intent:
+                is_qdii = intent["is_qdii"]
 
             buy_cash_allowable = remaining_cash_allowable
             replacement_recurring = None
-            if cash_ready and budget_source == "recurring_switch" and open_for_sub and first_trade_info["is_today"]:
+            if (cash_ready and (budget_source == "recurring_switch" or intent.get("replace_recurring_today"))
+                    and open_for_sub and first_trade_info["is_today"]):
                 retained = [
                     f for f in adjusted_recurring_flows
                     if not (f.day == first_trade_day and f.fund_code == fcode)
@@ -835,6 +839,8 @@ def evaluate_portfolio_plan(
                 (holding_row and str(holding_row.get("valuation_market") or "").upper() in {"US", "HK", "GLOBAL"})
                 or (pub_spec and pub_spec.get("market_group") in {"us_equity", "hk_equity", "global_qdii"})
             )
+            if "is_qdii" in intent:
+                sell_is_qdii = intent["is_qdii"]
             sell_trade_info = resolve_first_valid_trade_day(
                 local_now, closed_dates=set((ch or {}).get("closed_dates") or [])
             )

@@ -1193,6 +1193,7 @@ def create_app(
             dossier_store,
             FundDossierFetcher(fund_searcher=web_app.state.fund_searcher),
         )
+    resolved_portfolio_service.read_cached_dossiers = web_app.state.dossier_service.store.get_many
     web_app.state.holdings_recognizer = holdings_recognizer or StructuredHoldingsRecognizer()
     web_app.state.refresh_lock = threading.Lock()
     web_app.state.last_refresh_result = None

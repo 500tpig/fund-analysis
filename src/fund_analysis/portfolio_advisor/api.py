@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from .decision_rules import RuleChangeInput
 from .models import FundingProfileInput, GenerateReportInput
 from .service import (
     PortfolioAnalysisService,
@@ -104,5 +105,47 @@ def generate_daily_brief(
 def get_daily_brief(request: Request, report_id: str):
     try:
         return _service(request).get_daily_brief(report_id)
+    except PortfolioNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/decision/rules")
+def get_decision_rules(request: Request):
+    return _service(request).decision_rules()
+
+
+@router.post("/decision/rules")
+def change_decision_rules(request: Request, payload: RuleChangeInput):
+    try:
+        return {"id": _service(request).change_decision_rules(payload)}
+    except PortfolioConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/decision/rules/{version_id}/confirm")
+def confirm_decision_rules(request: Request, version_id: int):
+    try:
+        _service(request).confirm_pending_rules(version_id)
+        return {"id": version_id}
+    except PortfolioConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/decision/reports")
+def list_decisions(request: Request):
+    return {"items": _service(request).list_decisions()}
+
+
+@router.post("/decision/reports")
+def generate_decision(request: Request, key: IdempotencyKey):
+    return _service(request).generate_decision(key)
+
+
+@router.get("/decision/reports/{report_id}")
+def get_decision(request: Request, report_id: str):
+    try:
+        return _service(request).get_decision(report_id)
     except PortfolioNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

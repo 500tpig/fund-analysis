@@ -1,6 +1,10 @@
 import type {
   DailyBriefReport,
   DailyBriefSummary,
+  DecisionReport,
+  DecisionReportSummary,
+  DecisionRuleChange,
+  DecisionRuleState,
   DossierPeerComparison,
   FundDossierResponse,
   FundDossiersSyncResponse,
@@ -381,4 +385,37 @@ export function generateDailyBrief(
 
 export function fetchDailyBrief(id: string): Promise<DailyBriefReport> {
   return requestJson(`${dailyBriefReportsPath}/${encodeURIComponent(id)}`)
+}
+
+const decisionPath = `${portfolioAnalysisPath}/decision`
+
+export function generateDecision(key: string): Promise<DecisionReport> {
+  return requestJson(`${decisionPath}/reports`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+  })
+}
+
+export function fetchDecisions(): Promise<{ items: DecisionReportSummary[] }> {
+  return requestJson(`${decisionPath}/reports`)
+}
+
+export function fetchDecision(id: string): Promise<DecisionReport> {
+  return requestJson(`${decisionPath}/reports/${encodeURIComponent(id)}`)
+}
+
+export function fetchDecisionRules(): Promise<DecisionRuleState> {
+  return requestJson(`${decisionPath}/rules`)
+}
+
+export function saveDecisionRules(payload: DecisionRuleChange): Promise<{ id: number }> {
+  return requestJson(`${decisionPath}/rules`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export function confirmDecisionRules(version: number): Promise<{ id: number }> {
+  return requestJson(`${decisionPath}/rules/${version}/confirm`, { method: 'POST' })
 }

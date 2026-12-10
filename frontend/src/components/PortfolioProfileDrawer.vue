@@ -97,6 +97,14 @@ function hydrate(source: PortfolioFundingProfile | null) {
     })),
     recurring_plans: source.recurring_plans.map(item => ({ ...item })),
     channel_conditions: source.channel_conditions.map(item => ({
+      limit_verified_unlimited: false,
+      zero_fee_sellable_shares: null,
+      shares_fee_age_status: 'unknown' as const,
+      earliest_zero_fee_date: null,
+      in_transit_buy_amount: '0.00',
+      last_batch_status: 'none' as const,
+      last_batch_confirmed_date: null,
+      confirmed_batch_count: 0,
       ...item,
       closed_dates: [...item.closed_dates],
     })),
@@ -200,18 +208,32 @@ function addChannelCondition() {
     channel_name: '支付宝',
     open_for_subscription: true,
     daily_limit: null,
+    limit_verified_unlimited: false,
     today_used_amount: '0.00',
     today_used_included_in_starting_cash: true,
     min_purchase_amount: null,
     purchase_fee_rate: null,
     redemption_fee_rate: null,
     sellable_shares: null,
+    zero_fee_sellable_shares: null,
+    shares_fee_age_status: 'unknown',
+    earliest_zero_fee_date: null,
+    in_transit_buy_amount: '0.00',
+    last_batch_status: 'none',
+    last_batch_confirmed_date: null,
+    confirmed_batch_count: 0,
     estimated_unit_nav: null,
     redemption_settlement_note: null,
     closed_dates: [],
     verified_at: null,
     note: null,
   })
+}
+
+function handleUnlimitedToggle(item: PortfolioChannelCondition) {
+  if (item.limit_verified_unlimited) {
+    item.daily_limit = null
+  }
 }
 
 function removeChannelCondition(index: number) {
@@ -295,12 +317,20 @@ async function submit() {
         fund_code: item.fund_code.trim(),
         share_class: opt(item.share_class),
         channel_name: item.channel_name.trim() || '支付宝',
-        daily_limit: opt(item.daily_limit),
+        limit_verified_unlimited: Boolean(item.limit_verified_unlimited),
+        daily_limit: item.limit_verified_unlimited ? null : opt(item.daily_limit),
         today_used_amount: opt(item.today_used_amount) ?? '0.00',
+        in_transit_buy_amount: opt(item.in_transit_buy_amount) ?? '0.00',
         min_purchase_amount: opt(item.min_purchase_amount),
         purchase_fee_rate: opt(item.purchase_fee_rate),
         redemption_fee_rate: opt(item.redemption_fee_rate),
         sellable_shares: opt(item.sellable_shares),
+        zero_fee_sellable_shares: opt(item.zero_fee_sellable_shares),
+        shares_fee_age_status: item.shares_fee_age_status ?? 'unknown',
+        earliest_zero_fee_date: opt(item.earliest_zero_fee_date),
+        last_batch_status: item.last_batch_status ?? 'none',
+        last_batch_confirmed_date: opt(item.last_batch_confirmed_date),
+        confirmed_batch_count: Math.max(0, Math.trunc(Number(item.confirmed_batch_count) || 0)),
         estimated_unit_nav: opt(item.estimated_unit_nav),
         redemption_settlement_note: opt(item.redemption_settlement_note),
         verified_at: opt(item.verified_at),
@@ -395,9 +425,10 @@ const sectionTabs = [
           </label>
           <label class="pf-field">
             <span>现金底线（元）</span>
-            <small>任何时点不可跌破的安全保留线</small>
+            <small>{{ profile?.cash_floor_locked ? '由生效规则管理' : '任何时点不可跌破的安全保留线' }}</small>
             <input
               v-model="form.cash_floor"
+              :readonly="!!profile?.cash_floor_locked"
               inputmode="decimal"
               pattern="^[0-9]+(\.[0-9]{1,2})?$"
               placeholder="例如 10000.00"
@@ -875,8 +906,9 @@ const sectionTabs = [
               <span>当日限额（元）</span>
               <input
                 :value="item.daily_limit ?? ''"
+                :disabled="Boolean(item.limit_verified_unlimited)"
                 inputmode="decimal"
-                placeholder="例如 100.00"
+                :placeholder="item.limit_verified_unlimited ? '已勾选不限购' : '例如 100.00'"
                 @input="item.daily_limit = ($event.target as HTMLInputElement).value || null"
               >
             </label>
@@ -940,6 +972,91 @@ const sectionTabs = [
             >
             <span>当日已占额度已反映在起点现金中</span>
           </label>
+          <details class="space-y-3">
+            <summary class="min-h-[44px] content-center cursor-pointer">
+              今日决策核对条件
+            </summary>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <label class="pf-field">
+                <span>支付宝核对日期</span>
+                <input
+                  v-model="item.verified_at"
+                  placeholder="YYYY-MM-DD"
+                >
+              </label>
+              <label class="pf-field">
+                <span>份额类别</span>
+                <input
+                  v-model="item.share_class"
+                  placeholder="例如人民币 C"
+                >
+              </label>
+              <label class="pf-check"><input
+                v-model="item.open_for_subscription"
+                type="checkbox"
+              >当前可申购</label>
+              <label class="pf-check"><input
+                v-model="item.limit_verified_unlimited"
+                type="checkbox"
+                @change="handleUnlimitedToggle(item)"
+              >已核对不限购</label>
+              <label class="pf-field">
+                <span>已核对零费且满 7 天的可卖份额</span>
+                <input
+                  v-model="item.zero_fee_sellable_shares"
+                  inputmode="decimal"
+                >
+              </label>
+              <label class="pf-field">
+                <span>批次费龄</span>
+                <select v-model="item.shares_fee_age_status">
+                  <option value="unknown">待核对</option>
+                  <option value="verified_zero_fee">满 7 天且零费</option>
+                  <option value="holding_under_7d">未满 7 天</option>
+                  <option value="fee_tier_nonzero">仍在收费期</option>
+                </select>
+              </label>
+              <label class="pf-field">
+                <span>最早零费复核日</span>
+                <input
+                  v-model="item.earliest_zero_fee_date"
+                  type="date"
+                >
+              </label>
+              <label class="pf-field">
+                <span>已受理且尚未计入持仓的申购额（元）</span>
+                <small>在途金额与一次性已用预算分开填，确认后更新两处。</small>
+                <input
+                  v-model="item.in_transit_buy_amount"
+                  inputmode="decimal"
+                >
+              </label>
+              <label class="pf-field">
+                <span>最近大额批状态</span>
+                <select v-model="item.last_batch_status">
+                  <option value="none">暂无</option>
+                  <option value="in_transit">受理待确认</option>
+                  <option value="confirmed">已确认</option>
+                </select>
+              </label>
+              <label class="pf-field">
+                <span>最近大额批确认日</span>
+                <input
+                  v-model="item.last_batch_confirmed_date"
+                  type="date"
+                >
+              </label>
+              <label class="pf-field">
+                <span>在本阶段已确认的大额批数</span>
+                <input
+                  v-model.number="item.confirmed_batch_count"
+                  type="number"
+                  min="0"
+                  step="1"
+                >
+              </label>
+            </div>
+          </details>
         </div>
       </section>
 
