@@ -178,6 +178,147 @@ class TradeReconciliationTest(unittest.TestCase):
             self.assertIsNone(row["voucher_ref"])
             self.assertEqual(LocalStorage(path).personal_operations(), [row])
 
+    def test_reconciliation_edge_cases_do_not_drop_outflow_or_forge_channel(self):
+        profile = {
+            **empty_profile_payload(),
+            "operations_start_on": "2026-12-01",
+            "cash_verified_at": "2026-12-04",
+            "cash_events": [{
+                "id": "ev-settled", "label": "已入起点赎回", "direction": "inflow",
+                "category": "pending_redemption", "status": "pending_arrival",
+                "amount": "500.00", "event_date": "2026-12-03", "fund_code": "008401",
+                "included_in_starting_cash": True,
+            }],
+            "recurring_plans": [{
+                "id": "plan-1", "fund_code": "008401", "fund_name": "测试基",
+                "amount": "300.00", "frequency": "daily_trading", "status": "active",
+                "today_occupied_amount": "200.00", "today_included_in_starting_cash": False,
+            }],
+            "channel_conditions": [{
+                "fund_code": "008401", "verified_at": "2026-12-04",
+                "today_used_amount": "600.00", "today_used_included_in_starting_cash": False,
+                "in_transit_buy_amount": "0.00",
+            }],
+        }
+        ops = [
+            {
+                **BUY, "id": 10, "applied_on": "2026-12-04", "confirmed_on": "2026-12-04",
+                "paid_amount": "100.00", "budget_source": "recurring", "recurring_plan_id": "plan-1",
+                "cash_in_starting_balance": False, "channel_usage_included": True,
+                "voucher_ref": "REC-10",
+            },
+            {
+                **BUY, "id": 11, "code": "096001", "applied_on": "2026-12-02", "confirmed_on": "2026-12-03",
+                "paid_amount": "1000.00", "budget_source": "one_time", "voucher_ref": "UNREG-11",
+            },
+            {
+                "id": 12, "code": "008401", "name": "测试基", "side": "sell",
+                "applied_on": "2026-12-01", "confirmed_on": "2026-12-02", "received_on": None,
+                "redemption_gross": "500.00", "fee": "0.00", "voucher_ref": "SELL-12",
+                "cash_event_id": "ev-settled",
+            },
+            {
+                "id": 13, "code": "008401", "name": "测试基", "side": "sell",
+                "applied_on": "2026-12-03", "confirmed_on": None, "received_on": "2026-12-04",
+                "received_amount": "300.00", "voucher_ref": "SELL-13",
+            },
+        ]
+        settled = reconcile_funding(profile, ops, date(2026, 12, 4))
+        # 定投原 200 未含起点，凭证只覆盖 100，计划只应跳过 100（余量 200 仍按计划扣款）
+        self.assertEqual(settled["recurring_plans"][0]["today_occupied_amount"], "100.00")
+        # 渠道手填 600 未含起点，减去凭证 100 与定投占额 200 后，应为残余 300 生成补扣事件
+        residual = [ev for ev in settled["cash_events"] if ev["id"] == "channel-journal-008401"]
+        self.assertEqual(len(residual), 1)
+        self.assertEqual(residual[0]["amount"], "300.00")
+        # 未登记渠道 096001 不应被注入 channel_conditions，而应计入 reconciled_batches
+        self.assertEqual([ch["fund_code"] for ch in settled["channel_conditions"]], ["008401"])
+        self.assertEqual(settled["reconciled_batches"][0]["fund_code"], "096001")
+        # 已入起点赎回缺到账日、以及接账日后漏填确认日的卖出均应触发 gaps
+        self.assertTrue(any("已含在起点现金中" in g for g in settled["reconciliation_gaps"]))
+        self.assertTrue(any("#13" in g for g in settled["reconciliation_gaps"]))
+
+    def test_tracking_revalues_opening_offsets_cash_event_and_fetches_stale_code(self):
+        report = {
+            "id": "decision_0000000000000001",
+            "as_of": "2026-12-02T14:00:00+08:00",
+            "primary": {"status": "wait", "kind": "hold", "reason": "观望"},
+            "cash": {
+                "scenarios": {
+                    "normal": {
+                        "min_balance": "8000.00",
+                        "daily": [{
+                            "date": "2026-12-02",
+                            "intraday_min_balance": "8000.00",
+                            "events": [{
+                                "event_id": "pending-buy-1", "category": "pending_purchase",
+                                "direction": "outflow", "amount": "2000.00",
+                            }],
+                        }],
+                    },
+                },
+            },
+            "tracking_basis": {
+                "starting_cash": "10000.00",
+                "positions": [{"code": "008401", "amount": "10000.00", "shares": "5000.0000", "nav_date": "2026-11-30"}],
+                "journal_ids": [],
+            },
+        }
+        op = {**BUY, "id": 20, "cash_event_id": "pending-buy-1", "execution": "different", "reason": "独立买入"}
+        outcome = build_tracking(
+            report=report, action="primary", operations=[op], today="2026-12-04",
+            load_history=lambda codes, start, end: {
+                "008401": [
+                    {"FSRQ": "2026-11-28", "DWJZ": "1.8", "FHSP": "分红"},
+                    {"FSRQ": "2026-11-30", "DWJZ": "2.0"},
+                    nav(2, "2.2"), nav(3, "2.2"), nav(4, "2.2"),
+                ],
+            },
+        )
+        # 11-28 历史分红不应截断 12-02~12-04 观察期；11-30 到 12-02 决策前涨跌不应串入 hold 收益
+        self.assertEqual(outcome["through_date"], "2026-12-04")
+        self.assertEqual(outcome["results"]["hold"]["profit"], "0.00")
+        # 关联的 pending-buy-1 (2000) 已在 daily 中扣过，actual 最低现金不应重复再扣 2000
+        self.assertEqual(outcome["cash_minimum"]["actual"], "8000.00")
+
+        # 买入超出现金起点时应报告 gap 而非算负现金收益
+        overspend = {**BUY, "id": 21, "paid_amount": "12000.00", "confirmed_nav": "2.2", "shares": "5000.0000",
+                     "execution": "different", "reason": "超额买入"}
+        bad = build_tracking(
+            report=report, action="primary", operations=[overspend], today="2026-12-04",
+            load_history=lambda codes, start, end: {"008401": [nav(2, "2.2"), nav(3, "2.2")]},
+        )
+        self.assertNotIn("actual", bad["results"])
+        self.assertTrue(any("超出快照期初现金" in g for g in bad["gaps"]))
+
+    def test_validation_and_put_side_switch(self):
+        f = self.fixture
+        # 无凭证号时也应拒绝日期倒置
+        bad_dates = {
+            "confirmed": True, "code": "008401", "name": "测试基", "side": "buy",
+            "applied_on": "2026-12-04", "confirmed_on": "2026-12-02", "paid_amount": "100.00",
+        }
+        self.assertEqual(f.client.post(JOURNAL, json=bad_dates).status_code, 422)
+        # 卖出到账净额大于赎回毛额（即使无手续费）应被拒绝
+        bad_sell = {
+            "confirmed": True, "code": "008401", "name": "测试基", "side": "sell",
+            "redemption_gross": "800.00", "received_amount": "900.00",
+        }
+        self.assertEqual(f.client.post(JOURNAL, json=bad_sell).status_code, 422)
+        # PUT 局部改买卖方向不应因回填旧买入专属字段触发 422
+        created = f.client.post(JOURNAL, json={
+            "confirmed": True, "code": "008401", "name": "测试基", "side": "buy",
+            "applied_on": "2026-12-02", "paid_amount": "1000.00",
+            "requested_amount": "1000.00", "budget_source": "one_time",
+        })
+        self.assertEqual(created.status_code, 201, created.text)
+        [saved] = f.client.get(JOURNAL).json()["items"]
+        switched = f.client.put(f"{JOURNAL}/{saved['id']}", json={
+            "confirmed": True, "code": "008401", "name": "测试基", "side": "sell",
+            "applied_on": "2026-12-02", "received_amount": "900.00",
+            "expected_updated_at": saved["updated_at"],
+        })
+        self.assertEqual(switched.status_code, 200, switched.text)
+
 
 if __name__ == "__main__":
     unittest.main()

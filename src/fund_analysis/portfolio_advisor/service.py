@@ -601,7 +601,14 @@ class PortfolioAnalysisService:
                 raise PortfolioNotFoundError("找不到这条建议的操作")
             if operation_id is None:
                 records = read_tracking_records(self.main_db_path, decision_id=report_id, action=action)
-        today = beijing_now(self.clock()).date().isoformat()
+        today_date = beijing_now(self.clock()).date()
+        today = today_date.isoformat()
+        expected_latest = today_date - timedelta(days=1)
+        for offset in range(1, 10):
+            candidate = today_date - timedelta(days=offset)
+            if safe_is_trading_day(CALENDAR_CN_STOCK, candidate) is True:
+                expected_latest = candidate
+                break
         required: dict[str, set[str]] = {}
         for row in records:
             if day := row.get("nav_date"):
@@ -613,16 +620,29 @@ class PortfolioAnalysisService:
 
         def load_history(codes, start, end):
             histories = read_tracking_nav(self.main_db_path, codes, start, end)
-            for code in sorted(required.keys() & codes):
-                # 未持有的候选不会进入常规持仓采集，查阅时使用现有官方历史净值入口。
-                if histories[code] and required[code] <= {row["FSRQ"] for row in histories[code]}:
+            latest_local = max((row["FSRQ"] for rows in histories.values() for row in rows), default="")
+            target_latest = min(end, max(latest_local, expected_latest.isoformat()))
+            for code in sorted(codes):
+                local_rows = histories.get(code) or []
+                local_dates = {row["FSRQ"] for row in local_rows}
+                local_max = max(local_dates, default="")
+                needs_fetch = (
+                    not local_rows
+                    or bool(required.get(code, set()) - local_dates)
+                    or (target_latest and local_max < target_latest)
+                )
+                if not needs_fetch:
                     continue
                 try:
                     public_rows = fetch_nav(code, start, end)
                 except (FundDataFetchError, KeyError, TypeError, ValueError):
                     continue
                 if public_rows:
-                    histories[code] = public_rows
+                    merged = {row["FSRQ"]: row for row in local_rows}
+                    for row in public_rows:
+                        if row.get("FSRQ"):
+                            merged[row["FSRQ"]] = row
+                    histories[code] = [merged[day] for day in sorted(merged)]
             return histories
 
         return build_tracking(report=report, action=action, operations=records, today=today, load_history=load_history)

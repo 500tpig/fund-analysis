@@ -30,6 +30,7 @@ def _actual_cash_min(daily, operations, snapshot_ids):
         return None
     paid, received = defaultdict(Decimal), defaultdict(Decimal)
     recurring = defaultdict(Decimal)
+    replaced_events = {row["cash_event_id"] for row in operations if row.get("cash_event_id")}
     for row in operations:
         if row["id"] in snapshot_ids:
             return None
@@ -53,10 +54,20 @@ def _actual_cash_min(daily, operations, snapshot_ids):
         day = row["date"]
         replacement = sum((min(d_val(event["amount"]) or ZERO, recurring[(day, event["event_id"])])
                            for event in row["events"] if event["category"] == "recurring" and event.get("event_id")), ZERO)
-        offset += replacement - paid[day]
+        replaced_outflow = sum(
+            (d_val(event["amount"]) or ZERO for event in row["events"]
+             if event.get("event_id") in replaced_events and event.get("direction") == "outflow"),
+            ZERO,
+        )
+        replaced_inflow = sum(
+            (d_val(event["amount"]) or ZERO for event in row["events"]
+             if event.get("event_id") in replaced_events and event.get("direction") == "inflow"),
+            ZERO,
+        )
+        offset += replacement + replaced_outflow - paid[day]
         low = Decimal(row["intraday_min_balance"]) + offset
         minimum = low if minimum is None else min(minimum, low)
-        offset += received[day]
+        offset += received[day] - replaced_inflow
     return money_str(minimum)
 
 
@@ -149,10 +160,14 @@ def build_tracking(*, report, action, operations, today: str, load_history: Call
         codes.add(proposed[1])
     if not codes:
         return result
-    starts = [first_day, *(item["nav_date"] for item in positions if item.get("nav_date"))]
+    starts = [first_day, *(item["nav_date"] for item in positions if item.get("nav_date") and not d_val(item.get("shares")))]
     if any(not item.get("nav_date") and not d_val(item.get("shares")) for item in positions):
         gaps.append("部分期初持仓缺官方净值基准和份额")
         return result
+    code_needed_start: dict[str, str] = {code: first_day for code in codes}
+    for item in positions:
+        if item.get("nav_date") and not d_val(item.get("shares")):
+            code_needed_start[item["code"]] = min(code_needed_start[item["code"]], item["nav_date"])
     history = load_history(codes, min(starts), today)
     trade_days = defaultdict(set)
     if proposed:
@@ -168,9 +183,17 @@ def build_tracking(*, report, action, operations, today: str, load_history: Call
         if not rows:
             gaps.append(f"{code} 官方净值尚未可得")
             continue
-        anchor = rows[0]
+        needed_from = code_needed_start[code]
+        anchor_idx = 0
+        for idx, row in enumerate(rows):
+            if row["FSRQ"] <= needed_from:
+                anchor_idx = idx
+            else:
+                break
+        scoped_rows = rows[anchor_idx:]
+        anchor = scoped_rows[0]
         verified, reason = calculate_nav_updates(
-            {"nav_date": anchor["FSRQ"], "nav": anchor["DWJZ"], "amount": "1", "holding_profit": None}, rows
+            {"nav_date": anchor["FSRQ"], "nav": anchor["DWJZ"], "amount": "1", "holding_profit": None}, scoped_rows
         )
         prices[code] = {anchor["FSRQ"]: Decimal(str(anchor["DWJZ"])),
                         **{item["nav_date"]: Decimal(item["nav"]) for item in verified}}
@@ -182,7 +205,7 @@ def build_tracking(*, report, action, operations, today: str, load_history: Call
         return result
 
     units = defaultdict(Decimal)
-    opening = starting_cash
+    opening_fallback = starting_cash
     for item in positions:
         amount = Decimal(str(item["amount"]))
         nav = prices[item["code"]].get(item.get("nav_date"))
@@ -191,9 +214,7 @@ def build_tracking(*, report, action, operations, today: str, load_history: Call
             gaps.append(f"{item['code']} 期初份额无法复算")
             return result
         units[item["code"]] += shares
-        opening += amount
-    if opening <= ZERO:
-        return result
+        opening_fallback += amount
 
     suggested_ready = bool(selected and selected.get("status") == "wait")
     suggested = []
@@ -227,6 +248,19 @@ def build_tracking(*, report, action, operations, today: str, load_history: Call
         dates = list(values)
         indices = (bisect_right(dates, day) - 1 for day in days)
         prices_at[code] = dict(zip(days, (values[dates[index]] if index >= 0 else None for index in indices)))
+
+    # 统一按观察期首日价格重估期初组合市值，避免决策日前延迟净值涨跌串入跟踪收益。
+    start_day = days[0]
+    if report and all(prices_at[code][start_day] is not None for code, count in units.items() if count):
+        opening = starting_cash + sum(
+            (count * prices_at[code][start_day] for code, count in units.items() if count),
+            ZERO,
+        )
+    else:
+        opening = opening_fallback
+    if opening <= ZERO:
+        return result
+
     for name, trades in cases.items():
         case_units = units.copy()
         case_cash = starting_cash
@@ -234,12 +268,17 @@ def build_tracking(*, report, action, operations, today: str, load_history: Call
         remaining = iter(sorted(trades))
         trade = next(remaining, None)
         valid = True
+        cash_shortage = False
         for day in days:
             while trade and trade[0] <= day:
                 _, code, change, cash_change, _ = trade
                 case_units[code] += change
                 case_cash += cash_change
                 trade = next(remaining, None)
+            if case_cash < ZERO:
+                valid = False
+                cash_shortage = True
+                break
             if any(count < ZERO or (count and prices_at[code][day] is None) for code, count in case_units.items()):
                 valid = False
                 break
@@ -247,7 +286,7 @@ def build_tracking(*, report, action, operations, today: str, load_history: Call
             peak = max(peak, equity)
             drawdown = max(drawdown, (peak - equity) / peak)
         if not valid:
-            gaps.append("成交份额或起始净值超出快照可复算范围")
+            gaps.append("实际买入金额超出快照期初现金，无法复算组合收益" if cash_shortage else "成交份额或起始净值超出快照可复算范围")
             continue
         result["results"][name] = {"profit": money_str(equity - opening),
                                     "return_pct": money_str(100 * (equity / opening - 1)),

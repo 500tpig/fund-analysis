@@ -232,7 +232,10 @@ def evaluate_decision(
     profile_budget = d_val(profile.get("one_time_budget"))
     one_time_limit = min(discipline.one_time_budget, profile_budget) if profile_budget is not None else discipline.one_time_budget
     trial_limit = min(one_time_limit, strategy.trial_budget)
+    profile_monthly = d_val(profile.get("monthly_extra_budget"))
     monthly_limit = min(discipline.monthly_budget, strategy.monthly_extra)
+    if profile_monthly is not None:
+        monthly_limit = min(monthly_limit, profile_monthly)
     base_profile = {
         **profile,
         "cash_floor": str(discipline.cash_floor) if active else profile.get("cash_floor"),
@@ -306,8 +309,11 @@ def evaluate_decision(
     wait_for_market = resolve_first_valid_trade_day(now)
 
     pending_redemptions = [
-        e for e in cash_events if e.get("category") == "pending_redemption"
-        and e.get("status") == "pending_arrival" and not e.get("included_in_starting_cash")
+        e for e in cash_events
+        if (e.get("category") == "pending_redemption" or e.get("status") == "pending_arrival")
+        and e.get("direction") == "inflow"
+        and e.get("status") != "confirmed"
+        and not e.get("included_in_starting_cash")
     ]
     sell_codes = sorted(
         (code for code in nav_weights if excess(code)),
@@ -372,6 +378,9 @@ def evaluate_decision(
     confirmed = [
         (code, ch) for code, ch in channels.items()
         if ch.get("confirmed_batch_count") and ch.get("last_batch_confirmed_date")
+    ] + [
+        (item["fund_code"], item) for item in (profile.get("reconciled_batches") or [])
+        if item.get("confirmed_batch_count") and item.get("last_batch_confirmed_date")
     ]
     count = sum(ch["confirmed_batch_count"] for _, ch in confirmed)
     latest = max(confirmed, key=lambda kv: kv[1]["last_batch_confirmed_date"], default=None)

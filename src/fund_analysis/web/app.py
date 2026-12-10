@@ -538,6 +538,14 @@ def _change_operation(request: Request, operation_id: int | None, expected: str 
                 if existing and existing[0]["updated_at"] != expected:
                     raise OperationConflictError("日记已被修正，请重新打开最新记录")
                 retained = {key: existing[0][key] for key in missing} if existing else {}
+                if existing and existing[0]["side"] != payload.side:
+                    for key in ("requested_amount", "redemption_gross", "budget_source", "recurring_plan_id",
+                                "channel_pending_included", "channel_usage_included"):
+                        retained.pop(key, None)
+                if "decision_id" in payload.model_fields_set and payload.decision_id is None:
+                    retained.pop("decision_action", None)
+                    if retained.get("execution") in {"as_suggested", "partial"}:
+                        retained.pop("execution", None)
                 for key in ("cash_in_starting_balance", "channel_pending_included", "channel_usage_included"):
                     if retained.get(key) is not None:
                         retained[key] = bool(retained[key])
@@ -1198,9 +1206,9 @@ def create_app(
         try:
             response = await call_next(request)
         except Exception:
-            if not protected_portfolio:
+            if not protected_private:
                 raise
-            logging.getLogger(__name__).exception("Private portfolio request failed")
+            logging.getLogger(__name__).exception("Private request failed")
             response = PlainTextResponse("Internal Server Error", status_code=500)
         if protected_private:
             response.headers["Cache-Control"] = "no-store"

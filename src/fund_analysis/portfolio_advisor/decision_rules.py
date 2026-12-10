@@ -72,6 +72,11 @@ class RuleSettings(BaseModel):
         }
         if any(not 0 <= low <= high <= caps.get(key, 100) for key, (low, high) in s.targets.items()):
             raise ValueError("方向目标区间须在纪律上限内")
+        if sum((low for low, _ in s.targets.values()), Decimal("0")) > Decimal("100"):
+            raise ValueError("各方向目标下限之和不能超过 100%")
+        qdii_min = s.targets["us_broad_equity"][0] + s.targets["overseas_tech_active_qdii"][0]
+        if qdii_min > d.qdii_pct:
+            raise ValueError("海外宽基与主动科技下限之和不能超过 QDII 上限")
         return self
 
 
@@ -98,6 +103,7 @@ def cooling_off(
     total = sum(active_weights.values(), Decimal("0"))
     by_date: dict[str, dict[str, tuple[Decimal | None, date | None]]] = {}
     for code in active_weights:
+        prev_nav: Decimal | None = None
         for nav in history.get(code, ()):
             nav_date = str(nav["nav_date"])
             if not (start_iso <= nav_date <= today_iso):
@@ -110,7 +116,13 @@ def cooling_off(
                 datetime.fromisoformat(first_seen_raw).astimezone(SHANGHAI).date()
                 if first_seen_raw else None
             )
-            by_date.setdefault(nav_date, {})[code] = (d_val(nav["return_pct"]), first_seen_day)
+            rate = d_val(nav.get("return_pct"))
+            cur_nav = d_val(nav.get("nav"))
+            if rate is None and cur_nav is not None and prev_nav is not None and prev_nav > 0:
+                rate = (cur_nav / prev_nav - 1) * 100
+            if cur_nav is not None and cur_nav > 0:
+                prev_nav = cur_nav
+            by_date.setdefault(nav_date, {})[code] = (rate, first_seen_day)
 
     levels: list[Decimal] = []
     observed_dates: dict[str, str] = {}
@@ -132,6 +144,7 @@ def cooling_off(
                 day_weighted += active_weights[code] * (rate / 100)
         if incomplete or not total or set(active_weights) != set(observed_dates):
             levels.clear()
+            value = Decimal("1")
             continue
         value *= 1 + day_weighted / total
         levels.append(value)

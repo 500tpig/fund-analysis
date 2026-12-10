@@ -344,7 +344,7 @@ def read_main_db_snapshot(
             join = ("LEFT JOIN fund_nav_updates AS u ON u.code = n.code AND u.nav_date = n.nav_date"
                     if has_updates else "")
             for row in conn.execute(
-                f"""SELECT n.code, n.nav_date, n.return_pct, {seen} AS seen_at, {first_seen} AS first_seen_at
+                f"""SELECT n.code, n.nav_date, n.nav, n.return_pct, {seen} AS seen_at, {first_seen} AS first_seen_at
                     FROM fund_unit_nav_observations AS n {join}
                     WHERE n.nav_date BETWEEN ? AND ? ORDER BY n.nav_date""",
                 (start, today.isoformat()),

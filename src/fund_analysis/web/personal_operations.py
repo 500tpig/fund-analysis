@@ -65,12 +65,11 @@ class OperationInput(BaseModel):
         elif self.paid_amount is not None:
             raise ValueError("卖出仅填写实际净到账额")
         self.voucher_ref = self.voucher_ref or None
-        if self.voucher_ref:
-            dates = [day for day in (self.applied_on, self.nav_date, self.confirmed_on, self.received_on) if day]
-            if dates != sorted(dates):
-                raise ValueError("申请、净值归属、确认和到账日期顺序不符")
-            if not self.execution:
-                raise ValueError("有凭证号的成交须填写执行情况")
+        dates = [day for day in (self.applied_on, self.nav_date, self.confirmed_on, self.received_on) if day]
+        if dates != sorted(dates):
+            raise ValueError("申请、净值归属、确认和到账日期顺序不符")
+        if self.voucher_ref and not self.execution:
+            raise ValueError("有凭证号的成交须填写执行情况")
         for field in ("paid_amount", "received_amount", "shares", "requested_amount",
                       "redemption_gross", "fee", "confirmed_nav"):
             value = getattr(self, field)
@@ -84,10 +83,15 @@ class OperationInput(BaseModel):
             or self.channel_pending_included or self.channel_usage_included is not None
         )):
             raise ValueError("买入和赎回凭证字段须与操作方向一致")
+        if self.redemption_gross and self.received_amount is not None:
+            if Decimal(self.received_amount) > Decimal(self.redemption_gross):
+                raise ValueError("实际净到账额不能高于赎回毛额")
         if self.fee is not None:
             gross = self.paid_amount if self.side == "buy" else self.redemption_gross
             if gross and Decimal(self.fee) > Decimal(gross):
                 raise ValueError("费用不能高于实付额或赎回毛额")
+            if self.side == "buy" and self.shares and self.paid_amount and Decimal(self.fee) >= Decimal(self.paid_amount):
+                raise ValueError("存在确认份额时，买入费用须低于实付额")
             if self.redemption_gross and self.received_amount is not None and (
                 Decimal(self.redemption_gross) - Decimal(self.fee) != Decimal(self.received_amount)
             ):

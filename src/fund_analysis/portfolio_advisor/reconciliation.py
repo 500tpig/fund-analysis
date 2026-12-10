@@ -41,20 +41,26 @@ def reconcile_funding(profile: dict[str, Any], operations: list[dict[str, Any]],
         prior = events.get(event_id)
         buy = row["side"] == "buy"
         confirmed = row.get("confirmed_on")
-        if (not activity or activity > day or (confirmed and confirmed > day)
-                or (confirmed or activity) < start and (buy or not prior and (row.get("received_on") or "") < start)):
-            continue
         code, oid = row["code"], row["id"]
         label = f"{code} 成交日记 #{oid}"
+        if not activity:
+            created_day = str(row.get("created_at") or "")[:10]
+            if (created_day >= start or row.get("voucher_ref") or event_id
+                    or row.get("decision_id") or (row.get("received_on") or "") >= start):
+                gaps.append(f"{label} 须核对申请日或确认日")
+            continue
+        if (activity > day or (confirmed and confirmed > day)
+                or (confirmed or activity) < start and (buy or not prior and (row.get("received_on") or "") < start)):
+            continue
         if prior and (prior["category"] != ("pending_purchase" if buy else "pending_redemption")
                       or prior["direction"] != ("outflow" if buy else "inflow")
                       or prior.get("fund_code") not in (None, code) or prior.get("recurrence", "once") != "once"):
             gaps.append(f"{label} 的关联现金事件与成交不符")
             continue
         if not row.get("voucher_ref") or not confirmed:
-            if activity >= start and row["side"] == "buy":
-                gaps.append(f"{label} 须核对确认日和凭证号")
-            elif row.get("confirmed_on") and row["confirmed_on"] <= day:
+            if activity >= start or prior or (not buy and (row.get("received_on") or "") >= start):
+                gaps.append(f"{label} 须核对凭证号" if confirmed and confirmed <= day else f"{label} 须核对确认日和凭证号")
+            elif confirmed and confirmed <= day:
                 gaps.append(f"{label} 须核对凭证号")
             continue
 
@@ -96,6 +102,9 @@ def reconcile_funding(profile: dict[str, Any], operations: list[dict[str, Any]],
             amount = redemption_net(row)
             cash_day = row.get("received_on")
             if not cash_day or cash_day > day:
+                if prior and prior.get("included_in_starting_cash"):
+                    gaps.append(f"{label} 关联的现金事件已含在起点现金中，须核对实际到账日")
+                    continue
                 if amount is None and not prior:
                     gaps.append(f"{label} 须核对待到账净额")
                 # 日期来自已登记的预期收款时，仅用于正常情景，压力情景仍按未到账测算。
@@ -107,6 +116,7 @@ def reconcile_funding(profile: dict[str, Any], operations: list[dict[str, Any]],
                         "category": "pending_redemption", "status": "pending_arrival",
                         "amount": money_str(amount if amount is not None else d_val(prior["amount"])),
                         "event_date": prior.get("event_date") if prior else None, "fund_code": code,
+                        "included_in_starting_cash": False,
                     }
                 continue
             if amount is None:
@@ -147,11 +157,13 @@ def reconcile_funding(profile: dict[str, Any], operations: list[dict[str, Any]],
         if replaced_pending[code] > pending:
             gaps.append(f"{code} 对账占额高于渠道在途汇总，须核对原记录")
         channel["in_transit_buy_amount"] = money_str(max(ZERO, pending - replaced_pending[code]))
+        if not (added_usage[code] or covered_usage[code]):
+            continue
         manual = (d_val(channel.get("today_used_amount")) or ZERO) if parse_verified_date(channel.get("verified_at")) == today else ZERO
         if covered_usage[code] > manual:
             gaps.append(f"{code} 凭证占额高于当日渠道汇总，须重新核对")
-        if manual and not channel.get("today_used_included_in_starting_cash", True) and not manual_recurring[code]:
-            residual = max(ZERO, manual - covered_usage[code])
+        if manual and not channel.get("today_used_included_in_starting_cash", True):
+            residual = max(ZERO, manual - covered_usage[code] - manual_recurring[code])
             if residual:
                 key = f"channel-journal-{code}"
                 events[key] = {"id": key, "label": f"{code} 其余已占渠道额度", "direction": "outflow",
@@ -160,10 +172,23 @@ def reconcile_funding(profile: dict[str, Any], operations: list[dict[str, Any]],
         channel["today_used_amount"] = money_str(max(manual, unmatched_recurring[code] + covered_usage[code]) + added_usage[code])
         channel["today_used_included_in_starting_cash"] = True
     for key, amount in recurring_paid.items():
-        plans[key]["today_occupied_amount"] = money_str(max(amount, d_val(plans[key].get("today_occupied_amount")) or ZERO))
-        plans[key]["today_included_in_starting_cash"] = True  # 实际现金已由单笔凭证处理，只减计划余量。
+        plan_occupied = d_val(plans[key].get("today_occupied_amount")) or ZERO
+        # 仅当原手填占额已含在起点现金时，才继续跳过整笔占额；否则只跳过凭证已单独入账的部分，余量仍按定投计划扣减。
+        if plans[key].get("today_included_in_starting_cash"):
+            plans[key]["today_occupied_amount"] = money_str(max(amount, plan_occupied))
+        else:
+            plans[key]["today_occupied_amount"] = money_str(amount)
+        plans[key]["today_included_in_starting_cash"] = True
+    reconciled_batches: list[dict[str, Any]] = []
     for code, dates in confirmed_batches.items():
-        channel = channels.setdefault(code, {"fund_code": code})
+        channel = channels.get(code)
+        if not channel:
+            reconciled_batches.append({
+                "fund_code": code,
+                "confirmed_batch_count": len(dates),
+                "last_batch_confirmed_date": max(dates.values()),
+            })
+            continue
         manual_date = channel.get("last_batch_confirmed_date") or ""
         if manual_date >= start:
             gaps.append(f"{code} 手填已确认批次仅保留接账日前记录")
@@ -178,4 +203,4 @@ def reconcile_funding(profile: dict[str, Any], operations: list[dict[str, Any]],
     return {**profile, "used_one_time_budget": money_str(budget["one_time"]),
             "used_monthly_budget": money_str(budget["monthly"]), "cash_events": list(events.values()),
             "channel_conditions": list(channels.values()), "recurring_plans": list(plans.values()),
-            "reconciliation_gaps": gaps}
+            "reconciled_batches": reconciled_batches, "reconciliation_gaps": gaps}
