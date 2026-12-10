@@ -24,14 +24,15 @@ else
 fi
 "$release/.venv/bin/python" -m pip check
 "$release/.venv/bin/python" -m pip freeze --exclude fund-analysis > "$release/requirements-installed.txt"
-TZ=Asia/Shanghai "$release/.venv/bin/python" -c 'from fund_analysis.collection import collection_slot; from fund_analysis.web.app import DIST_DIR; assert (DIST_DIR / "index.html").is_file(), DIST_DIR'
 verify_dir=$(mktemp -d)
+trap 'rm -rf -- "$verify_dir"' EXIT
+mkdir "$verify_dir/smoke" "$verify_dir/units"
+# 切到空目录再导入 app，避免受调用方 cwd 下不可读 data/ 目录影响。
+(cd "$verify_dir/smoke" && TZ=Asia/Shanghai "$release/.venv/bin/python" -c 'from fund_analysis.collection import collection_slot; from fund_analysis.web.app import DIST_DIR; assert (DIST_DIR / "index.html").is_file(), DIST_DIR')
 for unit_file in "$release"/deploy/systemd/*; do
-    sed "s|$base/current|$release|g" "$unit_file" > "$verify_dir/$(basename "$unit_file")"
+    sed "s|$base/current|$release|g" "$unit_file" > "$verify_dir/units/$(basename "$unit_file")"
 done
-sudo -n systemd-analyze verify "$verify_dir"/*
-rm "$verify_dir"/*
-rmdir "$verify_dir"
+sudo -n systemd-analyze verify "$verify_dir/units"/*
 # 当前版本不健康时拒绝再次切换，避免失败版本覆盖健康的回滚目标。
 if [[ -L "$base/current" ]] && ! curl --fail --silent --connect-timeout 2 --max-time 5 http://127.0.0.1:8765/api/funds >/dev/null; then
     echo 'Current release is unhealthy. Roll back before deploying again; previous is unchanged.' >&2
