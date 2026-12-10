@@ -167,17 +167,24 @@ const rowValuationMap = computed(() => {
 })
 
 const contributionItems = computed<DailyContributionItem[]>(() => {
+  const displayDate = funds.value?.summary.today.display_session?.date
+  if (!displayDate) return []
+
   const list: DailyContributionItem[] = []
   for (const row of funds.value?.rows ?? []) {
-    if (row.is_cash_asset) continue
-    const view = rowValuationMap.value.get(row.id)
-    if (!view || view.amount == null || view.amount === 0) continue
+    const profit = row.session_profit
+    if (row.is_cash_asset || !profit?.in_session || profit.return_date !== displayDate) continue
+    if (profit.amount == null || profit.amount === 0) continue
+
+    const isVerified = profit.kind === 'official_measurement'
+      && row.nav_tracking?.status === 'ready'
+      && row.nav_tracking.latest?.nav_date === displayDate
     list.push({
       code: row.code,
       name: row.name,
-      amount: view.amount,
-      returnPct: view.returnPct,
-      isEstimated: view.amountToneLevel === 'muted',
+      amount: profit.amount,
+      returnPct: profit.return_pct,
+      isEstimated: !isVerified,
     })
   }
   return list
@@ -1010,6 +1017,7 @@ function closeMobileSearch() {
     <DailyContributionBar
       v-if="contributionItems.length"
       :items="contributionItems"
+      :aria-label="isLatestOfficialView && sessionDateLabel ? `${sessionDateLabel} 主要拉动与拖累` : '今日主要拉动与拖累'"
       mode="strip"
       clickable
       @select="openFundByCode({ code: $event, name: '' })"
