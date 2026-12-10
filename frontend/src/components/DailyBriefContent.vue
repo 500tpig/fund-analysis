@@ -9,6 +9,7 @@ import type {
   DailyBriefReport,
   RetroactiveVerification,
 } from '@/api/types'
+import DailyContributionBar, { type DailyContributionItem } from '@/components/DailyContributionBar.vue'
 import { sourceDisplayName } from '@/shared/dataStatus'
 import {
   formatBeijingDateTime,
@@ -60,6 +61,30 @@ const estimated = computed(() => props.report.estimate_summary)
 const pendingCount = computed(() => props.report.funds.filter(fund => fund.nav_period.status === 'pending').length)
 const overdueCount = computed(() => props.report.funds.filter(fund => fund.nav_period.status === 'overdue').length)
 const unknownCount = computed(() => props.report.funds.filter(fund => fund.nav_period.status === 'period_unknown').length)
+
+const briefContributionItems = computed<DailyContributionItem[]>(() => {
+  const list: DailyContributionItem[] = []
+  for (const fund of props.report.funds) {
+    if (fund.nav_update?.verified_profit != null && fund.nav_update.verified_profit !== 0) {
+      list.push({
+        code: fund.code,
+        name: fund.name,
+        amount: fund.nav_update.verified_profit,
+        returnPct: fund.nav_update.return_pct ?? null,
+        isEstimated: false,
+      })
+    } else if (fund.estimate?.amount != null && fund.estimate.amount !== 0) {
+      list.push({
+        code: fund.code,
+        name: fund.name,
+        amount: fund.estimate.amount,
+        returnPct: fund.estimate.return_pct ?? null,
+        isEstimated: true,
+      })
+    }
+  }
+  return list
+})
 
 function hasDisclosureAttention(fund: DailyBriefFund): boolean {
   return (
@@ -137,10 +162,10 @@ function quoteMeta(quote: DailyBriefQuote): string {
 }
 
 function periodBadge(fund: DailyBriefFund): string {
-  if (fund.nav_period.status === 'disclosed_at_report') return '目标净值已披露'
+  if (fund.nav_period.status === 'disclosed_at_report') return '已出新净值'
   if (fund.nav_period.status === 'overdue') return '净值逾期'
-  if (fund.nav_period.status === 'pending') return '待披露'
-  return '区间待定'
+  if (fund.nav_period.status === 'pending') return '待更新'
+  return '待下一次净值'
 }
 
 function estimateFallbackText(fund: DailyBriefFund): string | null {
@@ -260,8 +285,22 @@ function estimateFallbackText(fund: DailyBriefFund): string | null {
         </ul>
       </section>
 
+      <section
+        v-if="briefContributionItems.length"
+        class="brief-contrib-section"
+      >
+        <h3>今日主要拉动与拖累</h3>
+        <DailyContributionBar
+          :items="briefContributionItems"
+          mode="panel"
+        />
+      </section>
+
       <section>
-        <h3>行情事实</h3>
+        <h3>核心市场表现</h3>
+        <p class="brief-meta">
+          按当日最新市场行情整理（暂未接入外部新闻解读）
+        </p>
         <template
           v-for="group in quoteGroups"
           :key="group.key"
@@ -320,14 +359,7 @@ function estimateFallbackText(fund: DailyBriefFund): string | null {
       </section>
 
       <section>
-        <h3>可能原因</h3>
-        <p class="brief-meta">
-          暂未接入新闻源，仅展示行情事实
-        </p>
-      </section>
-
-      <section>
-        <h3>持仓关联与涨跌</h3>
+        <h3>持仓与行情关联</h3>
         <p
           v-if="estimated.profit != null"
           class="font-numeric"
@@ -403,137 +435,134 @@ function estimateFallbackText(fund: DailyBriefFund): string | null {
         </ul>
       </section>
 
-      <section>
-        <h3>净值披露清单</h3>
-        <p class="brief-meta font-numeric">
-          今日收到 {{ received.received_count }} 只 · 目标待披露 {{ pendingCount }} 只
-          <template v-if="overdueCount">
-            · 逾期 {{ overdueCount }} 只
-          </template>
-          · 区间待定 {{ unknownCount }} 只
-        </p>
-        <p
-          v-if="received.verified_profit != null"
-          class="font-numeric"
-        >
-          今日已核对小计
-          <span :class="moneyTone(received.verified_profit)">{{ signedMoney(Number(received.verified_profit)) }} 元</span>
-          · {{ received.verified_count }} 只
-          <span v-if="received.verified_weight_pct != null"> · 持仓金额覆盖 {{ received.verified_weight_pct.toFixed(1) }}%</span>
-        </p>
-        <ul
-          v-if="attentionDisclosureFunds.length"
-          class="brief-rows"
-        >
-          <li
-            v-for="fund in attentionDisclosureFunds"
-            :key="fund.code"
-            class="brief-row"
+      <details class="brief-evidence">
+        <summary>
+          查看净值披露进度（今日收到 {{ received.received_count }} 只 · 待更新 {{ pendingCount }} 只）
+        </summary>
+        <div class="brief-evidence__body">
+          <p
+            v-if="received.verified_profit != null"
+            class="font-numeric"
           >
-            <h4>{{ fund.name }} <span class="brief-meta font-numeric">{{ fund.code }}</span></h4>
-            <p v-if="fund.nav_period.status === 'period_unknown'">
-              下一笔官方净值，区间待定
-            </p>
-            <template v-else-if="fund.nav_period.status === 'disclosed_at_report'">
-              <p
-                v-if="fund.target_official_nav"
-                class="font-numeric"
-              >
-                {{ formatOfficialNavPrefix(fund.target_official_nav) }}
-                <template v-if="formatOfficialRate(fund.target_official_nav)">
-                  · 官方涨跌
-                  <span :class="moneyTone(fund.target_official_nav.return_pct)">
-                    {{ formatOfficialRate(fund.target_official_nav) }}
-                  </span>
-                </template>
-                · 生成时已披露
-              </p>
-              <p v-else>
-                {{ fund.nav_period.target_nav_date }} 目标净值日 · 库内已更新至 {{ fund.nav_period.snapshot_latest_nav_date }}
-              </p>
-            </template>
-            <template v-else>
-              <p class="font-numeric">
-                <template v-if="fund.nav_period.status === 'overdue'">
-                  {{ fund.nav_period.target_nav_date }} 净值逾期 · 原预计 {{ fund.nav_period.expected_disclosure_date }} 晚间披露
-                </template>
-                <template v-else>
-                  {{ fund.nav_period.target_nav_date }} 净值待披露 · {{ fund.nav_period.expected_disclosure_date }} 晚间预计披露
-                </template>
-              </p>
-              <p class="brief-meta font-numeric">
-                以上一净值日 {{ fund.nav_period.expected_previous_nav_date }} 为起点
-                · 覆盖 {{ fund.nav_period.covered_trading_dates.length }} 个交易日
-              </p>
-            </template>
-            <p
-              v-if="fund.nav_period.missing_nav_truncated"
-              class="brief-meta font-numeric"
-            >
-              另有 {{ fund.nav_period.missing_nav_truncated }} 个更早交易日未入库（共 {{ fund.nav_period.missing_nav_total }} 个，以下为最近 {{ fund.nav_period.missing_nav_dates.length }} 个）
-            </p>
-            <p
-              v-for="missing in fund.nav_period.missing_nav_dates"
-              :key="missing.nav_date"
-              class="brief-meta font-numeric"
-            >
-              {{ missing.nav_date }} 净值未入库 · {{ missing.status === 'overdue' ? '逾期' : '待披露' }}
-            </p>
-            <p
-              v-for="update in navUpdatesByCode.get(fund.code) ?? []"
-              :key="update.nav_date"
-              class="brief-meta font-numeric"
-            >
-              今日收到 {{ update.nav_date }} 净值 · 北京时间 {{ formatBeijingDateTime(update.first_seen_at) }}
-              ·
-              <span
-                v-if="update.profit != null"
-                :class="moneyTone(update.profit)"
-              >已核对 {{ signedMoney(Number(update.profit)) }} 元</span>
-              <span v-else>收益待核对</span>
-            </p>
-            <p
-              v-for="item in retroByCode.get(fund.code) ?? []"
-              :key="item.nav_date"
-              class="brief-meta font-numeric"
-            >
-              今日补核对 {{ item.nav_date }} 净值 ·
-              <span :class="moneyTone(item.profit)">{{ signedMoney(item.profit) }} 元</span>
-            </p>
-          </li>
-        </ul>
-        <details
-          v-if="settledDisclosureFunds.length"
-          :open="attentionDisclosureFunds.length === 0"
-        >
-          <summary>生成时已披露且无缺口（{{ settledDisclosureFunds.length }} 只）</summary>
-          <ul class="brief-rows">
+            今日已核对小计
+            <span :class="moneyTone(received.verified_profit)">{{ signedMoney(Number(received.verified_profit)) }} 元</span>
+            · {{ received.verified_count }} 只
+            <span v-if="received.verified_weight_pct != null"> · 持仓金额覆盖 {{ received.verified_weight_pct.toFixed(1) }}%</span>
+          </p>
+          <ul
+            v-if="attentionDisclosureFunds.length"
+            class="brief-rows"
+          >
             <li
-              v-for="fund in settledDisclosureFunds"
+              v-for="fund in attentionDisclosureFunds"
               :key="fund.code"
               class="brief-row"
             >
               <h4>{{ fund.name }} <span class="brief-meta font-numeric">{{ fund.code }}</span></h4>
-              <p
-                v-if="fund.target_official_nav"
-                class="font-numeric"
-              >
-                {{ formatOfficialNavPrefix(fund.target_official_nav) }}
-                <template v-if="formatOfficialRate(fund.target_official_nav)">
-                  · 官方涨跌
-                  <span :class="moneyTone(fund.target_official_nav.return_pct)">
-                    {{ formatOfficialRate(fund.target_official_nav) }}
-                  </span>
-                </template>
-                · 生成时已披露
+              <p v-if="fund.nav_period.status === 'period_unknown'">
+                下一笔官方净值，区间待定
               </p>
-              <p v-else>
-                {{ fund.nav_period.target_nav_date }} 目标净值日 · 库内已更新至 {{ fund.nav_period.snapshot_latest_nav_date }}
+              <template v-else-if="fund.nav_period.status === 'disclosed_at_report'">
+                <p
+                  v-if="fund.target_official_nav"
+                  class="font-numeric"
+                >
+                  {{ formatOfficialNavPrefix(fund.target_official_nav) }}
+                  <template v-if="formatOfficialRate(fund.target_official_nav)">
+                    · 官方涨跌
+                    <span :class="moneyTone(fund.target_official_nav.return_pct)">
+                      {{ formatOfficialRate(fund.target_official_nav) }}
+                    </span>
+                  </template>
+                  · 生成时已披露
+                </p>
+                <p v-else>
+                  {{ fund.nav_period.target_nav_date }} 目标净值日 · 库内已更新至 {{ fund.nav_period.snapshot_latest_nav_date }}
+                </p>
+              </template>
+              <template v-else>
+                <p class="font-numeric">
+                  <template v-if="fund.nav_period.status === 'overdue'">
+                    {{ fund.nav_period.target_nav_date }} 净值逾期 · 原预计 {{ fund.nav_period.expected_disclosure_date }} 晚间披露
+                  </template>
+                  <template v-else>
+                    {{ fund.nav_period.target_nav_date }} 净值待披露 · {{ fund.nav_period.expected_disclosure_date }} 晚间预计披露
+                  </template>
+                </p>
+                <p class="brief-meta font-numeric">
+                  以上一净值日 {{ fund.nav_period.expected_previous_nav_date }} 为起点
+                  · 覆盖 {{ fund.nav_period.covered_trading_dates.length }} 个交易日
+                </p>
+              </template>
+              <p
+                v-if="fund.nav_period.missing_nav_truncated"
+                class="brief-meta font-numeric"
+              >
+                另有 {{ fund.nav_period.missing_nav_truncated }} 个更早交易日未入库（共 {{ fund.nav_period.missing_nav_total }} 个，以下为最近 {{ fund.nav_period.missing_nav_dates.length }} 个）
+              </p>
+              <p
+                v-for="missing in fund.nav_period.missing_nav_dates"
+                :key="missing.nav_date"
+                class="brief-meta font-numeric"
+              >
+                {{ missing.nav_date }} 净值未入库 · {{ missing.status === 'overdue' ? '逾期' : '待披露' }}
+              </p>
+              <p
+                v-for="update in navUpdatesByCode.get(fund.code) ?? []"
+                :key="update.nav_date"
+                class="brief-meta font-numeric"
+              >
+                今日收到 {{ update.nav_date }} 净值 · 北京时间 {{ formatBeijingDateTime(update.first_seen_at) }}
+                ·
+                <span
+                  v-if="update.profit != null"
+                  :class="moneyTone(update.profit)"
+                >已核对 {{ signedMoney(Number(update.profit)) }} 元</span>
+                <span v-else>收益待核对</span>
+              </p>
+              <p
+                v-for="item in retroByCode.get(fund.code) ?? []"
+                :key="item.nav_date"
+                class="brief-meta font-numeric"
+              >
+                今日补核对 {{ item.nav_date }} 净值 ·
+                <span :class="moneyTone(item.profit)">{{ signedMoney(item.profit) }} 元</span>
               </p>
             </li>
           </ul>
-        </details>
-      </section>
+          <details
+            v-if="settledDisclosureFunds.length"
+            :open="attentionDisclosureFunds.length === 0"
+          >
+            <summary>已更新且无缺口（{{ settledDisclosureFunds.length }} 只）</summary>
+            <ul class="brief-rows">
+              <li
+                v-for="fund in settledDisclosureFunds"
+                :key="fund.code"
+                class="brief-row"
+              >
+                <h4>{{ fund.name }} <span class="brief-meta font-numeric">{{ fund.code }}</span></h4>
+                <p
+                  v-if="fund.target_official_nav"
+                  class="font-numeric"
+                >
+                  {{ formatOfficialNavPrefix(fund.target_official_nav) }}
+                  <template v-if="formatOfficialRate(fund.target_official_nav)">
+                    · 官方涨跌
+                    <span :class="moneyTone(fund.target_official_nav.return_pct)">
+                      {{ formatOfficialRate(fund.target_official_nav) }}
+                    </span>
+                  </template>
+                  · 已更新
+                </p>
+                <p v-else>
+                  {{ fund.nav_period.target_nav_date }} 目标净值日 · 库内已更新至 {{ fund.nav_period.snapshot_latest_nav_date }}
+                </p>
+              </li>
+            </ul>
+          </details>
+        </div>
+      </details>
     </template>
   </div>
 </template>
@@ -614,5 +643,40 @@ function estimateFallbackText(fund: DailyBriefFund): string | null {
   min-height: 44px;
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+.brief-evidence {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 4px;
+}
+
+.brief-evidence > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.brief-evidence > summary::-webkit-details-marker {
+  display: none;
+}
+
+.brief-evidence > summary::before {
+  content: '▸';
+  display: inline-block;
+  color: var(--text-tertiary);
+  transition: transform var(--dur-ui) var(--ease-out);
+}
+
+.brief-evidence[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.brief-evidence__body {
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
 }
 </style>

@@ -9,6 +9,8 @@ import {
   Search,
   X,
   Images,
+  Compass,
+  FileText,
 } from '@lucide/vue'
 
 import {
@@ -24,6 +26,7 @@ import {
 } from '@/api/types'
 import DataToolbar from '@/components/DataToolbar.vue'
 import DailyBriefDrawer from '@/components/DailyBriefDrawer.vue'
+import DailyContributionBar, { type DailyContributionItem } from '@/components/DailyContributionBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FundDetailDrawer from '@/components/FundDetailDrawer.vue'
 import FundDetailPanel from '@/components/FundDetailPanel.vue'
@@ -161,6 +164,23 @@ const rowValuationMap = computed(() => {
     }))
   }
   return map
+})
+
+const contributionItems = computed<DailyContributionItem[]>(() => {
+  const list: DailyContributionItem[] = []
+  for (const row of funds.value?.rows ?? []) {
+    if (row.is_cash_asset) continue
+    const view = rowValuationMap.value.get(row.id)
+    if (!view || view.amount == null || view.amount === 0) continue
+    list.push({
+      code: row.code,
+      name: row.name,
+      amount: view.amount,
+      returnPct: view.returnPct,
+      isEstimated: view.amountToneLevel === 'muted',
+    })
+  }
+  return list
 })
 
 const isLatestOfficialView = computed(() => valuationSummaryView.value.mode === 'latest_official')
@@ -887,32 +907,40 @@ function closeMobileSearch() {
       </template>
 
       <template #actions>
-        <div class="valuation-desktop-only items-center gap-3 shrink-0">
+        <div class="valuation-desktop-only items-center gap-2 shrink-0">
           <Button
-            variant="primary"
-            class="min-h-[44px]"
+            variant="accent"
+            size="compact"
             @click="todayDecision?.openDecision()"
           >
-            今天该不该动？
-          </Button>
-          <Button
-            variant="secondary"
-            class="min-h-[44px]"
-            :disabled="!funds?.summary.fund_holding_count"
-            @click="dailyBrief?.analyze(null)"
-          >
-            分析今天
+            <template #icon>
+              <Compass
+                class="h-3.5 w-3.5 text-(--brand-accent)"
+                :stroke-width="1.75"
+              />
+            </template>
+            今日决策
           </Button>
           <Button
             variant="ghost"
-            class="min-h-[44px]"
-            @click="dailyBrief?.openHistory()"
+            size="compact"
+            :disabled="!funds?.summary.fund_holding_count"
+            @click="dailyBrief?.analyze(null)"
           >
-            历史报告
+            <template #icon>
+              <FileText
+                class="h-3.5 w-3.5"
+                :stroke-width="1.75"
+              />
+            </template>
+            行情日报
           </Button>
           <Button
-            variant="secondary"
+            variant="ghost"
+            size="icon-sm"
             :loading="refreshing"
+            aria-label="刷新行情"
+            title="刷新行情 (R)"
             @click="doRefresh"
           >
             <template #icon>
@@ -921,7 +949,6 @@ function closeMobileSearch() {
                 :stroke-width="1.75"
               />
             </template>
-            刷新行情
           </Button>
         </div>
 
@@ -950,29 +977,43 @@ function closeMobileSearch() {
 
     <div class="valuation-mobile-only daily-brief-actions">
       <Button
-        variant="primary"
+        variant="accent"
+        size="compact"
         class="whitespace-nowrap"
         @click="todayDecision?.openDecision()"
       >
-        今天该不该动？
+        <template #icon>
+          <Compass
+            class="h-3.5 w-3.5 text-(--brand-accent)"
+            :stroke-width="1.75"
+          />
+        </template>
+        今天动不动？
       </Button>
       <Button
         variant="ghost"
+        size="compact"
         :disabled="!funds?.summary.fund_holding_count"
         class="whitespace-nowrap"
         @click="dailyBrief?.analyze(null)"
       >
-        分析今天
-      </Button>
-      <Button
-        variant="ghost"
-        class="whitespace-nowrap"
-        aria-label="历史报告"
-        @click="dailyBrief?.openHistory()"
-      >
-        历史
+        <template #icon>
+          <FileText
+            class="h-3.5 w-3.5"
+            :stroke-width="1.75"
+          />
+        </template>
+        行情日报
       </Button>
     </div>
+
+    <DailyContributionBar
+      v-if="contributionItems.length"
+      :items="contributionItems"
+      mode="strip"
+      clickable
+      @select="openFundByCode({ code: $event, name: '' })"
+    />
 
     <MarketQuoteStrip
       :quotes="funds?.market_quotes"
@@ -1576,14 +1617,11 @@ function closeMobileSearch() {
 <style scoped>
 .daily-brief-actions {
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 8px;
   height: 44px;
   margin-block: -8px;
   border-bottom: 1px solid var(--border-subtle);
-}
-
-.daily-brief-actions button {
-  min-height: 44px;
 }
 
 .funds-status-cell {
@@ -1800,6 +1838,15 @@ function closeMobileSearch() {
 }
 
 @media (max-width: 768px) {
+  .daily-brief-actions {
+    height: 40px;
+    margin-block: -10px -12px;
+  }
+
+  .daily-brief-actions + :deep(.contrib--strip) {
+    margin-block: 0 -10px;
+  }
+
   .valuation-desktop-only {
     display: none !important;
   }
@@ -1844,6 +1891,15 @@ function closeMobileSearch() {
 }
 
 @media (min-width: 769px) {
+  .daily-brief-actions {
+    height: 40px;
+    margin-block: -10px -12px;
+  }
+
+  .daily-brief-actions + :deep(.contrib--strip) {
+    margin-block: 0 -10px;
+  }
+
   .valuation-desktop-only {
     display: flex;
   }

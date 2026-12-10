@@ -22,7 +22,7 @@ from ..today_profit import beijing_now
 from ..trading_calendar import CALENDAR_CN_STOCK
 from .cash_ledger import CUTOFF_TIME, safe_is_trading_day
 from .daily_brief import build_daily_brief
-from .decision import evaluate_decision, holding_rows, weights_for_nav
+from .decision import evaluate_decision, holding_rows, summarize_allocation, weights_for_nav
 from .decision_rules import RuleChangeInput, RuleSettings, cooling_off
 from .engine import evaluate_portfolio_plan
 from .models import FundingProfileInput, GenerateReportInput, empty_profile_payload
@@ -791,6 +791,16 @@ class PortfolioAnalysisService:
             model_error=model_error,
             as_of=now,
         )
+        allocation_codes = sorted(
+            {row["code"] for row in holding_rows(main_snapshot)}
+            | {row["fund_code"] for row in profile.get("channel_conditions") or []}
+        )
+        allocation_dossiers = self._read_public_catalog_dossiers(allocation_codes) if allocation_codes else {}
+        allocation_summary = summarize_allocation(
+            profile=profile,
+            snapshot=main_snapshot,
+            dossiers=allocation_dossiers,
+        )
         sig = _source_signature(profile, main_snapshot, public_bundle)
         report_id = f"pa_{uuid.uuid4().hex[:16]}"
         headline = evaluated["hero"]["next_step_headline"]
@@ -811,6 +821,7 @@ class PortfolioAnalysisService:
             "model_error": model_error,
             "model_validation": validation_info,
             "catalog_version": public_bundle["catalog_version"],
+            "allocation": allocation_summary,
             "profile_snapshot": {
                 "exists": profile["exists"],
                 "starting_cash": profile["starting_cash"],

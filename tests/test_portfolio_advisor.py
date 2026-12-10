@@ -1059,6 +1059,28 @@ class ReadonlyMainDbClockTest(unittest.TestCase):
         self.assertEqual(ev["details"]["变动(bp)"], 0.17)
         self.assertNotIn("涨跌幅(%)", ev["details"])
 
+    def test_report_includes_allocation_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            main_db = root / "fund_analysis.db"
+            _seed_sanitized_main_db(main_db)
+            before_sha = _file_sha256(main_db)
+
+            service = PortfolioAnalysisService(
+                main_db_path=main_db,
+                portfolio_db_path=root / "portfolio_analysis.db",
+                clock=lambda: SHANGHAI_T1,
+            )
+            report = service.generate_report("alloc-summary-key-1")
+            allocation = report["allocation"]
+            self.assertEqual(allocation["total"], "12000.00")
+            self.assertEqual(allocation["pending"], "0.00")
+            self.assertEqual(allocation["directions"]["美股宽基"], "2000.00")
+            self.assertEqual(allocation["directions"]["主动／主题科技 QDII"], "6000.00")
+            self.assertEqual(allocation["directions"]["境内债券"], "4000.00")
+            self.assertEqual(allocation["directions"]["QDII 整体"], "8000.00")
+            self.assertEqual(_file_sha256(main_db), before_sha)
+
 
 if __name__ == "__main__":
     unittest.main()

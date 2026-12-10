@@ -1801,6 +1801,12 @@ export interface PortfolioGapItem {
   evidence_ids?: string[]
 }
 
+export interface PortfolioAllocationSummary {
+  total: string
+  pending: string
+  directions: Record<string, string>
+}
+
 export interface PortfolioAnalysisReport {
   schema_version: 'portfolio_analysis_report.v1'
   id: string
@@ -1820,6 +1826,7 @@ export interface PortfolioAnalysisReport {
   model_error: string | null
   model_validation: { passed: boolean; reason: string }
   catalog_version: string
+  allocation?: PortfolioAllocationSummary
   horizon: {
     start_date: string
     end_date: string
@@ -2402,7 +2409,7 @@ export interface DecisionReport {
   cash: PortfolioCashLedger
   comparisons: Record<string, PortfolioScenarioItem>
   holdings: { code: string; name: string; nav_date: string | null; amount: string | number | null; direction: string }[]
-  allocation: { total: string; pending: string; directions: Record<string, string> }
+  allocation: PortfolioAllocationSummary
   markets: PortfolioMarketSection[]
   market_links: { code: string; symbol: string; name: string; trade_date: string; quoted_at: string; reason: string }[]
   evidence: Record<string, PortfolioEvidenceItem>

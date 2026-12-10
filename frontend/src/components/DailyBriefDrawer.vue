@@ -121,46 +121,50 @@ defineExpose({ analyze, openHistory })
 <template>
   <Drawer
     v-model:show="show"
-    title="分析今天"
+    title="行情日报"
   >
     <div class="brief-workspace">
       <nav
         class="brief-nav"
-        aria-label="分析报告视图"
+        aria-label="行情日报视图"
       >
         <Button
           v-if="report"
           :variant="view === 'report' ? 'secondary' : 'ghost'"
+          size="compact"
           :aria-pressed="view === 'report'"
           :disabled="busy"
           @click="showView('report')"
         >
-          报告
+          今日摘要
         </Button>
         <Button
           :variant="view === 'selection' ? 'secondary' : 'ghost'"
+          size="compact"
           :aria-pressed="view === 'selection'"
           :disabled="busy || !eligible.length"
           @click="chooseFunds"
         >
-          选择基金
+          选基金
         </Button>
         <Button
           :variant="view === 'history' ? 'secondary' : 'ghost'"
+          size="compact"
           :aria-pressed="view === 'history'"
           :disabled="busy"
           @click="openHistory"
         >
-          历史报告
+          历史日报
         </Button>
         <Button
           v-if="report?.post_hoc_check"
           :variant="view === 'check' ? 'secondary' : 'ghost'"
+          size="compact"
           :aria-pressed="view === 'check'"
           :disabled="busy"
           @click="showView('check')"
         >
-          事后对照
+          事后核对
         </Button>
       </nav>
 
@@ -276,9 +280,7 @@ defineExpose({ analyze, openHistory })
   padding-bottom: 8px;
 }
 
-.brief-nav button,
-.brief-apply,
-.brief-selection-actions button {
+.brief-apply {
   min-height: 44px;
 }
 

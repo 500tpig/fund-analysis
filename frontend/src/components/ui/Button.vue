@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 import { Loader2 } from '@lucide/vue'
 
 interface Props {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'outline' | 'danger'
-  size?: 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm'
+  variant?: 'primary' | 'accent' | 'secondary' | 'ghost' | 'outline' | 'danger'
+  size?: 'compact' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm'
   disabled?: boolean
   loading?: boolean
   type?: 'button' | 'submit' | 'reset'
@@ -28,6 +28,8 @@ const variantClasses = computed(() => {
   switch (props.variant) {
     case 'primary':
       return 'bg-[var(--action-primary-bg)] text-[var(--action-primary-text)] hover:bg-[var(--action-primary-hover)]'
+    case 'accent':
+      return 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_var(--border-strong)] hover:bg-[var(--bg-elevated-hover)]'
     case 'ghost':
       return 'bg-transparent text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'
     case 'outline':
@@ -42,8 +44,10 @@ const variantClasses = computed(() => {
 
 const sizeClasses = computed(() => {
   switch (props.size) {
+    case 'compact':
+      return 'relative h-8 px-2.5 text-[13px] rounded-(--radius-control) gap-1.5 after:absolute after:-inset-y-[6px] after:inset-x-0 after:content-[\'\']'
     case 'sm':
-      return 'h-9 px-3 text-[13px] rounded-(--radius-control) gap-1.5'
+      return 'relative h-9 px-3 text-[13px] rounded-(--radius-control) gap-1.5 after:absolute after:-inset-y-[4px] after:inset-x-0 after:content-[\'\']'
     case 'lg':
       return 'h-10 px-4 text-[14px] rounded-(--radius-control) gap-2'
     case 'icon':
@@ -52,7 +56,7 @@ const sizeClasses = computed(() => {
       return 'relative h-8 w-8 p-0 rounded-(--radius-control) justify-center text-[12px] after:absolute after:inset-[-8px] after:content-[\'\']'
     case 'md':
     default:
-      return 'h-10 px-3.5 text-[13px] rounded-(--radius-control) gap-1.5'
+      return 'relative h-10 px-3.5 text-[13px] rounded-(--radius-control) gap-1.5 after:absolute after:-inset-y-[2px] after:inset-x-0 after:content-[\'\']'
   }
 })
 

@@ -112,6 +112,45 @@ def salary_received(events: Sequence[Mapping[str, Any]], day: date) -> bool:
     return False
 
 
+def summarize_allocation(
+    *,
+    profile: Mapping[str, Any],
+    snapshot: Mapping[str, Any],
+    dossiers: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Summarize current direction allocation using the same classification rules as evaluate_decision."""
+    metadata = snapshot["metadata_by_code"]
+    rows = holding_rows(snapshot)
+    row_by_code = {row["code"]: row for row in rows}
+    nav_weights = weights_for_nav(snapshot)
+    channels = {row["fund_code"]: row for row in profile.get("channel_conditions") or []}
+    buckets: dict[str, Decimal] = defaultdict(Decimal)
+    pending = ZERO
+    total = sum(nav_weights.values(), ZERO)
+    exposure = dict(nav_weights)
+    for code, channel in channels.items():
+        in_transit = d_val(channel.get("in_transit_buy_amount")) or ZERO
+        pending += in_transit
+        if in_transit:
+            exposure[code] = exposure.get(code, ZERO) + in_transit
+    total += pending
+    for code, amount in exposure.items():
+        position = row_by_code.get(code) or {}
+        bucket, qdii = classify(code, {
+            "fund_type": position.get("fund_type"),
+            "market": position.get("valuation_market"),
+            **(metadata.get(code) or {}),
+        }, dossiers.get(code) or {})
+        buckets[bucket] += amount
+        if qdii:
+            buckets["qdii_total"] += amount
+    return {
+        "total": money_str(total),
+        "pending": money_str(pending),
+        "directions": {BUCKETS[key]: money_str(amount) for key, amount in buckets.items()},
+    }
+
+
 def evaluate_decision(
     *,
     rules: RuleSettings | None,
