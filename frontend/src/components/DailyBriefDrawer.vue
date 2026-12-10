@@ -62,11 +62,14 @@ async function perform<T>(
 }
 
 function analyze(codes: string[] | null) {
+  if (!eligible.value.length) {
+    openHistory()
+    return
+  }
   const normalized = codes && eligible.value.length > 0 && codes.length === eligible.value.length
     ? null
     : codes
   showView('report')
-  report.value = null
   const selection = JSON.stringify(normalized ? [...normalized].sort() : null)
   void perform(
     '正在生成分析…',

@@ -63,9 +63,14 @@ const overdueCount = computed(() => props.report.funds.filter(fund => fund.nav_p
 const unknownCount = computed(() => props.report.funds.filter(fund => fund.nav_period.status === 'period_unknown').length)
 
 const briefContributionItems = computed<DailyContributionItem[]>(() => {
+  const today = props.report.today
   const list: DailyContributionItem[] = []
   for (const fund of props.report.funds) {
-    if (fund.nav_update?.verified_profit != null && fund.nav_update.verified_profit !== 0) {
+    if (
+      fund.nav_update?.verified_profit != null
+      && fund.nav_update.verified_profit !== 0
+      && fund.nav_update.nav_date === today
+    ) {
       list.push({
         code: fund.code,
         name: fund.name,

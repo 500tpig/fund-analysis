@@ -70,8 +70,10 @@ const rows = computed<DirectionRow[]>(() => {
     const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : 0
     const pct = (safeAmount / totalAmount.value) * 100
     const rawTarget = props.targets?.[item.key] ?? DEFAULT_TARGETS[item.key]
-    const targetMin = rawTarget ? Number(rawTarget[0]) : null
-    const targetMax = rawTarget ? Number(rawTarget[1]) : null
+    const parsedMin = rawTarget ? Number(rawTarget[0]) : Number.NaN
+    const parsedMax = rawTarget ? Number(rawTarget[1]) : Number.NaN
+    const targetMin = Number.isFinite(parsedMin) ? parsedMin : null
+    const targetMax = Number.isFinite(parsedMax) ? parsedMax : null
 
     let status: DirectionRow['status'] = 'ok'
     let statusText = '在区间内'
@@ -119,7 +121,11 @@ const rows = computed<DirectionRow[]>(() => {
 const visibleRows = computed(() => {
   if (!props.compact || showAll.value) return rows.value
   const deviated = rows.value.filter(item => item.status === 'over' || item.status === 'under')
-  if (deviated.length >= 2) return deviated.slice(0, 4)
+  if (deviated.length >= 4) return deviated.slice(0, 4)
+  if (deviated.length > 0) {
+    const rest = rows.value.filter(item => item.status !== 'over' && item.status !== 'under')
+    return [...deviated, ...rest.slice(0, 4 - deviated.length)]
+  }
   return rows.value.slice(0, 4)
 })
 
@@ -167,10 +173,11 @@ function scalePct(value: number | null): string {
 
 function rangeStyle(row: DirectionRow): Record<string, string> {
   if (row.targetMin == null || row.targetMax == null) return {}
-  const left = (row.targetMin / maxScale.value) * 100
-  const width = Math.max(1.5, ((row.targetMax - row.targetMin) / maxScale.value) * 100)
+  const left = Math.max(0, Math.min(100, (row.targetMin / maxScale.value) * 100))
+  const right = Math.max(left, Math.min(100, (row.targetMax / maxScale.value) * 100))
+  const width = Math.max(1.5, right - left)
   return {
-    left: `${Math.min(100, left)}%`,
+    left: `${left}%`,
     width: `${Math.min(100 - left, width)}%`,
   }
 }
@@ -245,11 +252,24 @@ export type AllocationTargetsInput = DecisionRuleSettings['strategy']['targets']
       </li>
     </ul>
 
+    <div
+      class="alloc-chart__scale font-numeric"
+      aria-hidden="true"
+    >
+      <span>0%</span>
+      <span>{{ Math.round(maxScale / 2) }}%</span>
+      <span>{{ maxScale }}%</span>
+    </div>
+
     <div class="alloc-chart__foot">
       <div class="alloc-chart__legend">
         <span class="alloc-chart__legend-item">
           <i class="alloc-chart__swatch alloc-chart__swatch--band" />
           目标区间
+        </span>
+        <span class="alloc-chart__legend-item">
+          <i class="alloc-chart__swatch alloc-chart__swatch--ok" />
+          在区间内
         </span>
         <span class="alloc-chart__legend-item">
           <i class="alloc-chart__swatch alloc-chart__swatch--over" />
@@ -364,8 +384,8 @@ export type AllocationTargetsInput = DecisionRuleSettings['strategy']['targets']
 }
 
 .alloc-chart__pill.is-ok {
-  background: var(--status-muted-bg);
-  color: var(--text-secondary);
+  background: var(--status-info-bg);
+  color: var(--status-info);
 }
 
 .alloc-chart__pill.is-over {
@@ -374,8 +394,8 @@ export type AllocationTargetsInput = DecisionRuleSettings['strategy']['targets']
 }
 
 .alloc-chart__pill.is-under {
-  background: var(--status-info-bg);
-  color: var(--status-info);
+  background: var(--status-muted-bg);
+  color: var(--text-secondary);
 }
 
 .alloc-chart__pill.is-other {
@@ -404,9 +424,9 @@ export type AllocationTargetsInput = DecisionRuleSettings['strategy']['targets']
 
 .alloc-chart__track {
   position: relative;
-  height: 10px;
+  height: 12px;
   border-radius: 999px;
-  background: var(--bg-elevated);
+  background: var(--bg-surface-hover);
   overflow: hidden;
 }
 
@@ -414,22 +434,25 @@ export type AllocationTargetsInput = DecisionRuleSettings['strategy']['targets']
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--status-info) 20%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--status-info) 45%, transparent);
+  z-index: 1;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--status-info) 22%, transparent);
+  box-shadow: inset 1.5px 0 0 color-mix(in srgb, var(--status-info) 65%, transparent),
+    inset -1.5px 0 0 color-mix(in srgb, var(--status-info) 65%, transparent);
 }
 
 .alloc-chart__band.is-reference {
-  background: color-mix(in srgb, var(--text-secondary) 12%, transparent);
+  background: color-mix(in srgb, var(--text-secondary) 14%, transparent);
   box-shadow: none;
   border: 1px dashed var(--border-strong);
 }
 
 .alloc-chart__bar {
   position: relative;
-  height: 100%;
+  top: 3px;
+  z-index: 2;
+  height: 6px;
   border-radius: 999px;
-  transition: transform var(--dur-ui) var(--ease-out);
 }
 
 .alloc-chart__bar.is-ok {
@@ -446,6 +469,14 @@ export type AllocationTargetsInput = DecisionRuleSettings['strategy']['targets']
 
 .alloc-chart__bar.is-other {
   background: var(--text-tertiary);
+}
+
+.alloc-chart__scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  line-height: 1.2;
 }
 
 .alloc-chart__foot {
@@ -482,6 +513,10 @@ export type AllocationTargetsInput = DecisionRuleSettings['strategy']['targets']
 .alloc-chart__swatch--band {
   background: color-mix(in srgb, var(--status-info) 26%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--status-info) 55%, transparent);
+}
+
+.alloc-chart__swatch--ok {
+  background: var(--status-info);
 }
 
 .alloc-chart__swatch--over {

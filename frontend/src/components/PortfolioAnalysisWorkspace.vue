@@ -125,6 +125,9 @@ const evidenceStatusLabel: Record<string, string> = {
 
 function moneyText(value: string | null | undefined): string {
   if (value === null || value === undefined || value === '') return '待补'
+  const num = Number(value)
+  if (!Number.isFinite(num)) return `¥${formatDecimal(value)}`
+  if (num < 0) return `-¥${formatDecimal(String(Math.abs(num)))}`
   return `¥${formatDecimal(value)}`
 }
 
@@ -141,6 +144,20 @@ function percentText(value: string | number | null | undefined): string {
   const num = Number(value)
   if (!Number.isFinite(num)) return String(value)
   return `${num.toFixed(2)}%`
+}
+
+function signedPercentText(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const num = Number(value)
+  if (!Number.isFinite(num)) return String(value)
+  const sign = num > 0 ? '+' : ''
+  return `${sign}${num.toFixed(2)}%`
+}
+
+function marketToneClass(value: string | number | null | undefined): string {
+  const num = Number(value)
+  if (!Number.isFinite(num) || num === 0) return 'text-(--text-tertiary)'
+  return num > 0 ? 'text-(--market-up-strong)' : 'text-(--market-down-strong)'
 }
 
 const isViewingHistory = computed(() => (
@@ -190,8 +207,8 @@ async function loadInitial() {
   }
 }
 
-async function selectReport(reportId: string) {
-  if (loadingReport.value || report.value?.id === reportId) return
+async function selectReport(reportId: string, force = false) {
+  if (loadingReport.value || (!force && report.value?.id === reportId)) return
   loadingReport.value = true
   error.value = ''
   try {
@@ -224,7 +241,10 @@ async function runAnalysis() {
 function handleProfileSaved(saved: PortfolioFundingProfile) {
   profile.value = saved
   if (report.value) {
-    void selectReport(report.value.id)
+    void selectReport(report.value.id, true)
+    void fetchPortfolioReports().then((res) => {
+      history.value = res.items
+    }).catch(() => {})
   }
 }
 
@@ -425,15 +445,28 @@ onMounted(loadInitial)
             </div>
 
             <div class="pa-metric">
-              <span class="pa-metric__label">最紧那天余钱（压力下）</span>
-              <strong
-                class="pa-metric__value font-numeric"
-                :class="(report.hero.combined_stress_breaches_floor ?? report.hero.breaches_floor) ? 'text-(--status-error)' : ''"
-              >
-                {{ moneyText(report.hero.combined_stress_min ?? report.hero.min_balance_before_pending) }}
-              </strong>
+              <span class="pa-metric__label">
+                {{ report.hero.first_amount_fund_code ? '方案后最紧余钱（压力下）' : '最紧那天余钱（压力下）' }}
+              </span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <strong
+                  class="pa-metric__value font-numeric"
+                  :class="(report.hero.combined_stress_breaches_floor ?? report.hero.breaches_floor) ? 'text-(--status-error)' : ''"
+                >
+                  {{ moneyText(report.hero.combined_stress_min ?? report.hero.min_balance_before_pending) }}
+                </strong>
+                <span
+                  v-if="report.hero.combined_stress_breaches_floor ?? report.hero.breaches_floor"
+                  class="pa-badge pa-badge--error"
+                >
+                  低于保留线
+                </span>
+              </div>
               <span class="pa-metric__sub font-numeric">
                 保留线 {{ moneyText(report.hero.cash_floor) }}
+                <template v-if="report.hero.first_amount_fund_code">
+                  · 含分批方案扣款
+                </template>
                 <template v-if="report.hero.earliest_action_date">
                   · 最早 {{ report.hero.earliest_action_date }} 15:00 前
                 </template>
@@ -509,6 +542,12 @@ onMounted(loadInitial)
             :is-reference-target="!rulesState?.active"
           />
           <div
+            v-else-if="report.allocation"
+            class="pa-subcard text-[13px] text-(--text-secondary)"
+          >
+            当前暂无基金持仓，录入持仓后自动展示各方向占比与目标区间。
+          </div>
+          <div
             v-else
             class="pa-subcard flex flex-wrap items-center justify-between gap-2 text-[13px] text-(--text-secondary)"
           >
@@ -537,7 +576,7 @@ onMounted(loadInitial)
               </h2>
               <p class="mt-0.5 text-[12px] text-(--text-secondary) font-numeric">
                 {{ report.cash_ledger.horizon_start }} 至 {{ report.cash_ledger.horizon_end }} ·
-                模拟工资晚到 {{ report.cash_ledger.salary_delay_days }} 天或赎回未到账，检查是否跌破保留线
+                基于当前基准底账（不含本次新买扣款），模拟工资晚到 {{ report.cash_ledger.salary_delay_days }} 天或赎回未到账
               </p>
             </div>
             <span
@@ -974,7 +1013,7 @@ onMounted(loadInitial)
                       <tr
                         v-for="row in visibleDailyRows"
                         :key="row.date"
-                        :class="row.breaches_floor ? 'bg-(--status-error-bg)' : row.is_min_day ? 'bg-(--bg-elevated)' : ''"
+                        :class="row.breaches_floor ? 'bg-(--status-error-bg)' : row.is_min_day ? 'bg-(--bg-surface-hover)' : ''"
                       >
                         <th scope="row">
                           <span class="font-numeric font-medium text-(--text-primary)">{{ row.date }}</span>
@@ -1295,7 +1334,8 @@ onMounted(loadInitial)
                         </span>
                       </div>
                       <p class="mt-0.5 text-[12px] text-(--text-tertiary) font-numeric">
-                        净值日 {{ item.evidence_date }} · 涨跌 {{ percentText(item.daily_return_pct) }}
+                        净值日 {{ item.evidence_date }} · 涨跌
+                        <span :class="marketToneClass(item.daily_return_pct)">{{ signedPercentText(item.daily_return_pct) }}</span>
                       </p>
                     </div>
                     <div class="shrink-0 text-right font-numeric">
@@ -1506,13 +1546,14 @@ onMounted(loadInitial)
 
 .pa-notice__btn {
   margin-left: auto;
-  min-height: 32px;
+  min-height: 44px;
   padding: 0 8px;
   border-radius: var(--radius-control);
   color: var(--text-primary);
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .pa-metric {
@@ -1603,7 +1644,7 @@ onMounted(loadInitial)
   background: var(--bg-elevated);
   color: var(--text-primary);
   padding: 8px 10px;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .pa-kv {

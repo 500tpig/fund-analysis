@@ -15,11 +15,13 @@ interface Props {
   items: DailyContributionItem[]
   mode?: 'strip' | 'panel'
   clickable?: boolean
+  dateHint?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
   mode: 'strip',
   clickable: false,
+  dateHint: '',
 })
 
 const emit = defineEmits<{
@@ -46,16 +48,16 @@ const hasData = computed(() => gainers.value.length > 0 || losers.value.length >
 
 const maxAbs = computed(() => {
   const values = [...gainers.value, ...losers.value].map(item => Math.abs(item.amount))
-  return Math.max(1, ...values)
+  return values.length ? Math.max(0.01, ...values) : 1
 })
 
 function barWidth(amount: number): string {
   const ratio = Math.abs(amount) / maxAbs.value
-  return `${Math.max(10, Math.min(100, ratio * 100))}%`
+  return `${Math.max(2, Math.min(100, ratio * 100))}%`
 }
 
 function shortName(name: string): string {
-  return name.replace(/\(QDII\)|\(LOF\)|\(FOF\)/gi, '').replace(/[AC]$/, '').trim()
+  return name.replace(/[（(][^）)]*(?:QDII|LOF|FOF)[^）)]*[）)]/gi, '').replace(/[AC]$/, '').trim()
 }
 
 function onSelect(code: string): void {
@@ -81,11 +83,19 @@ function onSelect(code: string): void {
     >
       <span class="contrib__mobile-summary">
         <span
+          v-if="dateHint"
+          class="contrib__mobile-date font-numeric"
+        >{{ dateHint }}</span>
+        <span
           v-if="gainers[0]"
           class="contrib__mobile-chip"
         >
           <span class="contrib__mobile-role">拉动</span>
           <span class="contrib__mobile-name">{{ shortName(gainers[0].name) }}</span>
+          <span
+            v-if="gainers[0].isEstimated"
+            class="contrib__est"
+          >估</span>
           <span
             class="font-numeric contrib__mobile-amt"
             :class="gainers[0].isEstimated ? 'is-up-muted' : 'is-up'"
@@ -102,6 +112,10 @@ function onSelect(code: string): void {
         >
           <span class="contrib__mobile-role">拖累</span>
           <span class="contrib__mobile-name">{{ shortName(losers[0].name) }}</span>
+          <span
+            v-if="losers[0].isEstimated"
+            class="contrib__est"
+          >估</span>
           <span
             class="font-numeric contrib__mobile-amt"
             :class="losers[0].isEstimated ? 'is-down-muted' : 'is-down'"
@@ -128,7 +142,7 @@ function onSelect(code: string): void {
         class="contrib__col"
       >
         <div class="contrib__col-title">
-          主要拉动
+          {{ dateHint ? `${dateHint} 主要拉动` : '主要拉动' }}
         </div>
         <ul class="contrib__list">
           <li
@@ -179,7 +193,7 @@ function onSelect(code: string): void {
         class="contrib__col"
       >
         <div class="contrib__col-title">
-          主要拖累
+          {{ dateHint ? `${dateHint} 主要拖累` : '主要拖累' }}
         </div>
         <ul class="contrib__list">
           <li
@@ -295,7 +309,7 @@ function onSelect(code: string): void {
 .contrib__row.is-clickable::after {
   content: '';
   position: absolute;
-  inset: -6px -4px;
+  inset: -2px -4px;
 }
 
 .contrib__row.is-clickable:hover .contrib__name {
@@ -330,8 +344,9 @@ function onSelect(code: string): void {
 
 .contrib__est {
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--status-info);
   font-weight: 400;
+  flex-shrink: 0;
 }
 
 .contrib__pct {
@@ -342,7 +357,7 @@ function onSelect(code: string): void {
 .contrib__track {
   height: 4px;
   border-radius: 999px;
-  background: var(--bg-elevated);
+  background: var(--bg-surface-hover);
   overflow: hidden;
 }
 
@@ -428,10 +443,12 @@ function onSelect(code: string): void {
   .contrib__mobile-chip {
     display: inline-flex;
     align-items: baseline;
-    gap: 4px;
+    gap: 3px;
+    flex: 0 1 auto;
     min-width: 0;
   }
 
+  .contrib__mobile-date,
   .contrib__mobile-role,
   .contrib__mobile-sep {
     color: var(--text-tertiary);
@@ -443,12 +460,22 @@ function onSelect(code: string): void {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 84px;
+    min-width: 0;
   }
 
   .contrib__mobile-amt {
     font-weight: 500;
     flex-shrink: 0;
+  }
+
+  .contrib__row.is-clickable {
+    min-height: 44px;
+    align-content: center;
+    padding: 6px 0;
+  }
+
+  .contrib__row.is-clickable::after {
+    display: none;
   }
 
   .contrib__grid--strip {

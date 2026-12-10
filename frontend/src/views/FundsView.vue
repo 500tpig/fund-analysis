@@ -931,7 +931,6 @@ function closeMobileSearch() {
           <Button
             variant="ghost"
             size="compact"
-            :disabled="!funds?.summary.fund_holding_count"
             @click="dailyBrief?.analyze(null)"
           >
             <template #icon>
@@ -1000,7 +999,6 @@ function closeMobileSearch() {
       <Button
         variant="ghost"
         size="compact"
-        :disabled="!funds?.summary.fund_holding_count"
         class="whitespace-nowrap"
         @click="dailyBrief?.analyze(null)"
       >
@@ -1017,6 +1015,7 @@ function closeMobileSearch() {
     <DailyContributionBar
       v-if="contributionItems.length"
       :items="contributionItems"
+      :date-hint="isLatestOfficialView && sessionDateLabel ? sessionDateLabel : ''"
       :aria-label="isLatestOfficialView && sessionDateLabel ? `${sessionDateLabel} 主要拉动与拖累` : '今日主要拉动与拖累'"
       mode="strip"
       clickable
@@ -1847,12 +1846,13 @@ function closeMobileSearch() {
 
 @media (max-width: 768px) {
   .daily-brief-actions {
-    height: 40px;
-    margin-block: -10px -12px;
+    min-height: 44px;
+    align-items: center;
+    margin-block: -4px -6px;
   }
 
   .daily-brief-actions + :deep(.contrib--strip) {
-    margin-block: 0 -10px;
+    margin-block: 0;
   }
 
   .valuation-desktop-only {
@@ -1899,15 +1899,6 @@ function closeMobileSearch() {
 }
 
 @media (min-width: 769px) {
-  .daily-brief-actions {
-    height: 40px;
-    margin-block: -10px -12px;
-  }
-
-  .daily-brief-actions + :deep(.contrib--strip) {
-    margin-block: 0 -10px;
-  }
-
   .valuation-desktop-only {
     display: flex;
   }

@@ -26,8 +26,14 @@ const svgWidth = ref(640)
 let resizeObserver: ResizeObserver | null = null
 
 const height = 188
-const plot = { left: 58, right: 14, top: 18, bottom: 26 }
+const plot = { left: 60, right: 14, top: 18, bottom: 26 }
 const plotHeight = height - plot.top - plot.bottom
+const breachClipId = `cash-breach-clip-${Math.random().toString(36).slice(2, 8)}`
+
+function formatMoney(val: number): string {
+  const abs = Math.abs(val)
+  return `${val < 0 ? '-' : ''}¥${formatCompactMoney(abs)}`
+}
 
 onMounted(() => {
   watch(containerRef, (el) => {
@@ -88,14 +94,17 @@ const inspectedDay = computed(() => {
   const stress = stressRows.value[activeIndex.value] ?? normal
   if (!normal && !stress) return null
   const row = stress ?? normal
-  const events = (stress?.events?.length ? stress.events : normal?.events) ?? []
+  const stressEvents = stress?.events ?? []
+  const normalEvents = normal?.events ?? []
+  const deferredInStress = stressEvents.length === 0 && normalEvents.length > 0 && stress !== normal
   return {
     date: row.date,
     normalMin: normal ? Number(normal.intraday_min_balance) : null,
     stressMin: stress ? Number(stress.intraday_min_balance) : null,
     isMinDay: Boolean(stress?.is_min_day),
     breachesFloor: Boolean(stress?.breaches_floor),
-    events,
+    events: stressEvents,
+    deferredNormalEvents: deferredInStress ? normalEvents : [],
   }
 })
 
@@ -108,14 +117,21 @@ const chart = computed(() => {
   if (!count) return null
 
   const values: number[] = []
-  for (const row of nRows) values.push(Number(row.intraday_min_balance))
-  for (const row of sRows) values.push(Number(row.intraday_min_balance))
-  if (floorValue.value != null) values.push(floorValue.value)
+  for (const row of nRows) {
+    const num = Number(row.intraday_min_balance)
+    if (Number.isFinite(num)) values.push(num)
+  }
+  for (const row of sRows) {
+    const num = Number(row.intraday_min_balance)
+    if (Number.isFinite(num)) values.push(num)
+  }
+  if (floorValue.value != null && Number.isFinite(floorValue.value)) values.push(floorValue.value)
+  if (!values.length) return null
 
   const rawMin = Math.min(...values)
   const rawMax = Math.max(...values)
   const span = Math.max(rawMax - rawMin, Math.max(Math.abs(rawMax) * 0.1, 1000))
-  const minY = Math.max(0, rawMin - span * 0.14)
+  const minY = rawMin < 0 ? rawMin - span * 0.14 : Math.max(0, rawMin - span * 0.14)
   const maxY = rawMax + span * 0.14
   const ySpan = Math.max(maxY - minY, 1)
 
@@ -126,36 +142,39 @@ const chart = computed(() => {
     plot.top + ((maxY - val) / ySpan) * plotHeight
   )
 
-  const normalPoints = nRows.map((row, idx) => ({
-    x: scaleX(idx),
-    y: scaleY(Number(row.intraday_min_balance)),
-    val: Number(row.intraday_min_balance),
-    row,
-  }))
-  const stressPoints = sRows.map((row, idx) => ({
-    x: scaleX(idx),
-    y: scaleY(Number(row.intraday_min_balance)),
-    val: Number(row.intraday_min_balance),
-    row,
-  }))
+  const safeNum = (raw: string) => {
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) ? parsed : 0
+  }
+
+  const normalPoints = nRows.map((row, idx) => {
+    const val = safeNum(row.intraday_min_balance)
+    return { x: scaleX(idx), y: scaleY(val), val, row }
+  })
+  const stressPoints = sRows.map((row, idx) => {
+    const val = safeNum(row.intraday_min_balance)
+    return { x: scaleX(idx), y: scaleY(val), val, row }
+  })
 
   const toPolyline = (pts: Array<{ x: number; y: number }>) => (
     pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
   )
 
   const floorY = floorValue.value != null ? scaleY(floorValue.value) : null
+  const zeroY = minY < 0 && maxY > 0 ? scaleY(0) : null
   const stressMinPoint = stressPoints.find(p => p.row.is_min_day) ?? stressPoints[0] ?? null
 
-  // 跌破保留线区间阴影（多边形裁剪到保留线下方）
+  // 跌破保留线区间阴影：闭合折线配合 clipPath (y >= floorY) 精确裁剪，交点零误差
   let breachPath = ''
-  if (floorY != null && floorValue.value != null && stressPoints.some(p => p.val < floorValue.value!)) {
+  if (floorY != null && floorValue.value != null && stressPoints.length && stressPoints.some(p => p.val < floorValue.value!)) {
     const startX = stressPoints[0].x.toFixed(1)
     const endX = stressPoints[stressPoints.length - 1].x.toFixed(1)
-    const clamped = stressPoints.map(p => `${p.x.toFixed(1)},${Math.max(floorY, p.y).toFixed(1)}`).join(' L ')
-    breachPath = `M ${startX},${floorY.toFixed(1)} L ${clamped} L ${endX},${floorY.toFixed(1)} Z`
+    const lineSegs = stressPoints.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L ')
+    breachPath = `M ${startX},${floorY.toFixed(1)} L ${lineSegs} L ${endX},${floorY.toFixed(1)} Z`
   }
 
-  const yTicks = [maxY, minY + ySpan * 0.5, minY].map(val => ({
+  const yTicks = [maxY, minY + ySpan * 0.5, minY].map((val, idx) => ({
+    id: idx,
     value: val,
     y: scaleY(val),
     label: formatAxisMoney(val),
@@ -164,10 +183,11 @@ const chart = computed(() => {
   const xIndices = count <= 2
     ? [0, count - 1].filter((v, i, arr) => arr.indexOf(v) === i)
     : [0, Math.floor((count - 1) / 2), count - 1]
-  const xTicks = xIndices.map(idx => ({
+  const xTicks = xIndices.map((idx, pos) => ({
+    id: `${idx}-${pos}`,
     x: scaleX(idx),
     label: formatMonthDay((nRows[idx] ?? sRows[idx]).date),
-    align: idx === 0 ? 'left' : idx === count - 1 ? 'right' : 'center',
+    align: count === 1 ? 'center' : idx === 0 ? 'left' : idx === count - 1 ? 'right' : 'center',
   }))
 
   return {
@@ -177,6 +197,7 @@ const chart = computed(() => {
     normalPoints,
     stressPoints,
     floorY,
+    zeroY,
     breachPath,
     stressMinPoint,
     yTicks,
@@ -207,11 +228,19 @@ function updateHoverFromClientX(clientX: number): void {
 }
 
 function onPointerMove(event: PointerEvent): void {
+  if (event.pointerType === 'mouse' || event.buttons > 0) {
+    updateHoverFromClientX(event.clientX)
+  }
+}
+
+function onPointerDown(event: PointerEvent): void {
   updateHoverFromClientX(event.clientX)
 }
 
-function onPointerLeave(): void {
-  hoverIndex.value = null
+function onPointerLeave(event: PointerEvent): void {
+  if (event.pointerType === 'mouse') {
+    hoverIndex.value = null
+  }
 }
 </script>
 
@@ -240,15 +269,23 @@ function onPointerLeave(): void {
           v-if="inspectedDay.normalMin != null"
           class="cash-chart__val"
         >
-          正常 <strong>¥{{ formatCompactMoney(inspectedDay.normalMin) }}</strong>
+          正常 <strong>{{ formatMoney(inspectedDay.normalMin) }}</strong>
         </span>
         <span
           v-if="inspectedDay.stressMin != null"
           class="cash-chart__val"
           :class="{ 'is-danger': inspectedDay.breachesFloor }"
         >
-          压力 <strong>¥{{ formatCompactMoney(inspectedDay.stressMin) }}</strong>
+          压力 <strong>{{ formatMoney(inspectedDay.stressMin) }}</strong>
         </span>
+        <button
+          v-if="hoverIndex != null && hoverIndex !== defaultInspectIndex"
+          type="button"
+          class="cash-chart__reset"
+          @click="hoverIndex = null"
+        >
+          回到最低日
+        </button>
       </div>
 
       <div
@@ -263,7 +300,7 @@ function onPointerLeave(): void {
           type="button"
           role="tab"
           :aria-selected="activeStress === tab.key"
-          class="cash-chart__tab ui-press"
+          class="cash-chart__tab"
           :class="{ 'is-active': activeStress === tab.key }"
           @click="activeStress = tab.key"
         >
@@ -277,7 +314,7 @@ function onPointerLeave(): void {
       class="cash-chart__events font-numeric"
     >
       <template v-if="inspectedDay.events.length">
-        当日收支：
+        当日收支（{{ stressScenario?.label ?? '压力情景' }}）：
         <span
           v-for="(ev, idx) in inspectedDay.events"
           :key="idx"
@@ -285,6 +322,16 @@ function onPointerLeave(): void {
         >
           {{ ev.label }} {{ ev.direction === 'inflow' ? '+' : '-' }}¥{{ formatCompactMoney(Number(ev.amount)) }}
         </span>
+      </template>
+      <template v-else-if="inspectedDay.deferredNormalEvents.length">
+        {{ stressScenario?.label ?? '当前压力情景' }}下当日入账延后/未到账（正常计划原定：
+        <span
+          v-for="(ev, idx) in inspectedDay.deferredNormalEvents"
+          :key="idx"
+          class="cash-chart__event-item"
+        >
+          {{ ev.label }} {{ ev.direction === 'inflow' ? '+' : '-' }}¥{{ formatCompactMoney(Number(ev.amount)) }}
+        </span>）
       </template>
       <template v-else>
         当日无收支变动 · 滑过或点击图表查看任意一天余额
@@ -297,17 +344,28 @@ function onPointerLeave(): void {
       role="img"
       :aria-label="`未来资金安全水位折线图，从 ${ledger.horizon_start} 至 ${ledger.horizon_end}`"
       @pointermove="onPointerMove"
-      @pointerdown="onPointerMove"
+      @pointerdown="onPointerDown"
       @pointerleave="onPointerLeave"
     >
       <svg
-        :width="svgWidth"
-        :height="height"
+        :viewBox="`0 0 ${svgWidth} ${height}`"
+        preserveAspectRatio="none"
         class="cash-chart__svg"
       >
+        <defs v-if="chart.floorY != null">
+          <clipPath :id="breachClipId">
+            <rect
+              :x="plot.left"
+              :y="chart.floorY"
+              :width="plotWidth"
+              :height="Math.max(0, height - plot.bottom - chart.floorY)"
+            />
+          </clipPath>
+        </defs>
+
         <line
           v-for="tick in chart.yTicks"
-          :key="tick.label"
+          :key="tick.id"
           :x1="plot.left"
           :x2="svgWidth - plot.right"
           :y1="tick.y"
@@ -316,10 +374,23 @@ function onPointerLeave(): void {
           stroke-width="1"
         />
 
-        <!-- 跌破保留线的红色警戒阴影 -->
+        <!-- 0 元参考线（仅负余额场景展示） -->
+        <line
+          v-if="chart.zeroY != null"
+          :x1="plot.left"
+          :x2="svgWidth - plot.right"
+          :y1="chart.zeroY"
+          :y2="chart.zeroY"
+          stroke="var(--border-strong)"
+          stroke-width="1"
+          stroke-dasharray="2 3"
+        />
+
+        <!-- 跌破保留线的红色警戒阴影（经 clipPath 精确裁剪在保留线下方） -->
         <path
           v-if="chart.breachPath"
           :d="chart.breachPath"
+          :clip-path="`url(#${breachClipId})`"
           fill="var(--status-error)"
           fill-opacity="0.16"
         />
@@ -341,7 +412,7 @@ function onPointerLeave(): void {
           v-if="chart.normalPolyline"
           :points="chart.normalPolyline"
           fill="none"
-          stroke="var(--chart-line-primary)"
+          stroke="var(--status-info)"
           stroke-width="2"
           stroke-linejoin="round"
           stroke-linecap="round"
@@ -374,7 +445,7 @@ function onPointerLeave(): void {
           :cx="chart.activeNormalPoint.x"
           :cy="chart.activeNormalPoint.y"
           r="3.5"
-          fill="var(--chart-line-primary)"
+          fill="var(--status-info)"
         />
         <circle
           v-if="chart.activeStressPoint"
@@ -388,7 +459,7 @@ function onPointerLeave(): void {
       <!-- HTML Y 轴刻度（字号不随 SVG 缩放） -->
       <span
         v-for="tick in chart.yTicks"
-        :key="`y-${tick.label}`"
+        :key="`y-${tick.id}`"
         class="cash-chart__y-label font-numeric"
         :style="{ top: `${tick.y}px` }"
       >
@@ -399,15 +470,15 @@ function onPointerLeave(): void {
       <span
         v-if="chart.floorY != null && floorValue != null"
         class="cash-chart__floor-label font-numeric"
-        :style="{ top: `${Math.max(plot.top, Math.min(height - plot.bottom - 16, chart.floorY - 10))}px` }"
+        :style="{ top: `${Math.max(plot.top, Math.min(height - plot.bottom - 18, chart.floorY - 19))}px` }"
       >
-        保留线 ¥{{ formatCompactMoney(floorValue) }}
+        保留线 {{ formatAxisMoney(floorValue) }}
       </span>
 
       <!-- HTML X 轴刻度 -->
       <span
         v-for="tick in chart.xTicks"
-        :key="`x-${tick.label}`"
+        :key="`x-${tick.id}`"
         class="cash-chart__x-label font-numeric"
         :class="`is-${tick.align}`"
         :style="{ left: `${tick.x}px` }"
@@ -490,16 +561,30 @@ function onPointerLeave(): void {
   color: var(--status-error);
 }
 
+.cash-chart__reset {
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
+  color: var(--status-info);
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cash-chart__reset:hover {
+  background: var(--status-info-bg);
+}
+
 .cash-chart__tabs {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px 6px;
 }
 
 .cash-chart__tab {
   position: relative;
-  height: 28px;
-  padding: 0 9px;
+  min-height: 32px;
+  padding: 0 10px;
   border-radius: var(--radius-control);
   font-size: 12px;
   color: var(--text-secondary);
@@ -511,7 +596,7 @@ function onPointerLeave(): void {
 .cash-chart__tab::after {
   content: '';
   position: absolute;
-  inset: -8px 0;
+  inset: -6px 0;
 }
 
 .cash-chart__tab:hover {
@@ -520,7 +605,7 @@ function onPointerLeave(): void {
 }
 
 .cash-chart__tab.is-active {
-  background: var(--bg-elevated);
+  background: var(--bg-surface-hover);
   color: var(--text-primary);
   box-shadow: inset 0 0 0 1px var(--border-default);
 }
@@ -554,24 +639,26 @@ function onPointerLeave(): void {
 .cash-chart__y-label {
   position: absolute;
   left: 0;
-  width: 52px;
+  width: 56px;
   transform: translateY(-50%);
   text-align: right;
   font-size: 12px;
   line-height: 14px;
   color: var(--text-tertiary);
+  white-space: nowrap;
   pointer-events: none;
 }
 
 .cash-chart__floor-label {
   position: absolute;
-  right: 16px;
-  padding: 1px 6px;
+  right: 14px;
+  padding: 0 6px;
   border-radius: var(--radius-control);
   background: var(--status-error-bg);
   color: var(--status-error);
   font-size: 12px;
-  line-height: 16px;
+  line-height: 18px;
+  white-space: nowrap;
   pointer-events: none;
 }
 
@@ -616,7 +703,7 @@ function onPointerLeave(): void {
 }
 
 .cash-chart__line--normal {
-  border-top-color: var(--chart-line-primary);
+  border-top-color: var(--status-info);
 }
 
 .cash-chart__line--stress {
