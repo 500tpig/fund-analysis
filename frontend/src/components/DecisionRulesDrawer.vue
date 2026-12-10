@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { confirmDecisionRules, fetchDecisionRules, saveDecisionRules } from '@/api/client'
 import type { DecisionRuleSettings, DecisionRuleState } from '@/api/types'
 import Button from '@/components/ui/Button.vue'
@@ -9,8 +9,11 @@ const show = defineModel<boolean>('show', { required: true })
 const emit = defineEmits<{ updated: [] }>()
 const state = shallowRef<DecisionRuleState | null>(null)
 const draft = ref<DecisionRuleSettings | null>(null)
-const busy = ref(false)
+const busyMode = ref<'loading' | 'saving' | null>(null)
+const busy = computed(() => busyMode.value !== null)
 const error = ref('')
+const notice = ref('')
+const errorRef = ref<HTMLElement | null>(null)
 const reason = ref('')
 const confirmDiscipline = ref(false)
 const confirmReview = ref(false)
@@ -39,26 +42,47 @@ const targetLabels: Record<string, string> = {
 }
 const previous = computed(() => state.value?.active?.settings ?? state.value?.defaults)
 const cooldown = computed(() => state.value?.cooling_off)
+function sameScalar(a: unknown, b: unknown): boolean {
+  if (typeof a === 'boolean' || typeof b === 'boolean') return Boolean(a) === Boolean(b)
+  const sa = String(a ?? '').trim()
+  const sb = String(b ?? '').trim()
+  if (sa === sb) return true
+  const na = Number(sa)
+  const nb = Number(sb)
+  return sa !== '' && sb !== '' && Number.isFinite(na) && Number.isFinite(nb) && na === nb
+}
+
+function sameRange(a?: [string | number, string | number], b?: [string | number, string | number]): boolean {
+  if (!a && !b) return true
+  if (!a || !b) return false
+  return sameScalar(a[0], b[0]) && sameScalar(a[1], b[1])
+}
+
 function compareSettings(before?: DecisionRuleSettings, after?: DecisionRuleSettings | null) {
   if (!before || !after) return []
-  const diff = []
+  const diff: Array<[string, string | number | undefined, string | number | undefined, boolean]> = []
   for (const key of Object.keys(disciplineLabels) as (keyof typeof disciplineLabels)[]) {
-    diff.push([disciplineLabels[key], before.discipline[key], after.discipline[key]])
+    diff.push([disciplineLabels[key], before.discipline[key], after.discipline[key], sameScalar(before.discipline[key], after.discipline[key])])
   }
   for (const key of Object.keys(strategyLabels) as (keyof typeof strategyLabels)[]) {
-    diff.push([strategyLabels[key], before.strategy[key], after.strategy[key]])
+    diff.push([strategyLabels[key], before.strategy[key], after.strategy[key], sameScalar(before.strategy[key], after.strategy[key])])
   }
   diff.push(
-    ['批次间隔（开放日）', before.strategy.batch_gap, after.strategy.batch_gap],
-    ['A 股权益允许新增', before.strategy.allow_cn_buy ? '是' : '否', after.strategy.allow_cn_buy ? '是' : '否'],
-    ['5 日跌幅（%）', before.drop_5d_pct, after.drop_5d_pct],
-    ['20 日回撤（%）', before.drawdown_20d_pct, after.drawdown_20d_pct],
-    ['冷静期（天）', before.cooling_days, after.cooling_days],
+    ['批次间隔（开放日）', before.strategy.batch_gap, after.strategy.batch_gap, sameScalar(before.strategy.batch_gap, after.strategy.batch_gap)],
+    ['A 股权益允许新增', before.strategy.allow_cn_buy ? '是' : '否', after.strategy.allow_cn_buy ? '是' : '否', Boolean(before.strategy.allow_cn_buy) === Boolean(after.strategy.allow_cn_buy)],
+    ['5 日跌幅（%）', before.drop_5d_pct, after.drop_5d_pct, sameScalar(before.drop_5d_pct, after.drop_5d_pct)],
+    ['20 日回撤（%）', before.drawdown_20d_pct, after.drawdown_20d_pct, sameScalar(before.drawdown_20d_pct, after.drawdown_20d_pct)],
+    ['冷静期（天）', before.cooling_days, after.cooling_days, sameScalar(before.cooling_days, after.cooling_days)],
   )
   for (const key of Object.keys(targetLabels)) {
-    diff.push([targetLabels[key], before.strategy.targets[key]?.join('–'), after.strategy.targets[key]?.join('–')])
+    diff.push([
+      targetLabels[key],
+      before.strategy.targets[key]?.join('–'),
+      after.strategy.targets[key]?.join('–'),
+      sameRange(before.strategy.targets[key], after.strategy.targets[key]),
+    ])
   }
-  return diff.filter(([, a, b]) => String(a) !== String(b))
+  return diff.filter(([, , , same]) => !same).map(([label, a, b]) => [label, a, b] as const)
 }
 const differences = computed(() => compareSettings(previous.value, draft.value))
 const pendingDifferences = computed(() => compareSettings(previous.value, state.value?.pending?.settings))
@@ -69,11 +93,11 @@ const needsDisciplineConfirm = computed(() => {
   if (!before || !after) return false
   return (
     (Object.keys(disciplineLabels) as (keyof typeof disciplineLabels)[]).some(
-      key => String(before.discipline[key]) !== String(after.discipline[key]),
+      key => !sameScalar(before.discipline[key], after.discipline[key]),
     )
-    || String(before.drop_5d_pct) !== String(after.drop_5d_pct)
-    || String(before.drawdown_20d_pct) !== String(after.drawdown_20d_pct)
-    || String(before.cooling_days) !== String(after.cooling_days)
+    || !sameScalar(before.drop_5d_pct, after.drop_5d_pct)
+    || !sameScalar(before.drawdown_20d_pct, after.drawdown_20d_pct)
+    || !sameScalar(before.cooling_days, after.cooling_days)
   )
 })
 const needsReviewConfirm = computed(() => {
@@ -83,12 +107,12 @@ const needsReviewConfirm = computed(() => {
   if (!before || !after) return false
   return (
     (Object.keys(strategyLabels) as (keyof typeof strategyLabels)[]).some(
-      key => String(before.strategy[key]) !== String(after.strategy[key]),
+      key => !sameScalar(before.strategy[key], after.strategy[key]),
     )
-    || String(before.strategy.batch_gap) !== String(after.strategy.batch_gap)
+    || !sameScalar(before.strategy.batch_gap, after.strategy.batch_gap)
     || Boolean(before.strategy.allow_cn_buy) !== Boolean(after.strategy.allow_cn_buy)
     || Object.keys(targetLabels).some(
-      key => before.strategy.targets[key]?.join('–') !== after.strategy.targets[key]?.join('–'),
+      key => !sameRange(before.strategy.targets[key], after.strategy.targets[key]),
     )
   )
 })
@@ -101,68 +125,102 @@ async function load() {
   confirmReview.value = false
 }
 
-async function run(task: () => Promise<void>) {
+async function run(mode: 'loading' | 'saving', task: () => Promise<void>) {
   if (busy.value) return
   error.value = ''
-  busy.value = true
+  notice.value = ''
+  busyMode.value = mode
   try {
     await task()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '规则操作失败'
+    void nextTick(() => {
+      errorRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    })
   } finally {
-    busy.value = false
+    busyMode.value = null
   }
 }
 
 function save() {
   if (!draft.value || !state.value) return
+  const cleanReason = reason.value.trim()
+  if (!cleanReason) {
+    error.value = '请填写确认理由'
+    void nextTick(() => { errorRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) })
+    return
+  }
   const payload = {
     settings: draft.value,
-    reason: reason.value,
+    reason: cleanReason,
     base_version_id: state.value.active?.id ?? null,
     confirm_discipline: confirmDiscipline.value,
     confirm_review: confirmReview.value,
   }
-  void run(async () => {
-    await saveDecisionRules(payload)
+  void run('saving', async () => {
+    const saved = await saveDecisionRules(payload)
     await load()
+    notice.value = state.value?.pending?.id === saved.id
+      ? `规则 v${saved.id} 已保存为待生效，冷静期结束后需再次确认生效。`
+      : `规则 v${saved.id} 已保存并生效。`
     emit('updated')
   })
 }
 
 function confirmPending(version: number) {
-  void run(async () => {
+  void run('saving', async () => {
     await confirmDecisionRules(version)
     await load()
+    notice.value = `规则 v${version} 已确认生效。`
     emit('updated')
   })
 }
 
-watch(show, (open) => { if (open) void run(load) })
+function handleClose() {
+  if (!busy.value) show.value = false
+}
+
+watch(show, (open) => {
+  if (open) {
+    notice.value = ''
+    void run('loading', load)
+  }
+})
 </script>
 
 <template>
   <Drawer
-    v-model:show="show"
+    :show="show"
     title="今日决策规则"
+    @close="handleClose"
   >
     <div class="rule-content">
       <p
         v-if="busy"
         role="status"
+        class="rule-banner rule-banner--info"
       >
-        正在读取规则…
+        {{ busyMode === 'saving' ? '正在保存规则…' : '正在读取规则…' }}
+      </p>
+      <p
+        v-if="notice"
+        role="status"
+        class="rule-banner rule-banner--info"
+      >
+        {{ notice }}
       </p>
       <p
         v-if="error"
+        ref="errorRef"
         role="alert"
+        class="rule-banner rule-banner--error"
       >
         {{ error }}
       </p>
       <Button
         v-if="error && !state"
         variant="outline"
-        @click="run(load)"
+        @click="run('loading', load)"
       >
         重试
       </Button>
@@ -270,6 +328,11 @@ watch(show, (open) => { if (open) void run(load) })
             </div>
             <details>
               <summary>方向目标区间（%）</summary>
+              <div class="target-grid target-grid--head">
+                <span>方向</span>
+                <span>下限(%)</span>
+                <span>上限(%)</span>
+              </div>
               <div
                 v-for="(range, key) in draft.strategy.targets"
                 :key="key"
@@ -278,12 +341,14 @@ watch(show, (open) => { if (open) void run(load) })
                 <span>{{ targetLabels[key] }}</span>
                 <input
                   v-model="range[0]"
+                  class="font-numeric"
                   :aria-label="`${targetLabels[key]}下限`"
                   inputmode="decimal"
                   required
                 >
                 <input
                   v-model="range[1]"
+                  class="font-numeric"
                   :aria-label="`${targetLabels[key]}上限`"
                   inputmode="decimal"
                   required
@@ -319,6 +384,13 @@ watch(show, (open) => { if (open) void run(load) })
             type="checkbox"
             :required="needsReviewConfirm"
           > 已复查并核对策略调整</label>
+          <p
+            v-if="error"
+            role="alert"
+            class="rule-banner rule-banner--error"
+          >
+            {{ error }}
+          </p>
           <Button
             type="submit"
             variant="primary"
@@ -345,16 +417,20 @@ watch(show, (open) => { if (open) void run(load) })
 
 <style scoped>
 .rule-content { display: grid; gap: 16px; padding-bottom: 16px; font-size: 14px; }
-.rule-card { padding: 12px; border-radius: var(--radius-panel); background: var(--bg-elevated); }
+.rule-banner { padding: 10px 12px; border-radius: var(--radius-control); font-size: 13px; margin: 0; }
+.rule-banner--info { background: var(--status-info-bg); color: var(--status-info); }
+.rule-banner--error { background: var(--status-error-bg); color: var(--status-error); }
+.rule-card { padding: 12px; border-radius: var(--radius-panel); background: var(--bg-elevated); border: 1px solid var(--border-subtle); }
 .rule-card h3 { font-weight: 650; margin-bottom: 4px; }
 .rule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.target-grid { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px; gap: 8px; align-items: center; }
+.target-grid { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px; gap: 8px; align-items: center; margin-top: 8px; }
+.target-grid--head { font-size: 12px; color: var(--text-tertiary); margin-top: 4px; }
 .rule-content label { display: grid; gap: 4px; align-content: start; }
 .rule-content input:not([type='checkbox']), .rule-content textarea {
   width: 100%;
   min-height: 44px;
   padding: 6px 8px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-control);
   background: var(--bg-surface);
   color: var(--text-primary);
@@ -363,4 +439,7 @@ watch(show, (open) => { if (open) void run(load) })
 .rule-content .rule-check { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .rule-content summary { min-height: 44px; align-content: center; cursor: pointer; }
 .rule-content button { min-height: 44px; }
+@media (max-width: 520px) {
+  .rule-grid { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

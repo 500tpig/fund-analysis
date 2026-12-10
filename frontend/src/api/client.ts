@@ -53,6 +53,21 @@ async function requestJson<T>(input: RequestInfo | URL, init?: RequestInit): Pro
   return payload as T
 }
 
+function translateValidationIssue(issue: { msg?: unknown; loc?: unknown }): string {
+  const raw = typeof issue.msg === 'string' ? issue.msg.trim() : ''
+  if (!raw) return '输入格式有误，请检查后重试'
+  const cleaned = raw.replace(/^Value error,\s*/i, '')
+  if (/[\u4e00-\u9fff]/.test(cleaned)) return cleaned
+  if (/valid decimal|valid number/i.test(cleaned)) return '请输入合法数字'
+  if (/match pattern.*decision_/i.test(cleaned)) return '关联建议编号格式有误（需以 decision_ 开头）'
+  if (/match pattern/i.test(cleaned)) return '输入格式不符合要求，请检查位数或格式'
+  if (/field required/i.test(cleaned)) return '请填写必填项'
+  if (/greater than or equal|greater than/i.test(cleaned)) return '输入数值过小，请检查范围'
+  if (/less than or equal|less than/i.test(cleaned)) return '输入数值超出上限，请检查范围'
+  if (/valid date|date_from_datetime/i.test(cleaned)) return '日期格式须为 YYYY-MM-DD'
+  return cleaned
+}
+
 function errorDetail(payload: unknown): string | null {
   if (!payload || typeof payload !== 'object' || !('detail' in payload)) return null
   const detail = (payload as { detail: unknown }).detail
@@ -60,8 +75,10 @@ function errorDetail(payload: unknown): string | null {
   if (detail && typeof detail === 'object' && 'message' in detail) {
     return String((detail as { message: unknown }).message)
   }
-  if (Array.isArray(detail)) return detail.map(issue => issue.msg ?? '输入无效').join('，')
-  return String(detail)
+  if (Array.isArray(detail)) {
+    return detail.map(issue => translateValidationIssue(issue as { msg?: unknown; loc?: unknown })).join('；')
+  }
+  return String(detail).replace(/^Value error,\s*/i, '')
 }
 
 export function fetchHoldings(): Promise<HoldingsResponse> {

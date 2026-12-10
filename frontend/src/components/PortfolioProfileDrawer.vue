@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { savePortfolioProfile } from '@/api/client'
 import type {
   PortfolioActionIntent,
@@ -118,10 +118,23 @@ function hydrate(source: PortfolioFundingProfile | null) {
   }
 }
 
+const errorRef = ref<HTMLElement | null>(null)
+const channelKeys = new WeakMap<PortfolioChannelCondition, string>()
+let channelKeySeq = 0
+
+function channelKey(item: PortfolioChannelCondition): string {
+  let key = channelKeys.get(item)
+  if (!key) {
+    key = `ch_${++channelKeySeq}`
+    channelKeys.set(item, key)
+  }
+  return key
+}
+
 watch(
-  () => [props.show, props.profile] as const,
-  ([shown]) => {
-    if (shown) {
+  () => props.show,
+  (shown, prev) => {
+    if (shown && !prev) {
       error.value = ''
       hydrate(props.profile)
     }
@@ -269,8 +282,87 @@ function opt(text: string | null | undefined): string | null {
   return trimmed ? trimmed : null
 }
 
+function isMoneyText(value: string | null | undefined, required = false): boolean {
+  const text = (value ?? '').trim()
+  if (!text) return !required
+  return /^[0-9]+(\.[0-9]{1,2})?$/.test(text)
+}
+
+function isFundCode(value: string | null | undefined): boolean {
+  return /^[0-9]{6}$/.test((value ?? '').trim())
+}
+
+function validateForm(): { section: typeof activeSection.value; message: string } | null {
+  const f = form.value
+  for (const [val, label] of [
+    [f.starting_cash, '可用现金起点'],
+    [f.cash_floor, '现金底线'],
+    [f.one_time_budget, '一次性新增预算'],
+    [f.used_one_time_budget, '已用一次性预算'],
+    [f.monthly_extra_budget, '月度额外追加预算'],
+    [f.used_monthly_budget, '本月已用额外预算'],
+  ] as const) {
+    if (!isMoneyText(val)) {
+      return { section: 'base', message: `「资金底线」中的${label}须为非负金额（最多两位小数）` }
+    }
+  }
+  for (let i = 0; i < f.cash_events.length; i++) {
+    const item = f.cash_events[i]
+    if (!item.label.trim()) {
+      return { section: 'events', message: `「收付/在途」第 ${i + 1} 项须填写名称` }
+    }
+    if (!isMoneyText(item.amount, true)) {
+      return { section: 'events', message: `「收付/在途」第 ${i + 1} 项金额须为非负数字（最多两位小数）` }
+    }
+    if (item.recurrence === 'monthly' && (!item.event_date || !item.day_of_month)) {
+      return { section: 'events', message: `「收付/在途」第 ${i + 1} 项按月重复须填写生效日和每月日期` }
+    }
+    if (item.fund_code?.trim() && !isFundCode(item.fund_code)) {
+      return { section: 'events', message: `「收付/在途」第 ${i + 1} 项基金代码须为 6 位数字` }
+    }
+  }
+  for (let i = 0; i < f.recurring_plans.length; i++) {
+    const item = f.recurring_plans[i]
+    if (!isFundCode(item.fund_code)) {
+      return { section: 'recurring', message: `「现有定投」第 ${i + 1} 项基金代码须为 6 位数字` }
+    }
+    if (!item.fund_name.trim()) {
+      return { section: 'recurring', message: `「现有定投」第 ${i + 1} 项须填写基金名称` }
+    }
+    if (!isMoneyText(item.amount, true)) {
+      return { section: 'recurring', message: `「现有定投」第 ${i + 1} 项定投金额须为非负数字（最多两位小数）` }
+    }
+  }
+  for (let i = 0; i < f.channel_conditions.length; i++) {
+    const item = f.channel_conditions[i]
+    if (!isFundCode(item.fund_code)) {
+      return { section: 'channels', message: `「渠道核对」第 ${i + 1} 项基金代码须为 6 位数字` }
+    }
+  }
+  for (let i = 0; i < f.action_intents.length; i++) {
+    const item = f.action_intents[i]
+    if (!isFundCode(item.fund_code)) {
+      return { section: 'intents', message: `「买卖计划」第 ${i + 1} 项基金代码须为 6 位数字` }
+    }
+  }
+  return null
+}
+
+function showValidationError(message: string) {
+  error.value = message
+  void nextTick(() => {
+    errorRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  })
+}
+
 async function submit() {
   if (saving.value) return
+  const invalid = validateForm()
+  if (invalid) {
+    activeSection.value = invalid.section
+    showValidationError(invalid.message)
+    return
+  }
   saving.value = true
   error.value = ''
   try {
@@ -355,7 +447,7 @@ async function submit() {
     emit('saved', saved)
     emit('update:show', false)
   } catch (caught) {
-    error.value = caught instanceof Error ? caught.message : '保存资金档案失败'
+    showValidationError(caught instanceof Error ? caught.message : '保存资金档案失败')
   } finally {
     saving.value = false
   }
@@ -378,6 +470,7 @@ const sectionTabs = [
   >
     <form
       id="portfolio-profile-form"
+      novalidate
       class="profile-form space-y-5"
       @submit.prevent="submit"
     >
@@ -387,6 +480,7 @@ const sectionTabs = [
 
       <div
         v-if="error"
+        ref="errorRef"
         role="alert"
         class="rounded-(--radius-control) bg-[var(--status-error-bg)] px-3 py-2.5 text-[13px] text-[var(--status-error)]"
       >
@@ -429,10 +523,10 @@ const sectionTabs = [
           </label>
           <label class="pf-field">
             <span>现金底线（元）</span>
-            <small>{{ profile?.cash_floor_locked ? '由生效规则管理' : '任何时点不可跌破的安全保留线' }}</small>
+            <small>{{ profile?.cash_floor_locked ? '已由生效规则锁定，如需修改请前往「交易规则」' : '任何时点不可跌破的安全保留线' }}</small>
             <input
               v-model="form.cash_floor"
-              :readonly="!!profile?.cash_floor_locked"
+              :disabled="!!profile?.cash_floor_locked"
               inputmode="decimal"
               pattern="^[0-9]+(\.[0-9]{1,2})?$"
               placeholder="例如 10000.00"
@@ -888,7 +982,7 @@ const sectionTabs = [
 
         <div
           v-for="(item, index) in form.channel_conditions"
-          :key="`${item.fund_code}-${index}`"
+          :key="channelKey(item)"
           class="pf-card space-y-3"
         >
           <div class="flex items-center justify-between gap-2">
@@ -1244,6 +1338,12 @@ const sectionTabs = [
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: 16px;
+}
+
+.pf-field input:disabled {
+  background: var(--bg-surface-hover);
+  color: var(--text-tertiary);
+  cursor: not-allowed;
 }
 
 .pf-field input:user-invalid,

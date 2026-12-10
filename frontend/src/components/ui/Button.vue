@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { Loader2 } from '@lucide/vue'
 
 interface Props {
@@ -22,8 +22,6 @@ const emit = defineEmits<{
   click: [e: MouseEvent]
 }>()
 
-const shaking = ref(false)
-
 const variantClasses = computed(() => {
   switch (props.variant) {
     case 'primary':
@@ -45,31 +43,24 @@ const variantClasses = computed(() => {
 const sizeClasses = computed(() => {
   switch (props.size) {
     case 'compact':
-      return 'relative h-8 px-2.5 text-[13px] rounded-(--radius-control) gap-1.5 after:absolute after:-inset-y-[6px] after:inset-x-0 after:content-[\'\']'
+      return 'relative min-h-0 h-8 px-2.5 text-[13px] rounded-(--radius-control) gap-1.5 after:absolute after:-inset-y-[6px] after:inset-x-0 after:content-[\'\']'
     case 'sm':
-      return 'relative h-9 px-3 text-[13px] rounded-(--radius-control) gap-1.5 after:absolute after:-inset-y-[4px] after:inset-x-0 after:content-[\'\']'
+      return 'relative min-h-0 h-9 px-3 text-[13px] rounded-(--radius-control) gap-1.5 after:absolute after:-inset-y-[4px] after:inset-x-0 after:content-[\'\']'
     case 'lg':
-      return 'h-10 px-4 text-[14px] rounded-(--radius-control) gap-2'
+      return 'relative min-h-0 h-10 px-4 text-[14px] rounded-(--radius-control) gap-2 after:absolute after:-inset-y-[2px] after:inset-x-0 after:content-[\'\']'
     case 'icon':
-      return 'relative h-9 w-9 p-0 rounded-(--radius-control) justify-center after:absolute after:inset-[-6px] after:content-[\'\']'
+      return 'relative min-h-0 min-w-0 h-9 w-9 p-0 rounded-(--radius-control) justify-center after:absolute after:inset-[-6px] after:content-[\'\']'
     case 'icon-sm':
-      return 'relative h-8 w-8 p-0 rounded-(--radius-control) justify-center text-[12px] after:absolute after:inset-[-8px] after:content-[\'\']'
+      return 'relative min-h-0 min-w-0 h-8 w-8 p-0 rounded-(--radius-control) justify-center text-[12px] after:absolute after:inset-[-8px] after:content-[\'\']'
     case 'md':
     default:
-      return 'relative h-10 px-3.5 text-[13px] rounded-(--radius-control) gap-1.5 after:absolute after:-inset-y-[2px] after:inset-x-0 after:content-[\'\']'
+      return 'relative min-h-0 h-10 px-3.5 text-[13px] rounded-(--radius-control) gap-1.5 after:absolute after:-inset-y-[2px] after:inset-x-0 after:content-[\'\']'
   }
 })
 
 function handleClick(e: MouseEvent) {
   if (props.disabled || props.loading) {
     e.preventDefault()
-    shaking.value = false
-    requestAnimationFrame(() => {
-      shaking.value = true
-    })
-    window.setTimeout(() => {
-      shaking.value = false
-    }, 360)
     return
   }
   emit('click', e)
@@ -86,10 +77,8 @@ function handleClick(e: MouseEvent) {
       variantClasses,
       sizeClasses,
       disabled || loading ? 'opacity-40' : '',
-      shaking ? 'is-shaking' : '',
     ]"
     @click="handleClick"
-    @animationend="shaking = false"
   >
     <Loader2
       v-if="loading"

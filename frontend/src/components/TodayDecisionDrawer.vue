@@ -21,7 +21,7 @@ import type {
 import AllocationHealthChart from '@/components/AllocationHealthChart.vue'
 import Button from '@/components/ui/Button.vue'
 import Drawer from '@/components/ui/Drawer.vue'
-import { formatBeijingDateTimeWithYear, formatCompactMoney } from '@/shared/formatters'
+import { beijingDateISO, formatBeijingDateTimeWithYear, formatCompactMoney } from '@/shared/formatters'
 import { formatDecimal, newIdempotencyKey } from '@/shared/simulation'
 
 const emit = defineEmits<{
@@ -82,19 +82,13 @@ const cashLabels = {
   combined_stress_min: '工资晚到且赎回未到',
 } as const
 
-function todayBeijingISO(): string {
-  const now = new Date()
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now)
-  const y = parts.find(p => p.type === 'year')?.value ?? String(now.getFullYear())
-  const m = parts.find(p => p.type === 'month')?.value ?? '01'
-  const d = parts.find(p => p.type === 'day')?.value ?? '01'
-  return `${y}-${m}-${d}`
+function previewFloorMoney(val: string | number | null | undefined): string {
+  const num = Number(val)
+  if (!Number.isFinite(num) || num < 0) return '待核对'
+  return `¥${formatCompactMoney(num)}`
 }
+
+let requestSeq = 0
 
 function money(value: string | number | null | undefined): string {
   if (value == null || value === '') return '待核对'
@@ -162,12 +156,12 @@ function syncOnboardingDrafts() {
   }
   if (profileState.value) {
     quickCash.value = profileState.value.starting_cash ?? ''
-    quickVerifiedAt.value = profileState.value.cash_verified_at || todayBeijingISO()
+    quickVerifiedAt.value = profileState.value.cash_verified_at || beijingDateISO()
     quickFloor.value = rulesState.value?.active?.settings.discipline.cash_floor
       ?? profileState.value.cash_floor
       ?? '50000'
   } else {
-    quickVerifiedAt.value = todayBeijingISO()
+    quickVerifiedAt.value = beijingDateISO()
     quickFloor.value = rulesState.value?.active?.settings.discipline.cash_floor ?? '50000'
   }
 }
@@ -203,6 +197,22 @@ async function openDecision() {
 
 async function submitQuickRules() {
   if (savingSetup.value || !ruleDraft.value) return
+  for (const [val, label] of [
+    [ruleDraft.value.discipline.cash_floor, '现金保留线'],
+    [ruleDraft.value.discipline.one_time_budget, '一次性总预算'],
+    [ruleDraft.value.discipline.monthly_budget, '月度追加上限'],
+  ] as const) {
+    const parsed = Number(String(val).trim())
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setupError.value = `请输入有效的${label}（非负数字）`
+      return
+    }
+  }
+  const coolDays = Number(ruleDraft.value.cooling_days)
+  if (!Number.isInteger(coolDays) || coolDays < 1 || coolDays > 30) {
+    setupError.value = '大跌冷静期须为 1 至 30 之间的整数天数'
+    return
+  }
   if (!confirmDiscipline.value || !confirmReview.value) {
     setupError.value = '请先勾选确认纪律底线与配置策略'
     return
@@ -230,8 +240,26 @@ async function submitQuickCash() {
   if (savingSetup.value) return
   const cashVal = quickCash.value.trim()
   const floorVal = quickFloor.value.trim()
-  if (!cashVal || Number.isNaN(Number(cashVal)) || Number(cashVal) < 0) {
+  const cashNum = Number(cashVal)
+  if (!cashVal || !Number.isFinite(cashNum) || cashNum < 0) {
     setupError.value = '请输入有效的当前可用现金金额'
+    return
+  }
+  const floorNum = floorVal ? Number(floorVal) : Number.NaN
+  if (floorVal && (!Number.isFinite(floorNum) || floorNum < 0)) {
+    setupError.value = '请输入有效的现金保留线金额'
+    return
+  }
+  const salaryRaw = quickSalary.value.trim()
+  const salaryNum = salaryRaw ? Number(salaryRaw) : Number.NaN
+  if (salaryRaw && (!Number.isFinite(salaryNum) || salaryNum <= 0)) {
+    setupError.value = '每月工资须为大于 0 的纯数字（或不填）'
+    return
+  }
+  const livingRaw = quickLiving.value.trim()
+  const livingNum = livingRaw ? Number(livingRaw) : Number.NaN
+  if (livingRaw && (!Number.isFinite(livingNum) || livingNum <= 0)) {
+    setupError.value = '每月生活费须为大于 0 的纯数字（或不填）'
     return
   }
   savingSetup.value = true
@@ -239,10 +267,9 @@ async function submitQuickCash() {
   try {
     const existing = profileState.value ?? await fetchPortfolioProfile().catch(() => null)
     const nextEvents = [...(existing?.cash_events ?? [])]
-    const today = quickVerifiedAt.value.trim() || todayBeijingISO()
+    const today = quickVerifiedAt.value.trim() || beijingDateISO()
 
-    const salaryNum = Number(quickSalary.value.trim())
-    if (quickSalary.value.trim() && Number.isFinite(salaryNum) && salaryNum > 0) {
+    if (salaryRaw && Number.isFinite(salaryNum) && salaryNum > 0) {
       const dayNum = Math.max(1, Math.min(28, Number(quickSalaryDay.value) || 15))
       nextEvents.push({
         id: `ev_salary_${Date.now().toString(36)}`,
@@ -263,8 +290,7 @@ async function submitQuickCash() {
       })
     }
 
-    const livingNum = Number(quickLiving.value.trim())
-    if (quickLiving.value.trim() && Number.isFinite(livingNum) && livingNum > 0) {
+    if (livingRaw && Number.isFinite(livingNum) && livingNum > 0) {
       nextEvents.push({
         id: `ev_living_${Date.now().toString(36)}`,
         label: '每月生活费',
@@ -285,9 +311,9 @@ async function submitQuickCash() {
     }
 
     await savePortfolioProfile({
-      starting_cash: Number(cashVal).toFixed(2),
+      starting_cash: cashNum.toFixed(2),
       cash_verified_at: today,
-      cash_floor: floorVal ? Number(floorVal).toFixed(2) : (existing?.cash_floor ?? '50000.00'),
+      cash_floor: floorVal ? floorNum.toFixed(2) : (existing?.cash_floor ?? '50000.00'),
       one_time_budget: existing?.one_time_budget ?? null,
       used_one_time_budget: existing?.used_one_time_budget ?? '0.00',
       monthly_extra_budget: existing?.monthly_extra_budget ?? null,
@@ -315,28 +341,40 @@ async function submitQuickCash() {
 }
 
 async function openHistory() {
+  if (busy.value) return
+  const seq = ++requestSeq
   busy.value = true
   error.value = ''
   try {
-    history.value = (await fetchDecisions()).items
+    const items = (await fetchDecisions()).items
+    if (seq !== requestSeq) return
+    history.value = items
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '读取历史决策失败'
+    if (seq === requestSeq) {
+      error.value = cause instanceof Error ? cause.message : '读取历史决策失败'
+    }
   } finally {
-    busy.value = false
+    if (seq === requestSeq) busy.value = false
   }
 }
 
 async function showReport(item: DecisionReportSummary) {
+  if (busy.value) return
+  const seq = ++requestSeq
   busy.value = true
   error.value = ''
   try {
-    report.value = await fetchDecision(item.id)
+    const next = await fetchDecision(item.id)
+    if (seq !== requestSeq) return
+    report.value = next
     history.value = null
     question.value = null
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '读取历史决策失败'
+    if (seq === requestSeq) {
+      error.value = cause instanceof Error ? cause.message : '读取历史决策失败'
+    }
   } finally {
-    busy.value = false
+    if (seq === requestSeq) busy.value = false
   }
 }
 
@@ -442,7 +480,7 @@ defineExpose({ openDecision })
             <div>
               <dt>现金保留底线</dt>
               <dd class="font-numeric">
-                ¥{{ formatCompactMoney(Number(ruleDraft.discipline.cash_floor)) }}
+                {{ previewFloorMoney(ruleDraft.discipline.cash_floor) }}
               </dd>
             </div>
             <div>
@@ -481,82 +519,87 @@ defineExpose({ openDecision })
             />
           </div>
 
-          <details class="setup-advanced">
-            <summary>先微调核心底线数值（可选）</summary>
-            <div class="setup-grid">
-              <label>
-                <span>现金保留线（元）</span>
+          <form
+            class="setup-form"
+            @submit.prevent="submitQuickRules"
+          >
+            <details class="setup-advanced">
+              <summary>先微调核心底线数值（可选）</summary>
+              <div class="setup-grid">
+                <label>
+                  <span>现金保留线（元）</span>
+                  <input
+                    v-model="ruleDraft.discipline.cash_floor"
+                    inputmode="decimal"
+                  >
+                </label>
+                <label>
+                  <span>一次性总预算（元）</span>
+                  <input
+                    v-model="ruleDraft.discipline.one_time_budget"
+                    inputmode="decimal"
+                  >
+                </label>
+                <label>
+                  <span>月度追加上限（元）</span>
+                  <input
+                    v-model="ruleDraft.discipline.monthly_budget"
+                    inputmode="decimal"
+                  >
+                </label>
+                <label>
+                  <span>大跌冷静期（天）</span>
+                  <input
+                    v-model.number="ruleDraft.cooling_days"
+                    type="number"
+                    min="1"
+                    max="30"
+                  >
+                </label>
+              </div>
+              <label class="setup-field">
+                <span>启用说明</span>
                 <input
-                  v-model="ruleDraft.discipline.cash_floor"
-                  inputmode="decimal"
+                  v-model="ruleReason"
+                  maxlength="300"
                 >
               </label>
-              <label>
-                <span>一次性总预算（元）</span>
+            </details>
+
+            <div class="setup-checks">
+              <label class="setup-check">
                 <input
-                  v-model="ruleDraft.discipline.one_time_budget"
-                  inputmode="decimal"
+                  v-model="confirmDiscipline"
+                  type="checkbox"
                 >
+                <span>确认以上现金保留线、仓位上限与冷静期底线</span>
               </label>
-              <label>
-                <span>月度追加上限（元）</span>
+              <label class="setup-check">
                 <input
-                  v-model="ruleDraft.discipline.monthly_budget"
-                  inputmode="decimal"
+                  v-model="confirmReview"
+                  type="checkbox"
                 >
-              </label>
-              <label>
-                <span>大跌冷静期（天）</span>
-                <input
-                  v-model.number="ruleDraft.cooling_days"
-                  type="number"
-                  min="1"
-                  max="30"
-                >
+                <span>确认采用这套配置目标作为首版策略</span>
               </label>
             </div>
-            <label class="setup-field">
-              <span>启用说明</span>
-              <input
-                v-model="ruleReason"
-                maxlength="300"
-              >
-            </label>
-          </details>
 
-          <div class="setup-checks">
-            <label class="setup-check">
-              <input
-                v-model="confirmDiscipline"
-                type="checkbox"
-              >
-              <span>确认以上现金保留线、仓位上限与冷静期底线</span>
-            </label>
-            <label class="setup-check">
-              <input
-                v-model="confirmReview"
-                type="checkbox"
-              >
-              <span>确认采用这套配置目标作为首版策略</span>
-            </label>
-          </div>
+            <p
+              v-if="setupError"
+              role="alert"
+              class="setup-error"
+            >
+              {{ setupError }}
+            </p>
 
-          <p
-            v-if="setupError"
-            role="alert"
-            class="setup-error"
-          >
-            {{ setupError }}
-          </p>
-
-          <Button
-            variant="primary"
-            class="w-full"
-            :loading="savingSetup"
-            @click="submitQuickRules"
-          >
-            确认底线并继续
-          </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              class="w-full"
+              :loading="savingSetup"
+            >
+              确认底线并继续
+            </Button>
+          </form>
         </section>
       </template>
 
@@ -784,7 +827,9 @@ defineExpose({ openDecision })
             class="action-card__companion font-numeric"
           >
             可同步配合：小额买入 {{ report.companion.fund_code }} {{ report.companion.share_class }}，
-            {{ money(report.companion.amount) }}（{{ report.companion.timing?.submit_deadline }}前核对）。
+            {{ money(report.companion.amount) }}<template v-if="report.companion.timing?.submit_deadline">
+              （{{ report.companion.timing.submit_deadline }}前核对）
+            </template>。
           </p>
 
           <p
@@ -800,31 +845,35 @@ defineExpose({ openDecision })
           >
             请在支付宝下单页核对当日实际费率与限额后手动执行。
           </p>
-          <div class="flex flex-wrap gap-x-3">
-            <RouterLink
-              :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'primary', track: '1' } }"
-              class="text-filter min-h-[44px]"
-            >
-              查看对账与跟踪
-            </RouterLink>
+          <div class="action-card__links">
             <RouterLink
               :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'primary' } }"
-              class="text-filter min-h-[44px]"
+              class="action-card__link action-card__link--primary"
+              @click="show = false"
             >
               {{ report.primary.status === 'action' && report.primary.fund_code ? '按凭证记录成交' : '记录实际操作' }}
             </RouterLink>
+            <RouterLink
+              :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'primary', track: '1' } }"
+              class="action-card__link"
+              @click="show = false"
+            >
+              查看对账与跟踪
+            </RouterLink>
             <template v-if="report.companion">
               <RouterLink
-                :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'companion', track: '1' } }"
-                class="text-filter min-h-[44px]"
-              >
-                查看配合方案跟踪
-              </RouterLink>
-              <RouterLink
                 :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'companion' } }"
-                class="text-filter min-h-[44px]"
+                class="action-card__link"
+                @click="show = false"
               >
                 记录配合方案成交
+              </RouterLink>
+              <RouterLink
+                :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'companion', track: '1' } }"
+                class="action-card__link"
+                @click="show = false"
+              >
+                查看配合方案跟踪
               </RouterLink>
             </template>
           </div>
@@ -838,8 +887,15 @@ defineExpose({ openDecision })
           <span>
             安全可投 <strong>{{ money(cashSafetySummary.investable) }}</strong>
           </span>
-          <span :class="{ 'is-danger': cashSafetySummary.stressBreaches }">
+          <span
+            class="inline-flex items-center gap-1.5"
+            :class="{ 'is-danger': cashSafetySummary.stressBreaches }"
+          >
             压力最低余钱 <strong>{{ money(cashSafetySummary.stressMin) }}</strong>
+            <em
+              v-if="cashSafetySummary.stressBreaches"
+              class="decision-danger-tag"
+            >低于保留线</em>
           </span>
         </div>
 
@@ -1120,6 +1176,7 @@ defineExpose({ openDecision })
   padding: 12px;
   border-radius: var(--radius-control);
   background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
 }
 
 .setup-preview div {
@@ -1145,6 +1202,7 @@ defineExpose({ openDecision })
   padding: 12px;
   border-radius: var(--radius-control);
   background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
 }
 
 .setup-subhead {
@@ -1182,7 +1240,13 @@ defineExpose({ openDecision })
   border-radius: var(--radius-control);
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: 16px;
+}
+
+@media (max-width: 520px) {
+  .setup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .setup-field input:disabled,
@@ -1336,6 +1400,7 @@ defineExpose({ openDecision })
   padding: 12px;
   border-radius: var(--radius-control);
   background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
 }
 
 .action-card__facts div {
@@ -1363,6 +1428,7 @@ defineExpose({ openDecision })
   padding: 8px 12px;
   border-radius: var(--radius-control);
   background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
   font-size: 13px;
   color: var(--text-secondary);
 }
@@ -1376,6 +1442,7 @@ defineExpose({ openDecision })
   padding: 8px 10px;
   border-radius: var(--radius-control);
   background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -1384,6 +1451,55 @@ defineExpose({ openDecision })
   margin: 0;
   font-size: 12px;
   color: var(--text-tertiary);
+}
+
+.action-card__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.action-card__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+.action-card__link:hover {
+  color: var(--text-primary);
+  background: var(--bg-surface-hover);
+}
+
+.action-card__link--primary {
+  background: var(--action-primary-bg);
+  color: var(--action-primary-text);
+  border-color: transparent;
+}
+
+.action-card__link--primary:hover {
+  background: var(--action-primary-hover);
+  color: var(--action-primary-text);
+}
+
+.decision-danger-tag {
+  font-style: normal;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: var(--radius-control);
+  background: var(--status-error-bg);
+  color: var(--status-error);
+  font-size: 12px;
 }
 
 /* 现金安全速览条 */
@@ -1435,7 +1551,7 @@ defineExpose({ openDecision })
 
 .decision-chip {
   position: relative;
-  min-height: 34px;
+  min-height: 36px;
   padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid var(--border-default);
@@ -1449,7 +1565,7 @@ defineExpose({ openDecision })
 .decision-chip::after {
   content: '';
   position: absolute;
-  inset: -6px 0;
+  inset: -4px 0;
 }
 
 .decision-chip:hover {
