@@ -6,7 +6,13 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Mapping, Sequence, TypedDict
 
-from ..fund_data import CDB_CURVE_ESTIMATE_SOURCE, CHINA_TZ, cdb_curve_is_current, is_cdb_carry_forward
+from ..fund_data import (
+    CDB_CURVE_ESTIMATE_SOURCE,
+    CHINA_TZ,
+    cdb_curve_estimate_enabled,
+    cdb_curve_is_current,
+    is_cdb_carry_forward,
+)
 from ..fund_metadata import FundMetadata
 from ..nav_status import resolve_nav_status
 from ..today_profit import (
@@ -382,6 +388,7 @@ def build_holdings_api_payload(
         "year": Decimal("0.00"),
     }
     present = {key: False for key in totals}
+    cdb_curve_enabled = cdb_curve_estimate_enabled()
 
     for holding in holdings:
         code = str(holding.get("code") or "")
@@ -418,7 +425,7 @@ def build_holdings_api_payload(
             is_cash=cash,
         )
         estimate = estimates_by_code.get(code)
-        if estimate and (
+        if estimate and cdb_curve_enabled and (
             is_cdb_carry_forward(code, estimate)
             or (
                 estimate.get("source") == CDB_CURVE_ESTIMATE_SOURCE

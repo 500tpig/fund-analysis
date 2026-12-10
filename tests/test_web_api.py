@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 
 from fund_analysis.fund_data import (
+    CDB_CURVE_ESTIMATE_ENV,
     CDB_CURVE_ESTIMATE_SOURCE,
     DEFAULT_PERFORMANCE_BENCHMARK,
     PERFORMANCE_BENCHMARKS,
@@ -843,6 +844,7 @@ class AccuracyApiTest(unittest.TestCase):
         self.client.close()
         self.temp_dir.cleanup()
 
+    @patch.dict(os.environ, {CDB_CURVE_ESTIMATE_ENV: "1"})
     def test_cdb_curve_replaces_carried_nav_until_official_disclosure(self) -> None:
         code = "021011"
         prior, today = "2026-08-31", "2026-09-01"
@@ -934,6 +936,39 @@ class AccuracyApiTest(unittest.TestCase):
             self.assertEqual(row["holding_profit"], 28)
             self.assertEqual(row["accuracy"]["sample_count"], 1)
             self.assertEqual(row["accuracy"]["recent_samples"][0]["error_pct_points"], 0.02)
+
+    def test_cdb_curve_flag_off_skips_curve_fetch(self) -> None:
+        code = "021011"
+        prior, today = "2026-08-31", "2026-09-01"
+        self.storage.add_holding({"code": code, "name": "国开债", "amount": 8000})
+        raw = replace(
+            estimate(code, estimated_date=today, estimated_time="15:19:00", status="available"),
+            estimated_nav=1.2, estimated_return_pct=0,
+        )
+        market = FakeMarketProvider(nav_date=prior, daily_return_pct=0)
+        estimates = FakeEstimateProvider(estimated_date=today, status="available")
+        fetch_native = estimates.fetch_many
+
+        def fetch_many(codes):
+            batch = fetch_native(codes)
+            batch.estimates[code] = raw
+            return batch
+
+        estimates.fetch_many = fetch_many
+        with (
+            patch.dict(os.environ, {}, clear=False) as env,
+            patch("fund_analysis.web.app.fetch_cdb_curve_estimate") as fetch_curve,
+            TestClient(create_app(
+                storage=self.storage, market_provider=market, estimate_provider=estimates,
+                market_quote_provider=FakeMarketQuoteProvider(),
+            )) as client,
+        ):
+            env.pop(CDB_CURVE_ESTIMATE_ENV, None)
+            refreshed = client.post("/api/funds/refresh")
+            self.assertEqual(refreshed.status_code, 200)
+            fetch_curve.assert_not_called()
+            saved = self.storage.get_fund_intraday_estimates_by_code()[code]
+            self.assertEqual(saved["source"], raw.source)
 
     def test_funds_response_rows_include_accuracy_field(self) -> None:
         response = self.client.get("/api/funds")

@@ -34,6 +34,7 @@ from ..fund_data import (
     FundCurveProvider,
     FundDataFetchError,
     FundSearchHit,
+    cdb_curve_estimate_enabled,
     fetch_cdb_curve_estimate,
     is_cdb_carry_forward,
     search_public_funds,
@@ -356,10 +357,11 @@ def _refresh_funds(
     successes_by_source: dict[str, list[str]] = {
         source: [] for source in batch_evidence.get("success_codes_by_source", {})
     }
+    cdb_curve_enabled = cdb_curve_estimate_enabled()
     for code in codes:
         estimate = batch_estimates.get(code)
         save_latest = True
-        if code == CDB_CURVE_FUND_CODE:
+        if code == CDB_CURVE_FUND_CODE and cdb_curve_enabled:
             raw = estimate.to_dict() if estimate else {}
             save_latest = (
                 not is_cdb_carry_forward(code, raw)

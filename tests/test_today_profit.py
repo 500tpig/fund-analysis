@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import unittest
 from datetime import date, datetime, timezone
+from unittest.mock import patch
 
-from fund_analysis.fund_data import EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME
+from fund_analysis.fund_data import (
+    CDB_CURVE_ESTIMATE_ENV,
+    EASTMONEY_CORE_SOURCE_NAME,
+    TIANTIAN_VALUATION_SOURCE_NAME,
+    cdb_curve_estimate_enabled,
+)
 from fund_analysis.fund_metadata import INITIAL_FUND_METADATA
 from fund_analysis.today_profit import beijing_now, beijing_today
 from fund_analysis.web.api_payloads import (
@@ -106,6 +112,19 @@ class ImportedProfitSnapshotTest(unittest.TestCase):
 
 
 class TodayProfitSelectionTest(unittest.TestCase):
+    def test_021011_cdb_curve_flag_defaults_off(self) -> None:
+        prior_day = "2026-09-07"
+        holdings = [holding("021011", 8000, amount_nav_date=prior_day)]
+        flat = estimate(0, previous_nav=1.2, previous_nav_date=prior_day, estimated_nav=1.2)
+        with patch.dict("os.environ", {}, clear=False) as env:
+            env.pop(CDB_CURVE_ESTIMATE_ENV, None)
+            self.assertFalse(cdb_curve_estimate_enabled())
+            result = payload(holdings, estimates={"021011": {**flat, "source": EASTMONEY_CORE_SOURCE_NAME}})
+        row = result["rows"][0]
+        self.assertEqual(row["estimated_status"], "available")
+        self.assertEqual(row["monitoring_profit"]["amount"], 0)
+
+    @patch.dict("os.environ", {CDB_CURVE_ESTIMATE_ENV: "1"})
     def test_021011_prior_nav_zero_does_not_count_as_an_estimate(self) -> None:
         prior_day = "2026-09-07"
         holdings = [

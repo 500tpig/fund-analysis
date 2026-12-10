@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ TIANTIAN_VALUATION_URL = (
 CDB_CURVE_FUND_CODE = "021011"
 CDB_CURVE_ESTIMATE_SOURCE = "cfets_cdb_curve_estimate"
 CDB_CURVE_URL = "https://www.chinamoney.com.cn/ags/ms/cm-u-bk-currency/RtimeYldCurv"
+CDB_CURVE_ESTIMATE_ENV = "FUND_ANALYSIS_CDB_CURVE_ESTIMATE"
 DOMESTIC_DATED_ESTIMATE_SOURCES = frozenset({
     EASTMONEY_CORE_SOURCE_NAME, TIANTIAN_VALUATION_SOURCE_NAME, CDB_CURVE_ESTIMATE_SOURCE,
 })
@@ -619,6 +621,11 @@ class CompositeFundEstimateProvider:
         if not isinstance(payload, Mapping):
             raise FundDataFetchError(f"unexpected JSON payload from {url}")
         return payload
+
+
+def cdb_curve_estimate_enabled() -> bool:
+    # 021011 曲线估算与报零过滤尚未确认上线；未设为 1 时保持常规估值源原样。
+    return os.environ.get(CDB_CURVE_ESTIMATE_ENV, "").strip() == "1"
 
 
 def is_cdb_carry_forward(code: str, quote: Mapping[str, Any]) -> bool:
