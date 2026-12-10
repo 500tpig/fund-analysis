@@ -29,6 +29,10 @@ source_paths=(
     frontend/index.html frontend/env.d.ts frontend/eslint.config.js frontend/vite.config.ts
     frontend/tsconfig.json frontend/tsconfig.app.json frontend/tsconfig.node.json
 )
+# release.sh 写入的版本与提交记录；手工打包时可以没有。
+if [[ -f "$source_dir/RELEASE" ]]; then
+    source_paths+=(RELEASE)
+fi
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$source_dir" \
     --exclude=__pycache__ --exclude='*.pyc' --exclude='*.egg-info' --exclude=.DS_Store \
     --exclude=.env --exclude='.env.*' --exclude=.venv --exclude=node_modules \

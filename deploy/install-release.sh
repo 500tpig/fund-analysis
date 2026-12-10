@@ -37,13 +37,18 @@ if [[ -L "$base/current" ]] && ! curl --fail --silent --connect-timeout 2 --max-
     echo 'Current release is unhealthy. Roll back before deploying again; previous is unchanged.' >&2
     exit 1
 fi
-# 先备份，再停止 timer 与本项目服务；不操作其他服务。
-if sudo -n test -f /var/lib/fund-analysis/fund_analysis.db; then
-    sudo -n -u fund-analysis python3 "$release/deploy/backup.py" /var/lib/fund-analysis/fund_analysis.db "/var/lib/fund-analysis/backups/pre-$release_id.db"
-fi
+# 先停止 timer 与本项目服务，确保数据库静止后再备份全部 SQLite 库；不操作其他服务。
 for unit in fund-analysis-collect.timer fund-analysis-collect.service fund-analysis-simulation.timer fund-analysis-simulation.service fund-analysis.service; do
     if [[ $(systemctl show "$unit" -p LoadState --value) != not-found ]]; then
         sudo -n systemctl stop "$unit"
+    fi
+done
+# 主库沿用 pre-<id>.db 命名，其余库加后缀；不存在（尚未延迟创建）的库跳过。
+for pair in "fund_analysis.db:pre-$release_id.db" "portfolio_analysis.db:pre-$release_id-portfolio.db" \
+    "fund_dossiers.db:pre-$release_id-dossiers.db" "simulation.db:pre-$release_id-simulation.db"; do
+    db_file="/var/lib/fund-analysis/${pair%%:*}"
+    if sudo -n test -f "$db_file"; then
+        sudo -n -u fund-analysis python3 "$release/deploy/backup.py" "$db_file" "/var/lib/fund-analysis/backups/${pair#*:}"
     fi
 done
 if [[ -L "$base/current" ]]; then
@@ -59,7 +64,7 @@ for attempt in {1..30}; do
         sudo -n systemctl enable --now fund-analysis-collect.timer
         # 模拟调度 timer 不随发布首次启用：阶段 7.5 的真实自动运行门槛（规则包、
         # P0-B 采集与备份证据、年份日历）需人工确认。已由管理员启用过时恢复运行，
-        # 避免发布在上面第 44 行停掉之后静默不再启动。
+        # 避免发布在上面停掉之后静默不再启动。
         if [[ $(systemctl show fund-analysis-simulation.timer -p UnitFileState --value) == enabled ]]; then
             sudo -n systemctl start fund-analysis-simulation.timer
         fi
