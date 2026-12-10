@@ -2,16 +2,17 @@
 
 ## 对话分流（节省上下文）
 
-- **个人理财／基金分析／调仓研究对话**：**只读**本机 `data/financial-planning-constraints.md`、最新 `data/decision-log/YYYY-MM.md` 与本地只读数据库快照（`data/fund_analysis.db`、`data/fund_dossiers.db`、`data/portfolio_analysis.db`）；无需通读 `README.md`、源码或完整路线图。
+- **个人理财／基金分析／调仓研究对话**：**只读**本机 `data/financial-planning-constraints.md`、最新 `data/decision-log/YYYY-MM.md` 与生产只读快照 `data/prod-snapshot/`（`fund_analysis.db`、`portfolio_analysis.db`、`fund_dossiers.db`；先看 `SNAPSHOT` 的拉取时间，过旧时由本人或经授权执行 `bash deploy/pull-snapshot.sh` 刷新）；无需通读 `README.md`、源码或完整路线图。`data/` 下同名库是本地开发库，不作为真实账户事实来源。
 - **代码维护／部署发布对话**：先读本文件与 [project-roadmap.md](docs/project-roadmap.md)，再按需读取涉及的规范文档与代码；每个对话只完成一个明确交付，不跨阶段顺手开发。
 
 ## 产品方向与当前状态
 
 - 2026-12-03 确认的五项需求、验收问题和检查表见 [project-roadmap.md](docs/project-roadmap.md) 的「日常决策助手」，是后续交付的唯一方向。新交付须写明服务哪项需求、补齐哪条检查项；数据修复、发布与日历注明「维护」。
-- **生产线上状态**（服务器 `ocvps`）：当前版本 `20261209-market-linkage-2`（含估值页改版、17 项行情与 19 只持仓关联、操作日记、组合分析本地替身、阶段 7 固定策略定时模拟 `016665` 与 Cloudflare Access 远程访问）；主库 `/var/lib/fund-analysis/fund_analysis.db`，不含本地未发布的阶段 8–10 模拟 AI 与 `021011` 国开债曲线估算。
-- **本地代码状态**：已完成阶段 12B（任务 1–2 日报）、13（资金底账）、14（基金档案与查基金）、15（今日决策规则版，已完成首次真实账户本地验收）、16（成交对账与建议跟踪，已完成脱敏验收），均待用户确认后择机发布生产与手机真机验收。
+- **生产线上状态**（服务器 `ocvps`，2026-12-10 17:45 核对）：当前版本 `20261210-contribution-date-1`（上一版 `20261210-ui-ux-1`），已含阶段 12B 任务 1–2、13、14、15 及估值榜单修复（对应 `main` 的 `462ab76`，排除阶段 8–10 与 `021011` 曲线估算），以及此前的估值页、17 项行情关联、操作日记、组合分析、阶段 7 定时模拟 `016665` 与 Cloudflare Access 远程访问；不含阶段 16（`e20f85f`，成交对账与建议跟踪）及其后的三个修复提交。生产 `portfolio_analysis.db` 已创建，但资金档案与决策规则尚未录入确认。主库 `/var/lib/fund-analysis/fund_analysis.db`。
+- **本地代码状态**：`main` 已完成阶段 12B（任务 1–2）至 16，阶段 16 及其后修复待发布，之后在生产重新录入资金档案、确认规则 `v1` 并做手机真机验收。
+- **发布方式（维护）**：生产直接跟随 `main`，用 `bash deploy/release.sh <版本号>` 一条命令发布（详见 README「更新」），成功后本地打 `prod/<版本号>` tag。未确认上线的功能默认关闭：阶段 8–10 模拟 AI 不挂载接口；`021011` 国开债曲线估算仅在 `FUND_ANALYSIS_CDB_CURVE_ESTIMATE=1` 时启用，生产不设置。
 - **暂缓事项（2026-12-10 本人确认）**：阶段 8–10、12B 任务 3–4（新闻源与 AI 日报）、阶段 17（AI 建议）与阶段 18（打字提问）暂不开发；深度分析、查新闻与调仓讨论改由本机对话完成并留档于 `data/decision-log/`，日常截图记账与简报由 VPS 上的 Muse.ai 通过本机 HTTP API 协助。未经用户明确启动，不新增外部 AI API、模型依赖、Prompt、新闻爬虫或投资推荐功能。
-- **待办维护**：2027 年 A 股正式休市日历（收尾阶段 7 与跨年测算）、择机将本地阶段 12B–16 发布至生产、首笔支付宝真实成交后的凭证对账。
+- **待办维护**：2027 年 A 股正式休市日历（收尾阶段 7 与跨年测算）、择机将本地阶段 16 及后续修复发布至生产、首笔支付宝真实成交后的凭证对账。
 
 ## 文档使用
 

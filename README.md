@@ -458,36 +458,49 @@ PY
 
 ### 更新
 
-在已审阅的本地源码目录打包。若 `main` 含待上线功能，以当前生产源码为基线，在独立目录应用本次改动，并核对文件差异。
-仅保存 `frontend/dist` 的历史发布需要一次性还原前端源码。新发布包同时保留前端源码、锁文件和构建产物，后续可直接提取生产源码作为基线。
+生产直接跟随 `main`：未确认上线的功能在代码里默认关闭，不再以生产源码为基线手工叠加改动。
+
+- 阶段 8–10 模拟 AI：`fund-analysis web` 不挂载其接口，前端按 `/api/simulation/accounts` 的 `analysis_enabled` 隐藏面板，生产保持关闭。
+- `021011` 国开债曲线估算与报零过滤：仅在环境变量 `FUND_ANALYSIS_CDB_CURVE_ESTIMATE=1` 时启用；生产 `/etc/fund-analysis.env` 不设置即为关闭，行为与接入前一致。
+
+在本机干净的 `main` 上执行一条命令（`ocvps` 可用 `FUND_ANALYSIS_DEPLOY_HOST` 覆盖）：
 
 ```bash
-release_source=$(mktemp -d)
-release_base=$(ssh ocvps 'readlink -f /opt/fund-analysis/current')
-ssh ocvps "cd '$release_base' && test -f frontend/pnpm-lock.yaml && tar --exclude=frontend/dist --exclude=__pycache__ -czf - src tests deploy pyproject.toml README.md AGENTS.md docs frontend" > "$release_source/base.tar.gz"
-tar -xzf "$release_source/base.tar.gz" -C "$release_source"
+bash deploy/release.sh 20261211-stage16-1 --dry-run   # 只做检查与打包，不连服务器
+bash deploy/release.sh 20261211-stage16-1             # 正式发布
 ```
 
-应用并验证改动后，打包脚本在独立目录按锁文件安装前端依赖、构建并输出发布包及 SHA-256。发布包的文件范围由脚本明确列出，同一版本号只允许生成一次。
+脚本依次完成：
 
-```bash
-release_id=$(date +%Y%m%d-%H%M%S)
-release_dir=/tmp/fund-analysis-release
-bash deploy/build-release.sh "$release_source" "$release_id" "$release_dir"
-```
+1. 检查工作区干净、位于 `main`、`prod/<版本号>` tag 不存在。
+2. 跑后端 `unittest`、`compileall` 与前端 `check:routes`、`check-today-profit.mjs`、`check-refresh-policy.mjs`、`typecheck`、`lint`。
+3. 用 `git archive HEAD` 导出源码，写入 `RELEASE`（版本号、commit、构建时间），交给 `deploy/build-release.sh` 按锁文件构建前端并打包。
+4. 预检服务器：版本号未占用、当前版本 `/api/funds` 健康。
+5. 上传后解出**新包自带的** `install-release.sh` 执行，删除 `/tmp` 中的包。
+6. 运行新版本的 `deploy/verify-release.sh`：`current` 版本、三个 systemd 单元、8 个只读接口（含组合分析、今日决策、日报与 SPA 回退）、四个库 `integrity_check`、持仓与操作日记行数是否与发布前备份一致；持仓指纹变化只提示（发布后跑过净值采集属正常）。
+7. 全部通过后在本地打 `prod/<版本号>` tag，下次即可用 `git diff prod/<上次版本>..main` 查看待发布内容。
 
-确认生产发布后，上传发布包。安装前核对 `current` 仍指向打包时采用的版本。后续更新默认沿用生产当前版本的 `requirements-installed.txt`。
+终端只输出步骤与核对结果，命令完整输出写入 `$TMPDIR/fund-analysis-release/<版本号>.log`，失败时打印日志末尾。
+版本号按 `YYYYMMDD-内容-序号` 命名，同一版本号只允许发布一次。
 
-```bash
-scp "$release_dir/fund-analysis-$release_id.tar.gz" ocvps:/tmp/ &&
-  ssh ocvps "test \"\$(readlink -f /opt/fund-analysis/current)\" = '$release_base' && bash '$release_base/deploy/install-release.sh' /tmp/fund-analysis-$release_id.tar.gz $release_id"
-```
-
-脚本先安装新版本 venv、检查依赖与 SPA 文件、预检 systemd 配置，再检查当前版本健康状态并做 SQLite backup。
-然后只停止本项目任务和服务、切换版本链接、安装本项目 unit、启动 Web；HTTP 检查通过后才启用 timer。
+`install-release.sh` 先安装新版本 venv、检查依赖与 SPA 文件、预检 systemd 配置，再检查当前版本健康状态；
+随后先停止本项目任务和服务（确保数据库静止），再用 SQLite backup 备份四个库：主库为 `backups/pre-<release-id>.db`，`portfolio_analysis.db`、`fund_dossiers.db`、`simulation.db`
+分别加 `-portfolio`、`-dossiers`、`-simulation` 后缀，尚未创建的库跳过；最后切换版本链接、安装本项目 unit、启动 Web，HTTP 检查通过后才启用 timer。
 更新期间有短暂停机。HTTP 检查的连接超时为 2 秒、单次总超时为 5 秒，启动检查最多尝试 30 次。
 启动检查失败时 timer 保持停止，查日志后按下节回滚；当前版本不健康时再次发布会被拒绝，`previous` 保持不变。
-备份文件为 `backups/pre-<release-id>.db`。初次真实库迁移已完成；后续更新不得重复上传本地旧库。
+初次真实库迁移已完成；后续更新不得重复上传本地旧库。
+
+### 拉取生产只读快照
+
+本机理财分析读取生产数据前，先刷新快照（约 1–2 分钟，主库经 xz 压缩传输）：
+
+```bash
+bash deploy/pull-snapshot.sh
+```
+
+脚本在服务器用 `backup.py` 为四个库生成一致性快照，压缩下载到 `data/prod-snapshot/`（目录 `0700`、库文件只读 `0400`，并改为 DELETE 日志模式），
+本地 `integrity_check` 通过后才替换旧快照，最后删除服务器临时文件；`data/prod-snapshot/SNAPSHOT` 记录拉取时间与生产版本。
+不修改生产库，也不覆盖 `data/` 下的本地开发库。
 
 ### 备份与回滚
 
@@ -507,7 +520,13 @@ sudo -u fund-analysis python3 /opt/fund-analysis/current/deploy/backup.py \
 以下代码回滚命令仅适用于已验证 schema 兼容的历史版本。QDII 候选
 `20261028-qdii-evidence-1` **不适用**：旧代码会误计旧误差并批量覆盖新候选，迁移后必须恢复
 迁移前主库，顺序和数据损失边界见 Git 历史（原 `docs/qdii-estimate-validation.md` 第 7.7 节）。
-不得直接使用本节命令回退 QDII 修复。兼容版本才可在服务器执行：
+不得直接使用本节命令回退 QDII 修复。兼容版本才可执行（只切换代码，互换 `current` 与 `previous`，再执行一次即切回；模拟 timer 原为启用时一并恢复）：
+
+```bash
+ssh ocvps 'bash /opt/fund-analysis/current/deploy/rollback.sh --yes'
+```
+
+`20261210-contribution-date-1` 及更早版本没有 `rollback.sh`，从这些版本回滚时在服务器执行：
 
 ```bash
 set -e
