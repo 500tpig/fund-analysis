@@ -1572,10 +1572,11 @@ def build_cash_ledger(
                     "label": msg,
                 }
             )
-        elif verified_date < start_day:
+        elif verified_date != start_day:
+            relation = "早于" if verified_date < start_day else "晚于"
             msg = (
-                f"起点现金核对日期（{verified_date.isoformat()}）早于报告日（{start_day.isoformat()}），"
-                "请先核对期间流水是否已反映在起点余额中，以下可投额度暂标为参考待核对。"
+                f"现金核对日（{verified_date}）{relation}报告日（{start_day}），"
+                "请按当天实际余额和流水重新核对，额度仅供参考。"
             )
             verification_warnings.append(msg)
             gaps.append(

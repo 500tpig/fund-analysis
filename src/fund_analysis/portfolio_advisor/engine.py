@@ -596,7 +596,7 @@ def evaluate_portfolio_plan(
 
             if cash_ledger["capacity_status"] == "needs_verification" and status == "executable":
                 status = "needs_review"
-                reasons.append("起点现金核对日期早于报告日或存在待核对旧流水，请先核对最新可用现金")
+                reasons.append("起点现金或旧流水待核对，请先核对最新可用现金")
                 review_conditions.append("核对最新可用现金与期间流水后，再按复算额度执行")
 
             if purchase_fee_rate is None:

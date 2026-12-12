@@ -285,7 +285,13 @@ def evaluate_decision(
     elif profile.get("reconciliation_gaps"):
         result("missing_data", "reconciliation", "；".join(profile["reconciliation_gaps"]))
     elif not cash_ready:
-        result("missing_data", "cash", "先核对可用现金和未清流水。")
+        reasons = [gap["label"] for gap in base["gaps"]
+                   if gap["code"] in {"cash_verified_at_missing", "cash_verified_stale"}]
+        overdue = next((gap for gap in base["gaps"]
+                        if gap["code"] in {"overdue_outflow_unreconciled", "overdue_inflow_pending"}), None)
+        if overdue:
+            reasons.append(f"请到「持仓 → 组合分析 → 资金底账」核对旧流水。{overdue['label']}")
+        result("missing_data", "cash", "".join(reasons) or "先核对可用现金和未清流水。")
     elif total <= ZERO:
         result("missing_data", "holdings", "先录入当前持仓，再按仓位比例计算决策。")
     paused = None

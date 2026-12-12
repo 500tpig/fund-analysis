@@ -153,11 +153,50 @@ def _rule_version(conn: sqlite3.Connection, state: str) -> dict[str, Any] | None
     return version
 
 
-def _decorate_decision(report: dict[str, Any], version: dict[str, Any] | None, now: datetime) -> dict[str, Any]:
-    changed = report["rule_version_id"] != (version["id"] if version else None)
-    expired_time = now >= datetime.fromisoformat(report["valid_until"])
-    return {**report, "expired": changed or expired_time,
-            "expired_reason": "生效规则版本已更新" if changed else "建议已过有效期" if expired_time else None}
+def _profile_updated_at(conn: sqlite3.Connection) -> datetime | None:
+    row = conn.execute("SELECT updated_at FROM funding_profile WHERE id = 1").fetchone()
+    return datetime.fromisoformat(row["updated_at"]) if row else None
+
+
+def _decorate_decision(
+    report: dict[str, Any], version: dict[str, Any] | None, now: datetime, profile_updated_at: datetime | None,
+) -> dict[str, Any]:
+    reason = None
+    if report["rule_version_id"] != (version["id"] if version else None):
+        reason = "生效规则版本已更新"
+    elif now >= datetime.fromisoformat(report["valid_until"]):
+        reason = "建议已过有效期"
+    elif profile_updated_at and profile_updated_at > datetime.fromisoformat(report["as_of"]):
+        reason = "资金档案已更新"
+    return {**report, "expired": reason is not None, "expired_reason": reason}
+
+
+def _tracking_positions(snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
+    trades: dict[str, list[dict[str, Any]]] = {}
+    for trade in snapshot["personal_operations"]:
+        trades.setdefault(trade["code"], []).append(trade)
+
+    positions = []
+    for row in holding_rows(snapshot):
+        if Decimal(str(row.get("amount") or 0)) <= 0:
+            continue
+        code = row["code"]
+        nav_date = row.get("amount_nav_date")
+        shares = row.get("shares")
+        if code in trades:
+            # 日记不更新持仓，金额基准导入也保留原份额。没有独立的份额核对日期。
+            shares = None
+            # 自动推进只改变估值日，须用原始确认基准判断成交是否已被覆盖。
+            baseline = row.get("nav_tracking") or {}
+            basis_day = nav_date if row.get("amount_basis_source") == "manual" else baseline.get("nav_date")
+            for trade in trades[code]:
+                trade_day = trade.get("nav_date") or trade.get("confirmed_on")
+                if (not trade_day or not basis_day or basis_day < trade_day
+                        or (baseline and baseline["snapshot_date"] < (trade.get("confirmed_on") or ""))):
+                    nav_date = None
+                    break
+        positions.append({"code": code, "amount": row["amount"], "nav_date": nav_date, "shares": shares})
+    return positions
 
 
 def resolve_portfolio_db_path(
@@ -362,12 +401,12 @@ class PortfolioAnalysisService:
         return json.loads(existing["report_json"])
 
     def save_profile(self, payload: FundingProfileInput) -> dict[str, Any]:
-        now_text = _utc_text(self.clock())
         expected = payload.expected_updated_at
         stored_data = payload.model_dump(exclude={"expected_updated_at"})
         with self._lock, contextlib.closing(self._connect_write()) as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                now_text = _utc_text(beijing_now(self.clock()))
                 version = _rule_version(conn, "active")
                 if version is not None:
                     floor = version["settings"]["discipline"]["cash_floor"]
@@ -504,13 +543,13 @@ class PortfolioAnalysisService:
                          (_utc_text(now), version_id))
 
     def generate_decision(self, key: str) -> dict[str, Any]:
-        now = beijing_now(self.clock())
         with self._lock, contextlib.closing(self._connect_write()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
+            now = beijing_now(self.clock())
             active = _rule_version(conn, "active")
             existing = conn.execute("SELECT report_json FROM decision_reports WHERE idempotency_key = ?", (key,)).fetchone()
             if existing:
-                return _decorate_decision(json.loads(existing["report_json"]), active, now)
+                return _decorate_decision(json.loads(existing["report_json"]), active, now, _profile_updated_at(conn))
             saved_profile = self._read_profile(conn, active)
             snapshot = read_main_db_snapshot(self.main_db_path, now=now, include_decision_history=True,
                                              operations_start_on=saved_profile.get("operations_start_on"))
@@ -536,9 +575,7 @@ class PortfolioAnalysisService:
                 "rule_snapshot": active["settings"] if active else None,
                 "tracking_basis": {
                     "starting_cash": profile.get("starting_cash"),
-                    "positions": [{"code": row["code"], "amount": row["amount"],
-                                   "nav_date": row.get("amount_nav_date"), "shares": row.get("shares")}
-                                  for row in holding_rows(snapshot) if (Decimal(str(row.get("amount") or 0))) > 0],
+                    "positions": _tracking_positions(snapshot),
                     "journal_ids": [row["id"] for row in snapshot["personal_operations"]],
                 },
                 "cooling_off_state": self._cooling_state(settings or RuleSettings(), now, snapshot=snapshot,
@@ -552,7 +589,7 @@ class PortfolioAnalysisService:
                 (report["id"], key, report["as_of"], report["valid_until"], report["rule_version_id"],
                  report["status"], _encode(report)),
             )
-            return _decorate_decision(report, active, now)
+            return _decorate_decision(report, active, now, _profile_updated_at(conn))
 
     def list_decisions(self) -> list[dict[str, Any]]:
         conn = self._connect_readonly_if_exists()
@@ -568,7 +605,8 @@ class PortfolioAnalysisService:
                 """SELECT id, as_of, valid_until, rule_version_id, status
                    FROM decision_reports ORDER BY rowid DESC LIMIT 20"""
             )
-            return [_decorate_decision(dict(row), active, now) for row in rows]
+            updated_at = _profile_updated_at(conn)
+            return [_decorate_decision(dict(row), active, now, updated_at) for row in rows]
 
     def get_decision(self, report_id: str) -> dict[str, Any]:
         conn = self._connect_readonly_if_exists()
@@ -582,6 +620,7 @@ class PortfolioAnalysisService:
                             json.loads(row["report_json"]),
                             _rule_version(conn, "active"),
                             beijing_now(self.clock()),
+                            _profile_updated_at(conn),
                         )
         raise PortfolioNotFoundError("找不到这条历史决策")
 

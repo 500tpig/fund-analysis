@@ -161,6 +161,55 @@ class TodayDecisionTests(unittest.TestCase):
         self.assertEqual((decision["status"], decision["primary"]["kind"]), ("missing_data", "cash"))
         self.assertNotIn("amount", decision["primary"])
 
+    def test_future_cash_date_blocks_decision_and_buy_preview(self):
+        self.activate()
+        self.assertEqual(self.put_profile(
+            cash_verified_at="2026-12-03 09:00", channel_conditions=[self.channel()],
+            action_intents=[{"id": "buy", "side": "buy", "fund_code": "008401", "planned_amount": "300"}],
+        ).status_code, 200)
+        report = self.decision("future-cash")
+        self.assertEqual(report["cash"]["capacity_status"], "needs_verification")
+        self.assertEqual((report["status"], report["primary"]["kind"]), ("missing_data", "cash"))
+        self.assertNotIn("amount", report["primary"])
+        self.assertIsNone(report["companion"])
+        self.assertIn("晚于报告日", report["primary"]["reason"])
+        preview = self.service.generate_report("future-preview")
+        self.assertEqual(preview["actions"]["buy"][0]["status"], "needs_review")
+        self.assertNotIn("早于报告日", "".join(preview["actions"]["buy"][0]["reasons"]))
+
+    def test_current_cash_still_requires_review_of_old_event(self):
+        self.activate()
+        self.assertEqual(self.put_profile(cash_events=[{
+            "id": "old", "label": "生活费预留", "direction": "outflow", "category": "living_expense",
+            "amount": "3000", "event_date": "2026-12-01",
+        }]).status_code, 200)
+        primary = self.decision("old-event")["primary"]
+        self.assertEqual((primary["status"], primary["review_date"]), ("missing_data", "2026-12-02"))
+        self.assertIn("生活费预留", primary["reason"])
+        self.assertIn("2026-12-01", primary["reason"])
+        self.assertIn("资金底账", primary["reason"])
+
+    def test_profile_update_expires_decision_without_changing_frozen_amount(self):
+        self.activate()
+        self.assertEqual(self.put_profile(channel_conditions=[self.channel()]).status_code, 200)
+        original = self.decision("before-change")
+        self.assertEqual(original["primary"]["amount"], "4000.00")
+        self.assertFalse(original["expired"])
+        self.now += timedelta(minutes=1)
+        self.assertEqual(self.put_profile(starting_cash="50000", channel_conditions=[self.channel()]).status_code, 200)
+        path = PREFIX + "/decision/reports"
+        listed = self.client.get(path).json()["items"][0]
+        detail = self.client.get(f"{path}/{original['id']}").json()
+        for item in (listed, detail, self.decision("before-change")):
+            self.assertEqual(item["id"], original["id"])
+            self.assertTrue(item["expired"])
+            self.assertIn("资金档案", item["expired_reason"])
+        self.assertEqual(detail["primary"], original["primary"])
+        current = self.decision("after-change")
+        self.assertFalse(current["expired"])
+        self.assertEqual(current["status"], "wait")
+        self.assertNotIn("amount", current["primary"])
+
     def test_small_fallback_uses_channel_and_cash_caps(self):
         self.activate()
         self.assertEqual(self.put_profile(channel_conditions=[self.channel(daily_limit="2999")]).status_code, 200)

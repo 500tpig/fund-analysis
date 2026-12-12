@@ -320,7 +320,7 @@ def read_main_db_snapshot(
                 dict(row)
                 for row in conn.execute(
                     "SELECT * FROM personal_operations ORDER BY created_at DESC, id DESC"
-                    + ("" if operations_start_on else " LIMIT 100")
+                    + ("" if operations_start_on or include_decision_history else " LIMIT 100")
                 )
             ]
             if "personal_operations" in tables

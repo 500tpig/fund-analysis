@@ -71,12 +71,19 @@ class TradeReconciliationTest(unittest.TestCase):
         by_report = f.client.get(f"{BASE}/reports/{report['id']}/tracking").json()
         self.assertEqual(by_receipt, by_report)
         self.assertEqual(by_report["gaps"], [])
+        self.assertEqual(by_report["valuation_points"], 3)
         self.assertEqual(by_report["results"]["actual"], {"profit": "5097.90", "return_pct": "2.27", "drawdown_pct": "2.17"})
         self.assertEqual(by_report["results"]["hold"]["profit"], "5000.00")
         self.assertEqual(by_report["fee_difference"], "-3.99")
         self.assertEqual(by_report["cash_minimum"]["actual"], "123000.00")
 
         after = f.decision("after-receipt")
+        self.assertEqual(len(after["tracking_basis"]["positions"]), len(codes))
+        stale = next(p for p in after["tracking_basis"]["positions"] if p["code"] == BUY["code"])
+        self.assertIsNone(stale["nav_date"])
+        blocked = f.client.get(f"{BASE}/reports/{after['id']}/tracking").json()
+        self.assertEqual(blocked["valuation_points"], 0)
+        self.assertEqual(blocked["results"], {})
         self.assertEqual(after["cash"]["shared_cash_pool"]["breakdown"]["remaining_one_time_budget"], "12000.00")
         self.assertEqual(after["allocation"]["pending"], "0.00")
         self.assertEqual(after["cash"]["scenarios"]["normal"]["total_outflow"], "0.00")
@@ -91,6 +98,64 @@ class TradeReconciliationTest(unittest.TestCase):
         self.assertEqual(f.client.get(f"{BASE}/operations/{oid}/tracking").json()["total_fees"], "3.00")
         self.assertEqual(f.decision("after-correction")["cash"]["shared_cash_pool"]["breakdown"]["remaining_one_time_budget"],
                          "11999.00")
+
+    def test_recurring_trade_needs_new_position_even_after_automatic_nav_roll(self):
+        f = self.fixture
+        f.activate()
+        f.put_profile()
+        code = BUY["code"]
+        holding = next(h for h in f.store.get_all_holdings() if h["code"] == code)
+        f.store.update_holding(holding["id"], {"shares": "500", "amount_nav_date": None})
+
+        def position(key):
+            report = f.decision(key)
+            return next(p for p in report["tracking_basis"]["positions"] if p["code"] == code)
+
+        self.assertEqual(position("shares-only")["shares"], "500")
+        f.now = datetime(2026, 12, 4, 14, 20, tzinfo=SHANGHAI)
+        receipt = {**BUY, "execution": "different", "budget_source": "recurring"}
+        self.assertEqual(f.client.post(JOURNAL, json=receipt).status_code, 201)
+        self.assertEqual(f.client.post(JOURNAL, json=receipt).status_code, 409)
+        self.assertEqual(f.store.get_holding(holding["id"])["shares"], "500")
+        f.store.update_holding(holding["id"], {"theme": "只改备注"})
+        self.assertIsNone(position("after-recurring")["shares"])
+        self.assertEqual(position("shares-only")["shares"], "500")
+        # 未设置现金接账日时，早于最近 100 条的成交仍然改变持仓。
+        for _ in range(100):
+            f.store.write_operation(dict(code="010101", name="其他基金", side="buy", paid_amount="100", tags=[]))
+        self.assertIsNone(position("older-receipt")["shares"])
+
+        history = [nav(1, "2"), nav(2, "2"), nav(3, "2.2"), nav(4, "2.1")]
+
+        def confirm(amount, snapshot_day, nav_day):
+            doc = {
+                "expected_holdings_sha256": f.store.holdings_fingerprint(f.store.get_all_holdings()),
+                "items": [{"code": code, "name": holding["name"], "amount": amount, "holding_profit": "0",
+                           "source": "隔离样例", "snapshot_date": snapshot_day, "nav_date": nav_day,
+                           "nav": "2", "evidence": {"nav_rows": history}}],
+            }
+            self.assertEqual(f.store.import_nav_baselines(doc), f.store.import_nav_baselines(doc, apply=True))
+            baseline = f.store.get_nav_baselines()[0]
+            self.assertIsNone(f.store.apply_nav_history(baseline["id"], history))
+
+        confirm("1000", "2026-12-01", "2026-12-01")
+        self.assertEqual(f.store.get_holding(holding["id"])["amount_nav_date"], "2026-12-04")
+        rolled = position("automatic-roll")
+        self.assertIsNone(rolled["nav_date"])
+        self.assertIsNone(rolled["shares"])
+        f.store.update_holding(holding["id"], {"cost": 888})
+        self.assertIsNone(position("invalidated-roll")["nav_date"])
+        confirm("2998", "2026-12-04", "2026-12-02")
+        self.assertEqual(position("reconfirmed"), {
+            "code": code, "amount": 3147.9, "nav_date": "2026-12-04", "shares": None,
+        })
+        report = f.decision("reconfirmed")
+        tracked = f.service.track_decision(
+            lambda *_: history, report_id=report["id"], action="primary",
+        )
+        self.assertEqual(tracked["gaps"], [])
+        self.assertEqual(tracked["valuation_points"], 1)
+        self.assertEqual(tracked["results"]["hold"]["profit"], "0.00")
 
     def test_pending_redemption_settles_once_and_same_day_cash_requires_review(self):
         f = self.fixture
