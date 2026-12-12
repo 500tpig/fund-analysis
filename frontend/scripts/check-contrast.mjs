@@ -19,18 +19,17 @@ const css = readFileSync(resolve(here, '../src/assets/main.css'), 'utf8')
 function readThemes(source) {
   const sheet = postcss.parse(source)
   const root = sheet.nodes.find((node) => node.type === 'rule' && node.selector === ':root')
-  const lightMedia = sheet.nodes.find((node) => node.type === 'atrule'
-    && node.name === 'media' && node.params === '(prefers-color-scheme: light)')
-  const lightRoot = lightMedia?.nodes.find((node) => node.type === 'rule' && node.selector === ':root')
-  assert.ok(root && lightRoot, '缺少浅色或深色 :root token 块')
+  const darkRoot = sheet.nodes.find((node) => node.type === 'rule'
+    && (node.selector === ':root[data-theme="dark"]' || node.selector === ":root[data-theme='dark']"))
+  assert.ok(root && darkRoot, '缺少浅色 :root 或深色 :root[data-theme="dark"] token 块')
   const declarations = (rule) => Object.fromEntries(rule.nodes
     .filter((node) => node.type === 'decl' && node.prop.startsWith('--'))
     .map((node) => [node.prop.slice(2), node.value]))
-  const dark = declarations(root)
-  return { dark, light: { ...dark, ...declarations(lightRoot) } }
+  const light = declarations(root)
+  return { light, dark: { ...light, ...declarations(darkRoot) } }
 }
 
-/** 先应用主题覆盖，再解析引用；否则浅色别名会沿用深色值。 */
+/** 先应用主题覆盖，再解析引用，确保深色主题的别名使用覆盖后的值。 */
 function resolveToken(name, tokens, visited = []) {
   assert.ok(tokens[name], `缺少 token --${name}`)
   assert.ok(!visited.includes(name), `token 循环引用：${[...visited, name].join(' → ')}`)
@@ -186,10 +185,10 @@ function checkTheme(tokens, theme) {
 
 const themes = readThemes(css)
 if (process.argv.includes('--self-test')) {
-  const sample = readThemes('@theme { --a: #f00; } :root { --a: #000; --b: var(--a); }'
-    + '@media (prefers-color-scheme: light) { :root { --a: #fff; } } .ignored { --a: #0f0; }')
-  assert.equal(resolveToken('b', sample.dark), '#000')
+  const sample = readThemes('@theme { --a: #f00; } :root { --a: #fff; --b: var(--a); }'
+    + ':root[data-theme="dark"] { --a: #000; } .ignored { --a: #0f0; }')
   assert.equal(resolveToken('b', sample.light), '#fff')
+  assert.equal(resolveToken('b', sample.dark), '#000')
   assert.equal(contrast('#000', '#fff'), 21)
   assert.equal(contrast('#0000', '#fff'), 1)
   assert.equal(contrast('#00000000', '#fff'), 1)

@@ -831,24 +831,22 @@ function chooseSymbol(symbol: string): void {
   color: var(--text-secondary);
 }
 
-@media (prefers-color-scheme: light) {
-  .linkage-card {
-    background: var(--bg-canvas);
-  }
+:root:not([data-theme="dark"]) .linkage-card {
+  background: var(--bg-canvas);
+}
 
-  .linkage-index-btn,
-  .linkage-fx-item,
-  .linkage-market-row,
-  .linkage-unknown-item {
-    background: var(--bg-surface);
-  }
+:root:not([data-theme="dark"]) .linkage-index-btn,
+:root:not([data-theme="dark"]) .linkage-fx-item,
+:root:not([data-theme="dark"]) .linkage-market-row,
+:root:not([data-theme="dark"]) .linkage-unknown-item {
+  background: var(--bg-surface);
+}
 
-  .linkage-fx-box,
-  .linkage-filter-chip,
-  .linkage-mini-filter,
-  .linkage-pill {
-    background: var(--bg-canvas);
-  }
+:root:not([data-theme="dark"]) .linkage-fx-box,
+:root:not([data-theme="dark"]) .linkage-filter-chip,
+:root:not([data-theme="dark"]) .linkage-mini-filter,
+:root:not([data-theme="dark"]) .linkage-pill {
+  background: var(--bg-canvas);
 }
 
 @media (max-width: 520px) {

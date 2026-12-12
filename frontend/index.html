@@ -3,10 +3,19 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="color-scheme" content="light dark">
+    <meta name="color-scheme" content="light">
     <meta name="description" content="基金工作台 — 个人公募基金分析与决策工具">
-    <meta name="theme-color" content="#0A0C0B" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#F3F4F6" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#F5F6F8">
+    <script>
+      try {
+        var t = localStorage.getItem('fundpilot:theme') === 'dark' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
+        var cs = document.querySelector('meta[name="color-scheme"]');
+        if (cs) cs.content = t;
+        var tc = document.querySelector('meta[name="theme-color"]');
+        if (tc) tc.content = t === 'dark' ? '#12151B' : '#F5F6F8';
+      } catch (e) {}
+    </script>
     <title>基金工作台</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   </head>

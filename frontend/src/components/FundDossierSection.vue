@@ -1626,23 +1626,21 @@ function overlapToneClass(level: string): string {
   text-decoration: underline;
 }
 
-@media (prefers-color-scheme: light) {
-  .dossier-card,
-  .dossier-details--card,
-  .dossier-tag {
-    background: var(--bg-canvas);
-  }
+:root:not([data-theme="dark"]) .dossier-card,
+:root:not([data-theme="dark"]) .dossier-details--card,
+:root:not([data-theme="dark"]) .dossier-tag {
+  background: var(--bg-canvas);
+}
 
-  .dossier-kv,
-  .dossier-subbox,
-  .dossier-fee-pill,
-  .dossier-details,
-  .dossier-sync-bar,
-  .dossier-overlap-item,
-  .dossier-compare-input-wrap,
-  .dossier-compare-hits {
-    background: var(--bg-surface);
-  }
+:root:not([data-theme="dark"]) .dossier-kv,
+:root:not([data-theme="dark"]) .dossier-subbox,
+:root:not([data-theme="dark"]) .dossier-fee-pill,
+:root:not([data-theme="dark"]) .dossier-details,
+:root:not([data-theme="dark"]) .dossier-sync-bar,
+:root:not([data-theme="dark"]) .dossier-overlap-item,
+:root:not([data-theme="dark"]) .dossier-compare-input-wrap,
+:root:not([data-theme="dark"]) .dossier-compare-hits {
+  background: var(--bg-surface);
 }
 
 @media (max-width: 768px) {

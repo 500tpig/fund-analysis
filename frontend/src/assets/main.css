@@ -6,83 +6,82 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
-  --bg-canvas: #0A0C0B;
-  --bg-sidebar: #080A09;
+  /* 默认清爽浅色工作台：微灰画布 + 柔和侧栏 + 纯净白面板，以排版与发丝线分层，减少盒子堆叠。 */
+  --bg-canvas: #F5F6F8;
+  --bg-sidebar: #ECEFF3;
   --bg-base: var(--bg-canvas);
-  /* 表面色阶（由暗到亮）：下沉 → 画布 → 面板 → 面板悬停 → 浮层 → 浮层悬停。
-     浮层高于面板与列表悬停行，浮层内菜单项悬停再亮一档；卡片与面板靠色阶分层，不靠描边。 */
-  --bg-surface: #101310;
-  --bg-surface-hover: #161A17;
-  --bg-elevated: #1C201D;
-  --bg-elevated-hover: #222723;
-  --bg-soft: #0C0E0D;
-  --bg-sunken: #030404;
+  --bg-surface: #FFFFFF;
+  --bg-surface-hover: #EDF0F4;
+  --bg-elevated: #FFFFFF;
+  --bg-elevated-hover: #EDF0F4;
+  --bg-soft: #F8F9FB;
+  --bg-sunken: #E3E7ED;
 
-  /* subtle 只用于同面色相邻处的发丝分隔线；控件边缘用 default。 */
-  --border-subtle: #1D221E;
-  --border-default: #2D332E;
-  --border-strong: #353A36;
+  /* subtle 用于发丝分隔线；控件边缘用 default。 */
+  --border-subtle: #E3E7EE;
+  --border-default: #C6CFD9;
+  --border-strong: #8D99A8;
 
-  --text-primary: #F1EFE9;
-  --text-secondary: #AAA79F;
-  --text-tertiary: #98958D;
-  --text-disabled: #62655F;
+  --text-primary: #171A1F;
+  --text-secondary: #4B5563;
+  --text-tertiary: #576272;
+  --text-disabled: #8590A0;
   --text-muted: var(--text-tertiary);
   --text-faint: var(--text-disabled);
-  --text-ink: #101310;
+  --text-ink: #FFFFFF;
 
-  --brand-accent: #C9AE70;
-  --brand-accent-muted: #796A49;
+  --brand-accent: #7A5C1D;
+  --brand-accent-muted: #A4884E;
   --accent: var(--brand-accent);
   --accent-dim: var(--brand-accent-muted);
-  --flash-accent: rgba(121, 167, 189, 0.18);
+  --flash-accent: rgba(35, 98, 130, 0.14);
 
-  --action-primary-bg: #F1EFE9;
-  --action-primary-text: #101310;
-  --action-primary-hover: #F4F1E8;
-  --action-secondary-bg: #161A17;
+  --action-primary-bg: #1F242C;
+  --action-primary-text: #FFFFFF;
+  --action-primary-hover: #111419;
+  --action-secondary-bg: #ECEFF3;
 
-  --market-up-strong: #E0787B;
-  --market-up-muted: #C96669;
-  --market-down-strong: #54C397;
-  --market-down-muted: #429E7C;
+  --market-up-strong: #BA323B;
+  --market-up-muted: #A93E46;
+  --market-down-strong: #156E4B;
+  --market-down-muted: #286A4F;
   --market-up: var(--market-up-strong);
   --market-down: var(--market-down-strong);
   --color-rise: var(--market-up);
   --color-fall: var(--market-down);
-  --color-flat: #85827A;
+  --color-flat: #606A76;
   --color-muted: var(--text-tertiary);
 
-  --status-live: #79A7BD;
-  --status-info: #79A7BD;
-  --status-warning: #D6924D;
-  --status-error: #D87979;
-  --status-info-bg: #1D2525;
-  --status-info-border: #2D3C40;
-  --status-warning-bg: #28221B;
-  --status-warning-border: #483723;
-  --status-error-bg: #281F1D;
-  --status-error-hover: #30211F;
-  --status-error-border: #482F2D;
-  --status-muted-bg: #1C1E1B;
+  --status-live: #236282;
+  --status-info: #236282;
+  --status-warning: #8A5212;
+  --status-error: #A3313A;
+  --status-info-bg: #EAF2F7;
+  --status-info-border: #BDD4E2;
+  --status-warning-bg: #F9F0DF;
+  --status-warning-border: #DFC79A;
+  --status-error-bg: #FAECEE;
+  --status-error-hover: #F2DDE0;
+  --status-error-border: #E2BCC1;
+  --status-muted-bg: #ECEFF3;
   --live: var(--status-live);
 
-  --selection-bg: #35434B;
-  --scrollbar-thumb: #262A27;
-  --scrollbar-thumb-hover: #4F534E;
-  --nav-translucent-bg: rgba(8, 10, 9, 0.96);
-  --scrim-bg: rgba(0, 0, 0, 0.5);
+  --selection-bg: #D4E4EF;
+  --scrollbar-thumb: #C1C9D4;
+  --scrollbar-thumb-hover: #8E9AA9;
+  --nav-translucent-bg: rgba(245, 246, 248, 0.94);
+  --scrim-bg: rgba(23, 26, 31, 0.28);
 
   /* 图表层次：午休底色 < 网格 < 零线 < 基准线 < 主曲线。 */
-  --chart-line-primary: #CDB16F;
-  --chart-benchmark: rgba(170, 167, 159, 0.78);
-  --chart-grid: rgba(126, 133, 126, 0.14);
-  --chart-zero-line: rgba(188, 192, 184, 0.4);
-  --chart-crosshair: rgba(241, 239, 233, 0.4);
-  --chart-break-fill: rgba(241, 239, 233, 0.02);
-  --chart-surface: var(--bg-canvas);
+  --chart-line-primary: #85631E;
+  --chart-benchmark: #5B6776;
+  --chart-grid: #DFE4EB;
+  --chart-zero-line: #A0AAB7;
+  --chart-crosshair: #687585;
+  --chart-break-fill: #EBEEF3;
+  --chart-surface: var(--bg-surface);
   --chart-stroke-grid: 1px;
   --chart-stroke-zero: 1px;
   --chart-stroke-benchmark: 1.5px;
@@ -114,7 +113,7 @@
   --table-head: 42px;
   --table-row: 56px;
   /* 唯一投影档位，只给浮层（菜单、提示、对话框、抽屉）；纵向偏移小于模糊半径，底部抽屉向上也有投影。 */
-  --shadow-overlay: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --shadow-overlay: 0 12px 36px rgba(23, 26, 31, 0.14);
 
   --focus-ring: 2px solid var(--brand-accent);
   --focus-offset: 2px;
@@ -122,68 +121,70 @@
   --focus-offset-inset: -2px;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg-canvas: #F3F4F6;
-    --bg-sidebar: #EBEDF0;
-    --bg-surface: #FFFFFF;
-    --bg-surface-hover: #E9ECF0;
-    --bg-elevated: #FFFFFF;
-    --bg-elevated-hover: #EDF0F3;
-    --bg-soft: #F8F9FA;
-    --bg-sunken: #E4E7EB;
+:root[data-theme="dark"] {
+  color-scheme: dark;
 
-    --border-subtle: #DEE3E8;
-    --border-default: #8693A2;
-    --border-strong: #687583;
+  /* 石墨深色：拉高画布与面板色阶层次，避免纯黑死沉。 */
+  --bg-canvas: #12151B;
+  --bg-sidebar: #0E1014;
+  --bg-surface: #181C24;
+  --bg-surface-hover: #202530;
+  --bg-elevated: #252B37;
+  --bg-elevated-hover: #2E3544;
+  --bg-soft: #151820;
+  --bg-sunken: #0A0C0F;
 
-    --text-primary: #20252B;
-    --text-secondary: #4F5863;
-    --text-tertiary: #59636F;
-    --text-disabled: #79828C;
-    --text-ink: #FFFFFF;
+  --border-subtle: #262C38;
+  --border-default: #374050;
+  --border-strong: #4B566A;
 
-    --brand-accent: #785B1E;
-    --brand-accent-muted: #A58A50;
-    --flash-accent: rgba(44, 100, 125, 0.14);
-    --action-primary-bg: #272D34;
-    --action-primary-text: #FFFFFF;
-    --action-primary-hover: #151A20;
-    --action-secondary-bg: #E9ECF0;
+  --text-primary: #F2F4F8;
+  --text-secondary: #B1B8C5;
+  --text-tertiary: #9EA7B7;
+  --text-disabled: #6B7485;
+  --text-ink: #12151B;
 
-    --market-up-strong: #B33640;
-    --market-up-muted: #A83C45;
-    --market-down-strong: #176B4B;
-    --market-down-muted: #2B674D;
-    --color-flat: #626A75;
+  --brand-accent: #D4B776;
+  --brand-accent-muted: #8B774D;
+  --flash-accent: rgba(124, 174, 198, 0.2);
 
-    --status-live: #2C647D;
-    --status-info: #2C647D;
-    --status-warning: #895313;
-    --status-error: #9F343D;
-    --status-info-bg: #EAF1F6;
-    --status-info-border: #B6CEDC;
-    --status-warning-bg: #F7EEDB;
-    --status-warning-border: #DAC59A;
-    --status-error-bg: #F8EBEC;
-    --status-error-hover: #F0DDE0;
-    --status-error-border: #DFBABE;
-    --status-muted-bg: #E9ECF0;
+  --action-primary-bg: #F2F4F8;
+  --action-primary-text: #12151B;
+  --action-primary-hover: #E2E6EE;
+  --action-secondary-bg: #202530;
 
-    --selection-bg: #D3E3EC;
-    --scrollbar-thumb: #BAC2CB;
-    --scrollbar-thumb-hover: #8793A0;
-    --nav-translucent-bg: rgba(243, 244, 246, 0.96);
-    --scrim-bg: rgba(32, 37, 43, 0.32);
-    --shadow-overlay: 0 12px 40px rgba(32, 37, 43, 0.16);
+  --market-up-strong: #F08A8E;
+  --market-up-muted: #DF7C80;
+  --market-down-strong: #56CA9C;
+  --market-down-muted: #49AE87;
+  --color-flat: #8F97A6;
 
-    --chart-line-primary: #876521;
-    --chart-benchmark: #5F6C7B;
-    --chart-grid: #DCE1E7;
-    --chart-zero-line: #A3ADB9;
-    --chart-crosshair: #6D7A8A;
-    --chart-break-fill: #E9EDF1;
-  }
+  --status-live: #7EB1CA;
+  --status-info: #7EB1CA;
+  --status-warning: #E09B52;
+  --status-error: #EE8C8C;
+  --status-info-bg: #1B2731;
+  --status-info-border: #2C4150;
+  --status-warning-bg: #2C241B;
+  --status-warning-border: #4D3B24;
+  --status-error-bg: #2E2022;
+  --status-error-hover: #392528;
+  --status-error-border: #523135;
+  --status-muted-bg: #222732;
+
+  --selection-bg: #324455;
+  --scrollbar-thumb: #313846;
+  --scrollbar-thumb-hover: #535D70;
+  --nav-translucent-bg: rgba(18, 21, 27, 0.94);
+  --scrim-bg: rgba(0, 0, 0, 0.56);
+  --shadow-overlay: 0 12px 40px rgba(0, 0, 0, 0.52);
+
+  --chart-line-primary: #D4B776;
+  --chart-benchmark: rgba(177, 184, 197, 0.82);
+  --chart-grid: rgba(155, 164, 180, 0.16);
+  --chart-zero-line: rgba(196, 203, 214, 0.42);
+  --chart-crosshair: rgba(242, 244, 248, 0.44);
+  --chart-break-fill: rgba(242, 244, 248, 0.03);
 }
 
 *,
@@ -384,6 +385,7 @@ body {
   z-index: 40;
   display: flex;
   height: 100vh;
+  height: 100dvh;
   margin: 0;
   flex-shrink: 0;
   flex-direction: column;
@@ -719,12 +721,10 @@ body {
 .blotter-scroll {
   width: 100%;
   max-width: 100%;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: visible;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
-  overscroll-behavior: contain;
-  flex: 1 1 0%;
-  min-height: 0;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
@@ -769,9 +769,13 @@ body {
   vertical-align: middle;
 }
 
+.data-dense-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 .data-dense-table th:last-child,
 .data-dense-table td:last-child {
-  padding-right: 24px;
+  padding-right: 20px;
 }
 
 .data-dense-table tbody tr {
@@ -784,11 +788,11 @@ body {
 }
 
 .data-dense-table tbody tr.is-active td {
-  background: var(--bg-surface);
+  background: var(--bg-surface-hover);
 }
 
 .data-dense-table tbody tr.is-active td:first-child {
-  box-shadow: inset 2px 0 0 var(--text-primary);
+  box-shadow: inset 2px 0 0 var(--brand-accent);
 }
 
 .sort-icon {
@@ -2845,42 +2849,32 @@ tr:focus-within .row-action,
 
 }
 
-@media (min-width: 769px) and (min-height: 600px) {
+@media (min-width: 769px) {
   .stage--desk {
-    height: 100vh;
-    max-height: 100vh;
-    overflow: hidden;
+    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   .stage--desk .stage__content {
-    height: 100%;
-    max-height: 100%;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
+    min-width: 0;
+    min-height: 100dvh;
   }
 
   .stage--desk .main-pad {
-    height: 100%;
-    max-height: 100%;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
+    padding-bottom: 40px;
   }
 
   .workbench-container {
-    height: 100%;
-    max-height: 100%;
     display: flex;
     flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
+    min-width: 0;
   }
+}
 
-  .blotter {
-    min-height: 12rem;
+@media (min-width: 1280px) {
+  /* 宽桌面全宽表格不建立嵌套横向滚动盒，让 sticky 表头直接吸顶于浏览器视口。 */
+  .blotter-scroll {
+    overflow: visible;
   }
 }
 

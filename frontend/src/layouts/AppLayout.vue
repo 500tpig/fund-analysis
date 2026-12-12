@@ -7,15 +7,19 @@ import {
   ScanLine,
   FlaskConical,
   ChevronLeft,
+  Moon,
+  Sun,
 } from '@lucide/vue'
 
 import type { AppIconKey, AppRouteName } from '@/router/meta'
 import { getActivePrimaryRouteName, getPageTitle, getPrimaryNavItems } from '@/router/navigation'
 import { isEditableTarget } from '@/shared/hotkeys'
+import { useTheme } from '@/shared/theme'
 
 const route = useRoute()
 const router = useRouter()
 const collapsed = ref(false)
+const { theme, toggleTheme } = useTheme()
 
 function collapseIfNarrow() {
   if (window.innerWidth <= 860) collapsed.value = true
@@ -141,7 +145,27 @@ function onHotkey(event: KeyboardEvent) {
         </button>
       </nav>
 
-      <div class="border-t border-[var(--border-subtle)] px-3 py-3">
+      <div class="space-y-1 border-t border-[var(--border-subtle)] px-3 py-3">
+        <button
+          type="button"
+          class="nav-item justify-center text-[12px]"
+          :class="collapsed ? '' : 'justify-start'"
+          :aria-label="theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'"
+          :title="theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'"
+          @click="toggleTheme"
+        >
+          <Sun
+            v-if="theme === 'dark'"
+            class="h-4 w-4 shrink-0"
+            :stroke-width="1.75"
+          />
+          <Moon
+            v-else
+            class="h-4 w-4 shrink-0"
+            :stroke-width="1.75"
+          />
+          <span v-if="!collapsed">{{ theme === 'dark' ? '浅色模式' : '深色模式' }}</span>
+        </button>
         <button
           type="button"
           class="nav-item justify-center text-[12px]"

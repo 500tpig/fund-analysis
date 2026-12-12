@@ -1487,16 +1487,14 @@ function selectCurveTab(value: string): void {
   display: none;
 }
 
-@media (prefers-color-scheme: light) {
-  .linkage-relative-bar,
-  .detail-linkage-item,
-  .detail-linkage-fx {
-    background: var(--bg-canvas);
-  }
+:root:not([data-theme="dark"]) .linkage-relative-bar,
+:root:not([data-theme="dark"]) .detail-linkage-item,
+:root:not([data-theme="dark"]) .detail-linkage-fx {
+  background: var(--bg-canvas);
+}
 
-  .detail-linkage-fx__cell {
-    background: var(--bg-surface);
-  }
+:root:not([data-theme="dark"]) .detail-linkage-fx__cell {
+  background: var(--bg-surface);
 }
 
 @media (max-width: 768px) {

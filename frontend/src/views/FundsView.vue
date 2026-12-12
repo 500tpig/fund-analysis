@@ -1838,10 +1838,8 @@ function closeMobileSearch() {
   line-height: 18px;
 }
 
-@media (prefers-color-scheme: light) {
-  .public-fund-lookup {
-    background: var(--bg-canvas);
-  }
+:root:not([data-theme="dark"]) .public-fund-lookup {
+  background: var(--bg-soft);
 }
 
 @media (max-width: 768px) {
