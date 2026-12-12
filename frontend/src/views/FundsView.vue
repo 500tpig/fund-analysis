@@ -29,8 +29,6 @@ import DailyBriefDrawer from '@/components/DailyBriefDrawer.vue'
 import DailyContributionBar, { type DailyContributionItem } from '@/components/DailyContributionBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FundDetailDrawer from '@/components/FundDetailDrawer.vue'
-import FundDetailPanel from '@/components/FundDetailPanel.vue'
-import FundIdentityHeader from '@/components/FundIdentityHeader.vue'
 import MarketLinkageDrawer from '@/components/MarketLinkageDrawer.vue'
 import MarketQuoteStrip from '@/components/MarketQuoteStrip.vue'
 import PortfolioAnalysisPanel from '@/components/PortfolioAnalysisPanel.vue'
@@ -118,19 +116,6 @@ const mobileSearchOpen = ref(false)
 
 const selectedFund = ref<HoldingRow | null>(null)
 const drawerOpen = ref(false)
-
-// ≥1440px 使用列表 + 常驻详情分栏，抽屉只在窄屏使用；两处共用详情内容。
-const wideSplit = ref(false)
-let wideSplitMedia: MediaQueryList | null = null
-
-function onWideSplitChange(matches: boolean): void {
-  wideSplit.value = matches
-  if (matches) drawerOpen.value = false
-}
-
-function onWideSplitMediaEvent(event: MediaQueryListEvent): void {
-  onWideSplitChange(event.matches)
-}
 
 const copiedCode = ref<string | null>(null)
 const tablePressing = ref(false)
@@ -550,9 +535,6 @@ onMounted(() => {
   pageActive = true
   initialBackfillPending = true
   document.addEventListener('visibilitychange', onVisibilityChange)
-  wideSplitMedia = window.matchMedia('(min-width: 1440px)')
-  onWideSplitChange(wideSplitMedia.matches)
-  wideSplitMedia.addEventListener('change', onWideSplitMediaEvent)
   void loadFunds().then(() => {
     if (!pageActive) return
     if (document.visibilityState === 'visible') startChecks()
@@ -566,8 +548,6 @@ onBeforeUnmount(() => {
   stopChecks()
   if (flashTimer) clearTimeout(flashTimer)
   if (publicSearchTimer) clearTimeout(publicSearchTimer)
-  wideSplitMedia?.removeEventListener('change', onWideSplitMediaEvent)
-  wideSplitMedia = null
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
@@ -629,6 +609,7 @@ const headerStatusLine = computed(() => headerStatusParts.value.map((part) => pa
 const hasActiveMobileMeta = computed(() => Boolean(sortField.value || hasActiveFilterOrSort.value))
 
 useHotkeys((event) => {
+  if (drawerOpen.value) return
   if (event.isComposing || isEditableTarget(event.target)) return
   if (event.metaKey || event.ctrlKey || event.altKey) return
   if (event.key === 'r' || event.key === 'R') {
@@ -789,10 +770,6 @@ function openFundByCode(payload: { code: string; name: string }): void {
 }
 
 function openFundDrawer(row: HoldingRow): void {
-  if (wideSplit.value) {
-    selectedFund.value = row
-    return
-  }
   selectedFund.value = row
   drawerOpen.value = true
 }
@@ -800,14 +777,6 @@ function openFundDrawer(row: HoldingRow): void {
 function closeFundDrawer(): void {
   drawerOpen.value = false
   selectedFund.value = null
-}
-
-function closeFundDetail(): void {
-  if (wideSplit.value) {
-    selectedFund.value = null
-    return
-  }
-  closeFundDrawer()
 }
 
 function onRowKeydown(event: KeyboardEvent, row: HoldingRow) {
@@ -874,7 +843,7 @@ function closeMobileSearch() {
 </script>
 
 <template>
-  <div class="workbench-container flex flex-col gap-4 min-w-0 max-w-full overflow-x-hidden">
+  <div class="workbench-container funds-page flex flex-col gap-3 min-w-0 max-w-full overflow-x-clip">
     <div
       v-if="error"
       class="alert-banner alert-banner--error shrink-0"
@@ -1012,218 +981,348 @@ function closeMobileSearch() {
       </Button>
     </div>
 
-    <DailyContributionBar
-      v-if="contributionItems.length"
-      :items="contributionItems"
-      :date-hint="isLatestOfficialView && sessionDateLabel ? sessionDateLabel : ''"
-      :aria-label="isLatestOfficialView && sessionDateLabel ? `${sessionDateLabel} 主要拉动与拖累` : '今日主要拉动与拖累'"
-      mode="strip"
-      clickable
-      @select="openFundByCode({ code: $event, name: '' })"
-    />
+    <div class="funds-context-band">
+      <DailyContributionBar
+        v-if="contributionItems.length"
+        :items="contributionItems"
+        :date-hint="isLatestOfficialView && sessionDateLabel ? sessionDateLabel : ''"
+        :aria-label="isLatestOfficialView && sessionDateLabel ? `${sessionDateLabel} 主要拉动与拖累` : '今日主要拉动与拖累'"
+        mode="strip"
+        clickable
+        @select="openFundByCode({ code: $event, name: '' })"
+      />
 
-    <MarketQuoteStrip
-      :quotes="funds?.market_quotes"
-      :linkage="funds?.market_linkage"
-      :active-symbol="marketFilterSymbol"
-      @select-symbol="toggleMarketFilter"
-      @open-drawer="marketDrawerOpen = true"
-    />
+      <MarketQuoteStrip
+        :quotes="funds?.market_quotes"
+        :linkage="funds?.market_linkage"
+        :active-symbol="marketFilterSymbol"
+        @select-symbol="toggleMarketFilter"
+        @open-drawer="marketDrawerOpen = true"
+      />
+    </div>
 
-    <div class="funds-split">
-      <section
-        class="funds-blotter blotter flex min-h-0 min-w-0 flex-1 flex-col"
-        :class="tablePressing ? 'is-pressing' : ''"
-        @mousedown="tablePressing = true"
-        @mouseup="tablePressing = false"
-        @mouseleave="tablePressing = false"
+    <section
+      class="funds-blotter blotter flex min-w-0 flex-col"
+      :class="tablePressing ? 'is-pressing' : ''"
+      @mousedown="tablePressing = true"
+      @mouseup="tablePressing = false"
+      @mouseleave="tablePressing = false"
+    >
+      <DataToolbar
+        :class="{
+          'is-mobile-search-open': mobileSearchOpen,
+          'has-mobile-meta': hasActiveMobileMeta,
+        }"
       >
-        <DataToolbar
-          :class="{
-            'is-mobile-search-open': mobileSearchOpen,
-            'has-mobile-meta': hasActiveMobileMeta,
-          }"
-        >
-          <template #search>
-            <div
-              class="w-full valuation-search-container"
-              :class="mobileSearchOpen ? 'is-open' : ''"
+        <template #search>
+          <div
+            class="w-full valuation-search-container"
+            :class="mobileSearchOpen ? 'is-open' : ''"
+          >
+            <Input
+              id="funds-search"
+              v-model="searchQuery"
+              placeholder="搜持仓或查全市场基金（代码/名称）"
+              size="sm"
+              autocomplete="off"
+              aria-label="搜索基金"
             >
-              <Input
-                id="funds-search"
-                v-model="searchQuery"
-                placeholder="搜持仓或查全市场基金（代码/名称）"
-                size="sm"
-                autocomplete="off"
-                aria-label="搜索基金"
+              <template #prefix>
+                <Search
+                  class="h-3.5 w-3.5 text-(--text-tertiary)"
+                  :stroke-width="1.75"
+                />
+              </template>
+              <template
+                v-if="mobileSearchOpen"
+                #suffix
               >
-                <template #prefix>
-                  <Search
-                    class="h-3.5 w-3.5 text-(--text-tertiary)"
+                <button
+                  type="button"
+                  class="min-w-[44px] min-h-[44px] flex items-center justify-center text-(--text-tertiary) hover:text-(--text-primary)"
+                  aria-label="关闭搜索"
+                  @click="closeMobileSearch"
+                >
+                  <X
+                    class="h-3.5 w-3.5"
                     :stroke-width="1.75"
                   />
-                </template>
-                <template
-                  v-if="mobileSearchOpen"
-                  #suffix
-                >
-                  <button
-                    type="button"
-                    class="min-w-[44px] min-h-[44px] flex items-center justify-center text-(--text-tertiary) hover:text-(--text-primary)"
-                    aria-label="关闭搜索"
-                    @click="closeMobileSearch"
-                  >
-                    <X
-                      class="h-3.5 w-3.5"
-                      :stroke-width="1.75"
-                    />
-                  </button>
-                </template>
-              </Input>
-            </div>
-          </template>
+                </button>
+              </template>
+            </Input>
+          </div>
+        </template>
 
-          <template #filters>
+        <template #filters>
+          <div
+            class="text-filters text-filters--desktop valuation-desktop-only"
+            role="tablist"
+            aria-label="按盘中状态筛选"
+          >
+            <button
+              v-for="item in filterOptions"
+              :key="item.key"
+              type="button"
+              role="tab"
+              class="text-filter ui-press"
+              :class="statusFilter === item.key ? 'is-active' : ''"
+              :aria-selected="statusFilter === item.key"
+              @click="statusFilter = item.key"
+            >
+              {{ item.label }} {{ item.count }}
+            </button>
+          </div>
+
+          <div
+            v-if="!mobileSearchOpen"
+            class="toolbar-mobile-row valuation-mobile-only flex items-center justify-between w-full gap-2"
+          >
             <div
-              class="text-filters text-filters--desktop valuation-desktop-only"
+              class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
               role="tablist"
               aria-label="按盘中状态筛选"
             >
               <button
-                v-for="item in filterOptions"
-                :key="item.key"
+                v-for="item in mobileFilterOptions"
+                :key="`m-${item.key}`"
                 type="button"
                 role="tab"
-                class="text-filter ui-press"
-                :class="statusFilter === item.key ? 'is-active' : ''"
+                class="mobile-filter-tab ui-press px-2.5 py-1 rounded-(--radius-control) text-[12px] font-medium font-numeric"
+                :class="statusFilter === item.key ? 'bg-(--bg-surface-hover) text-(--text-primary)' : 'text-(--text-secondary) hover:text-(--text-primary)'"
                 :aria-selected="statusFilter === item.key"
                 @click="statusFilter = item.key"
               >
                 {{ item.label }} {{ item.count }}
               </button>
             </div>
-
-            <div
-              v-if="!mobileSearchOpen"
-              class="toolbar-mobile-row valuation-mobile-only flex items-center justify-between w-full gap-2"
-            >
-              <div
-                class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-                role="tablist"
-                aria-label="按盘中状态筛选"
-              >
-                <button
-                  v-for="item in mobileFilterOptions"
-                  :key="`m-${item.key}`"
-                  type="button"
-                  role="tab"
-                  class="mobile-filter-tab ui-press px-2.5 py-1 rounded-(--radius-control) text-[12px] font-medium font-numeric"
-                  :class="statusFilter === item.key ? 'bg-(--bg-surface-hover) text-(--text-primary)' : 'text-(--text-secondary) hover:text-(--text-primary)'"
-                  :aria-selected="statusFilter === item.key"
-                  @click="statusFilter = item.key"
-                >
-                  {{ item.label }} {{ item.count }}
-                </button>
-              </div>
-              <button
-                type="button"
-                class="mobile-search-trigger ui-press min-w-[44px] min-h-[44px] flex items-center justify-center rounded-(--radius-control) text-(--text-secondary) hover:text-(--text-primary)"
-                aria-label="展开搜索"
-                @click="openMobileSearch"
-              >
-                <Search
-                  class="h-4 w-4"
-                  :stroke-width="1.75"
-                />
-              </button>
-            </div>
-          </template>
-
-          <template #meta>
             <button
-              v-if="activeMarketFilterLabel"
               type="button"
-              class="market-filter-pill ui-press"
-              :aria-label="`清除行情关联筛选：${activeMarketFilterLabel}`"
-              @click="clearMarketFilter"
+              class="mobile-search-trigger ui-press min-w-[44px] min-h-[44px] flex items-center justify-center rounded-(--radius-control) text-(--text-secondary) hover:text-(--text-primary)"
+              aria-label="展开搜索"
+              @click="openMobileSearch"
             >
-              <span>关联：{{ activeMarketFilterLabel }} · {{ displayRows.length }} 只</span>
-              <X
-                class="h-3.5 w-3.5 shrink-0"
+              <Search
+                class="h-4 w-4"
                 :stroke-width="1.75"
               />
             </button>
-            <span class="valuation-desktop-only">{{ inventoryLabel(funds?.rows ?? [], displayRows) }}</span>
-            <div
-              v-if="sortField"
-              class="valuation-mobile-only inline-flex items-center gap-1 rounded-(--radius-control) bg-(--bg-surface) px-2 py-0.5 text-[12px] text-(--text-secondary)"
-            >
-              <span>{{ sortLabel }}</span>
-            </div>
-            <button
-              v-if="hasActiveFilterOrSort"
-              type="button"
-              class="cursor-pointer text-[12px] text-(--text-secondary) transition-colors duration-(--dur-micro) ease-(--ease-out) hover:text-(--text-primary) min-h-[36px] flex items-center"
-              @click="resetFiltersAndSort"
-            >
-              重置
-            </button>
-          </template>
-        </DataToolbar>
-
-        <!-- 全市场查基金结果（不新增页面，点击直接在估值页同一详情面板打开） -->
-        <div
-          v-if="searchQuery.trim().length >= 2 && (publicSearching || publicSearchError || publicSearchHits.length)"
-          class="public-fund-lookup"
-          aria-label="全市场查基金结果"
-        >
-          <div class="public-fund-lookup__head">
-            <span class="public-fund-lookup__title">查全市场基金</span>
-            <span class="public-fund-lookup__hint">点击在当前页打开档案、费率与重叠检查</span>
           </div>
-          <p
-            v-if="publicSearching"
-            class="public-fund-lookup__status"
+        </template>
+
+        <template #meta>
+          <button
+            v-if="activeMarketFilterLabel"
+            type="button"
+            class="market-filter-pill ui-press"
+            :aria-label="`清除行情关联筛选：${activeMarketFilterLabel}`"
+            @click="clearMarketFilter"
           >
-            正在查询公开基金目录…
-          </p>
-          <p
-            v-else-if="publicSearchError"
-            class="public-fund-lookup__status is-warn"
-          >
-            {{ publicSearchError }}
-          </p>
+            <span>关联：{{ activeMarketFilterLabel }} · {{ displayRows.length }} 只</span>
+            <X
+              class="h-3.5 w-3.5 shrink-0"
+              :stroke-width="1.75"
+            />
+          </button>
+          <span class="valuation-desktop-only">{{ inventoryLabel(funds?.rows ?? [], displayRows) }}</span>
           <div
-            v-else
-            class="public-fund-lookup__list"
+            v-if="sortField"
+            class="valuation-mobile-only inline-flex items-center gap-1 rounded-(--radius-control) bg-(--bg-surface) px-2 py-0.5 text-[12px] text-(--text-secondary)"
           >
-            <button
-              v-for="hit in publicSearchHits"
-              :key="`pub-${hit.code}`"
-              type="button"
-              class="public-fund-lookup__item ui-press"
-              @click="openFundByCode(hit)"
+            <span>{{ sortLabel }}</span>
+          </div>
+          <button
+            v-if="hasActiveFilterOrSort"
+            type="button"
+            class="cursor-pointer text-[12px] text-(--text-secondary) transition-colors duration-(--dur-micro) ease-(--ease-out) hover:text-(--text-primary) min-h-[36px] flex items-center"
+            @click="resetFiltersAndSort"
+          >
+            重置
+          </button>
+        </template>
+      </DataToolbar>
+
+      <!-- 全市场查基金结果（不新增页面，点击直接在估值页同一详情面板打开） -->
+      <div
+        v-if="searchQuery.trim().length >= 2 && (publicSearching || publicSearchError || publicSearchHits.length)"
+        class="public-fund-lookup"
+        aria-label="全市场查基金结果"
+      >
+        <div class="public-fund-lookup__head">
+          <span class="public-fund-lookup__title">查全市场基金</span>
+          <span class="public-fund-lookup__hint">点击在当前页打开档案、费率与重叠检查</span>
+        </div>
+        <p
+          v-if="publicSearching"
+          class="public-fund-lookup__status"
+        >
+          正在查询公开基金目录…
+        </p>
+        <p
+          v-else-if="publicSearchError"
+          class="public-fund-lookup__status is-warn"
+        >
+          {{ publicSearchError }}
+        </p>
+        <div
+          v-else
+          class="public-fund-lookup__list"
+        >
+          <button
+            v-for="hit in publicSearchHits"
+            :key="`pub-${hit.code}`"
+            type="button"
+            class="public-fund-lookup__item ui-press"
+            @click="openFundByCode(hit)"
+          >
+            <span class="public-fund-lookup__item-main">
+              <span class="public-fund-lookup__name">{{ hit.name }}</span>
+              <span class="public-fund-lookup__code font-numeric">{{ hit.code }}</span>
+            </span>
+            <span
+              class="inline-badge public-fund-lookup__badge"
+              :class="heldCodeSet.has(hit.code) ? '' : 'is-info'"
             >
-              <span class="public-fund-lookup__item-main">
-                <span class="public-fund-lookup__name">{{ hit.name }}</span>
-                <span class="public-fund-lookup__code font-numeric">{{ hit.code }}</span>
-              </span>
-              <span
-                class="inline-badge public-fund-lookup__badge"
-                :class="heldCodeSet.has(hit.code) ? '' : 'is-info'"
-              >
-                {{ heldCodeSet.has(hit.code) ? '已持有' : '未持有 · 查档案' }}
-              </span>
+              {{ heldCodeSet.has(hit.code) ? '已持有' : '未持有 · 查档案' }}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 手机端列表（两列：左名称+金额+状态，右今日变动） -->
+      <div class="fund-mobile-list">
+        <div class="fund-mobile-list__head">
+          <div class="fund-mobile-list__head-left">
+            <button
+              type="button"
+              @click="toggleSort('name')"
+            >
+              <SortableTh
+                label="基金"
+                :active="sortField === 'name'"
+                :order="sortOrder"
+              />
             </button>
+            <button
+              type="button"
+              @click="toggleSort('amount')"
+            >
+              <SortableTh
+                label="金额"
+                :active="sortField === 'amount'"
+                :order="sortOrder"
+              />
+            </button>
+          </div>
+          <button
+            type="button"
+            @click="toggleSort('today_profit')"
+          >
+            <SortableTh
+              :label="changeAmountHeaderLabel"
+              align="right"
+              :active="sortField === 'today_profit'"
+              :order="sortOrder"
+            />
+          </button>
+        </div>
+
+        <div
+          v-if="loading"
+          class="fund-mobile-list__loading"
+          aria-label="正在加载基金"
+        >
+          <div
+            v-for="index in 6"
+            :key="`mobile-sk-${index}`"
+            class="fund-mobile-row"
+          >
+            <span class="skeleton w-44" />
+            <span class="skeleton w-16" />
           </div>
         </div>
 
-        <!-- 手机端列表（两列：左名称+金额+状态，右今日变动） -->
-        <div class="fund-mobile-list">
-          <div class="fund-mobile-list__head">
-            <div class="fund-mobile-list__head-left">
-              <button
-                type="button"
+        <EmptyState
+          v-else-if="displayRows.length === 0"
+          :title="hasFundRows ? '暂无匹配的基金' : '还没有持仓'"
+          :description="hasFundRows ? '调整筛选或搜索条件后重试' : '从持仓截图识别录入，或在持仓页手动新增'"
+        >
+          <Button
+            v-if="!hasFundRows"
+            variant="primary"
+            @click="router.push({ name: 'import' })"
+          >
+            <template #icon>
+              <Images
+                class="h-4 w-4"
+                :stroke-width="1.75"
+              />
+            </template>
+            去录入
+          </Button>
+        </EmptyState>
+
+        <button
+          v-for="row in displayRows"
+          v-else
+          :key="`mobile-${row.id}`"
+          type="button"
+          class="fund-mobile-row ui-press ui-press--row"
+          :class="selectedFund?.id === row.id ? 'is-active' : ''"
+          @click="openFundDrawer(row)"
+        >
+          <span class="fund-mobile-row__identity">
+            <span
+              class="fund-mobile-row__name"
+              :title="row.name"
+            >{{ row.name }}</span>
+            <span class="fund-mobile-row__subline">
+              <span class="fund-mobile-row__sub-amount font-numeric">
+                {{ row.amount != null ? `¥${formatMoney(row.amount)}` : '—' }}
+              </span>
+              <span class="fund-mobile-row__sub-sep">·</span>
+              <span
+                class="fund-mobile-row__status truncate"
+                :class="statusBadgeToneClass(rowValuationMap.get(row.id)?.statusTone)"
+              >{{ rowValuationMap.get(row.id)?.mobileStatusLabel }}</span>
+            </span>
+          </span>
+
+          <span
+            class="fund-mobile-row__profit"
+            :class="{ 'value-flash': flashedIds.has(row.id) }"
+          >
+            <span class="fund-mobile-row__profit-line">
+              <span
+                v-if="rowValuationMap.get(row.id)?.isEstimatedAmount"
+                class="fund-mobile-row__est-tag"
+              >测算</span>
+              <span
+                class="fund-mobile-row__profit-amount"
+                :class="rowAmountClass(rowValuationMap.get(row.id)?.amount, rowValuationMap.get(row.id)?.amountToneLevel)"
+              >
+                {{ row.is_cash_asset ? '—' : signedMoney(rowValuationMap.get(row.id)?.amount) }}
+              </span>
+            </span>
+            <span
+              v-if="!row.is_cash_asset && rowValuationMap.get(row.id)?.returnPct != null"
+              class="fund-mobile-row__profit-pct"
+              :class="rowAmountClass(rowValuationMap.get(row.id)?.returnPct, rowValuationMap.get(row.id)?.returnPctToneLevel)"
+            >
+              {{ formatPercent(rowValuationMap.get(row.id)?.returnPct, {
+                preserveSmallChanges: rowValuationMap.get(row.id)?.preserveSmallChanges,
+              }) }}
+            </span>
+          </span>
+        </button>
+      </div>
+
+      <!-- 桌面表格随页面滚动，点击基金行打开阅读模式。 -->
+      <div class="funds-table-scroll blotter-scroll">
+        <table class="data-dense-table funds-table">
+          <thead>
+            <tr>
+              <th
+                class="w-[29%] min-w-[190px] cursor-pointer text-left"
                 @click="toggleSort('name')"
               >
                 <SortableTh
@@ -1231,360 +1330,194 @@ function closeMobileSearch() {
                   :active="sortField === 'name'"
                   :order="sortOrder"
                 />
-              </button>
-              <button
-                type="button"
+              </th>
+              <th class="w-[19%] min-w-[156px] text-left">
+                进度与确定性
+              </th>
+              <th
+                class="w-[13%] min-w-[100px] cursor-pointer text-right"
                 @click="toggleSort('amount')"
               >
                 <SortableTh
-                  label="金额"
+                  label="持仓金额"
+                  align="right"
                   :active="sortField === 'amount'"
                   :order="sortOrder"
                 />
-              </button>
-            </div>
-            <button
-              type="button"
-              @click="toggleSort('today_profit')"
-            >
-              <SortableTh
-                :label="changeAmountHeaderLabel"
-                align="right"
-                :active="sortField === 'today_profit'"
-                :order="sortOrder"
-              />
-            </button>
-          </div>
-
-          <div
-            v-if="loading"
-            class="fund-mobile-list__loading"
-            aria-label="正在加载基金"
-          >
-            <div
-              v-for="index in 6"
-              :key="`mobile-sk-${index}`"
-              class="fund-mobile-row"
-            >
-              <span class="skeleton w-44" />
-              <span class="skeleton w-16" />
-            </div>
-          </div>
-
-          <EmptyState
-            v-else-if="displayRows.length === 0"
-            :title="hasFundRows ? '暂无匹配的基金' : '还没有持仓'"
-            :description="hasFundRows ? '调整筛选或搜索条件后重试' : '从持仓截图识别录入，或在持仓页手动新增'"
-          >
-            <Button
-              v-if="!hasFundRows"
-              variant="primary"
-              @click="router.push({ name: 'import' })"
-            >
-              <template #icon>
-                <Images
-                  class="h-4 w-4"
-                  :stroke-width="1.75"
+              </th>
+              <th
+                class="w-[12%] min-w-[90px] cursor-pointer text-right"
+                @click="toggleSort('estimated_return_pct')"
+              >
+                <SortableTh
+                  :label="changePctHeaderLabel"
+                  align="right"
+                  :active="sortField === 'estimated_return_pct'"
+                  :order="sortOrder"
                 />
-              </template>
-              去录入
-            </Button>
-          </EmptyState>
-
-          <button
-            v-for="row in displayRows"
-            v-else
-            :key="`mobile-${row.id}`"
-            type="button"
-            class="fund-mobile-row ui-press ui-press--row"
-            :class="selectedFund?.id === row.id ? 'is-active' : ''"
-            @click="openFundDrawer(row)"
-          >
-            <span class="fund-mobile-row__identity">
-              <span
-                class="fund-mobile-row__name"
-                :title="row.name"
-              >{{ row.name }}</span>
-              <span class="fund-mobile-row__subline">
-                <span class="fund-mobile-row__sub-amount font-numeric">
-                  {{ row.amount != null ? `¥${formatMoney(row.amount)}` : '—' }}
-                </span>
-                <span class="fund-mobile-row__sub-sep">·</span>
-                <span
-                  v-if="rowValuationMap.get(row.id)?.statusTone === 'info' || rowValuationMap.get(row.id)?.statusTone === 'warning' || rowValuationMap.get(row.id)?.statusTone === 'error'"
-                  class="inline-badge"
-                  :class="statusBadgeToneClass(rowValuationMap.get(row.id)?.statusTone)"
-                >{{ rowValuationMap.get(row.id)?.mobileStatusLabel }}</span>
-                <span
-                  v-else
-                  class="truncate"
-                >{{ rowValuationMap.get(row.id)?.mobileStatusLabel }}</span>
-              </span>
-            </span>
-
-            <span
-              class="fund-mobile-row__profit"
-              :class="{ 'value-flash': flashedIds.has(row.id) }"
-            >
-              <span class="fund-mobile-row__profit-line">
-                <span
-                  v-if="rowValuationMap.get(row.id)?.isEstimatedAmount"
-                  class="fund-mobile-row__est-tag"
-                >测算</span>
-                <span
-                  class="fund-mobile-row__profit-amount"
-                  :class="rowAmountClass(rowValuationMap.get(row.id)?.amount, rowValuationMap.get(row.id)?.amountToneLevel)"
-                >
-                  {{ row.is_cash_asset ? '—' : signedMoney(rowValuationMap.get(row.id)?.amount) }}
-                </span>
-              </span>
-              <span
-                v-if="!row.is_cash_asset && rowValuationMap.get(row.id)?.returnPct != null"
-                class="fund-mobile-row__profit-pct"
-                :class="rowAmountClass(rowValuationMap.get(row.id)?.returnPct, rowValuationMap.get(row.id)?.returnPctToneLevel)"
+              </th>
+              <th
+                class="w-[14%] min-w-[108px] cursor-pointer text-right"
+                @click="toggleSort('today_profit')"
               >
-                {{ formatPercent(rowValuationMap.get(row.id)?.returnPct, {
-                  preserveSmallChanges: rowValuationMap.get(row.id)?.preserveSmallChanges,
-                }) }}
-              </span>
-            </span>
-          </button>
-        </div>
-
-        <!-- 桌面端表格（默认全宽 6 列；展开右侧分栏或较窄屏时自动隐藏持有收益列） -->
-        <div
-          class="funds-table-scroll blotter-scroll"
-          :class="{ 'is-split-open': wideSplit && Boolean(selectedFund) }"
-        >
-          <table class="data-dense-table funds-table">
-            <thead>
-              <tr>
-                <th
-                  class="w-[29%] min-w-[190px] cursor-pointer text-left"
-                  @click="toggleSort('name')"
-                >
-                  <SortableTh
-                    label="基金"
-                    :active="sortField === 'name'"
-                    :order="sortOrder"
-                  />
-                </th>
-                <th class="w-[19%] min-w-[156px] text-left">
-                  进度与确定性
-                </th>
-                <th
-                  class="w-[13%] min-w-[100px] cursor-pointer text-right"
-                  @click="toggleSort('amount')"
-                >
-                  <SortableTh
-                    label="持仓金额"
-                    align="right"
-                    :active="sortField === 'amount'"
-                    :order="sortOrder"
-                  />
-                </th>
-                <th
-                  class="w-[12%] min-w-[90px] cursor-pointer text-right"
-                  @click="toggleSort('estimated_return_pct')"
-                >
-                  <SortableTh
-                    :label="changePctHeaderLabel"
-                    align="right"
-                    :active="sortField === 'estimated_return_pct'"
-                    :order="sortOrder"
-                  />
-                </th>
-                <th
-                  class="w-[14%] min-w-[108px] cursor-pointer text-right"
-                  @click="toggleSort('today_profit')"
-                >
-                  <SortableTh
-                    :label="changeAmountHeaderLabel"
-                    align="right"
-                    :active="sortField === 'today_profit'"
-                    :order="sortOrder"
-                  />
-                </th>
-                <th
-                  class="funds-table__holding-col w-[13%] min-w-[104px] cursor-pointer text-right"
-                  @click="toggleSort('holding_profit')"
-                >
-                  <SortableTh
-                    label="持有收益"
-                    align="right"
-                    :active="sortField === 'holding_profit'"
-                    :order="sortOrder"
-                  />
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-if="loading">
-                <tr
-                  v-for="index in 10"
-                  :key="`sk-${index}`"
-                >
-                  <td><span class="skeleton w-40" /></td>
-                  <td><span class="skeleton w-28" /></td>
-                  <td class="text-right">
-                    <span class="skeleton w-16" />
-                  </td>
-                  <td class="text-right">
-                    <span class="skeleton w-12" />
-                  </td>
-                  <td class="text-right">
-                    <span class="skeleton w-16" />
-                  </td>
-                  <td class="funds-table__holding-col text-right">
-                    <span class="skeleton w-16" />
-                  </td>
-                </tr>
-              </template>
-              <tr v-else-if="displayRows.length === 0">
-                <td colspan="6">
-                  <EmptyState
-                    :title="hasFundRows ? '暂无匹配的基金' : '还没有持仓'"
-                    :description="hasFundRows ? '调整筛选或搜索条件后重试' : '从持仓截图识别录入，或在持仓页手动新增'"
-                  >
-                    <Button
-                      v-if="!hasFundRows"
-                      variant="primary"
-                      @click="router.push({ name: 'import' })"
-                    >
-                      <template #icon>
-                        <Images
-                          class="h-4 w-4"
-                          :stroke-width="1.75"
-                        />
-                      </template>
-                      去录入
-                    </Button>
-                  </EmptyState>
-                </td>
-              </tr>
+                <SortableTh
+                  :label="changeAmountHeaderLabel"
+                  align="right"
+                  :active="sortField === 'today_profit'"
+                  :order="sortOrder"
+                />
+              </th>
+              <th
+                class="funds-table__holding-col w-[13%] min-w-[104px] cursor-pointer text-right"
+                @click="toggleSort('holding_profit')"
+              >
+                <SortableTh
+                  label="持有收益"
+                  align="right"
+                  :active="sortField === 'holding_profit'"
+                  :order="sortOrder"
+                />
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <template v-if="loading">
               <tr
-                v-for="row in displayRows"
-                :key="row.id"
-                :class="['group cursor-pointer', selectedFund?.id === row.id ? 'is-active' : '']"
-                tabindex="0"
-                :title="rowStatusTitle(row)"
-                @click="openFundDrawer(row)"
-                @keydown="onRowKeydown($event, row)"
+                v-for="index in 10"
+                :key="`sk-${index}`"
               >
-                <td>
-                  <span
-                    class="fund-name"
-                    :title="row.name"
-                  >{{ row.name }}</span>
-                  <div class="fund-code flex items-center gap-1.5">
-                    <span>{{ row.is_cash_asset ? '现金' : row.code }}</span>
-                    <button
-                      v-if="!row.is_cash_asset"
-                      type="button"
-                      class="row-action rounded-(--radius-control) p-0.5 text-(--text-tertiary) hover:text-(--text-primary)"
-                      aria-label="复制基金代码"
-                      @click="copyCode(row.code, $event)"
-                    >
-                      <Check
-                        v-if="copiedCode === row.code"
-                        class="h-3 w-3"
-                        :stroke-width="1.75"
-                      />
-                      <Copy
-                        v-else
-                        class="h-3 w-3"
-                        :stroke-width="1.75"
-                      />
-                    </button>
-                  </div>
-                </td>
-                <td>
-                  <div class="funds-status-cell">
-                    <span
-                      class="inline-badge funds-status-cell__badge"
-                      :class="statusBadgeToneClass(rowValuationMap.get(row.id)?.statusTone)"
-                    >{{ rowValuationMap.get(row.id)?.statusLabel }}</span>
-                    <span
-                      v-if="rowValuationMap.get(row.id)?.statusSubLabel"
-                      class="funds-status-cell__sub font-numeric"
-                    >{{ rowValuationMap.get(row.id)?.statusSubLabel }}</span>
-                  </div>
+                <td><span class="skeleton w-40" /></td>
+                <td><span class="skeleton w-28" /></td>
+                <td class="text-right">
+                  <span class="skeleton w-16" />
                 </td>
                 <td class="text-right">
-                  <MarketValue :value="row.amount" />
+                  <span class="skeleton w-12" />
                 </td>
                 <td class="text-right">
-                  <MarketValue
-                    :value="rowValuationMap.get(row.id)?.returnPct"
-                    kind="percent"
-                    :preserve-small-changes="rowValuationMap.get(row.id)?.preserveSmallChanges"
-                    :state="signedState(rowValuationMap.get(row.id)?.returnPct)"
-                    :tone-level="rowValuationMap.get(row.id)?.returnPctToneLevel"
-                  />
-                </td>
-                <td class="text-right">
-                  <div
-                    class="funds-change-cell"
-                    :class="{ 'value-flash': flashedIds.has(row.id) }"
-                  >
-                    <span
-                      v-if="rowValuationMap.get(row.id)?.isEstimatedAmount"
-                      class="funds-change-cell__tag"
-                    >测算</span>
-                    <span
-                      class="font-numeric tabular-nums"
-                      :class="rowAmountClass(rowValuationMap.get(row.id)?.amount, rowValuationMap.get(row.id)?.amountToneLevel)"
-                    >{{ row.is_cash_asset ? '—' : signedMoney(rowValuationMap.get(row.id)?.amount) }}</span>
-                  </div>
+                  <span class="skeleton w-16" />
                 </td>
                 <td class="funds-table__holding-col text-right">
-                  <MarketValue
-                    :value="row.holding_profit"
-                    kind="signed-money"
-                    :state="row.holding_profit_state"
-                    tone-level="muted"
-                  />
+                  <span class="skeleton w-16" />
                 </td>
               </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <aside
-        v-if="wideSplit && selectedFund"
-        class="funds-detail-pane"
-        aria-label="基金详情"
-      >
-        <div class="funds-detail-pane__header">
-          <FundIdentityHeader
-            :fund="selectedFund"
-            @copy-code="copyCode"
-          />
-          <button
-            type="button"
-            class="funds-detail-pane__close ui-press"
-            aria-label="关闭详情"
-            @click="closeFundDetail"
-          >
-            <X
-              class="h-4 w-4"
-              :stroke-width="1.75"
-            />
-          </button>
-        </div>
-        <div class="funds-detail-pane__body">
-          <FundDetailPanel
-            :fund="selectedFund"
-            :display-session="funds?.summary.today.display_session"
-            :today-date="todayDateISO"
-            :market-session-status="csiSessionStatus"
-            @analyze-fund="dailyBrief?.analyze([$event])"
-            @open-fund="openFundByCode"
-          />
-        </div>
-      </aside>
-    </div>
+            </template>
+            <tr v-else-if="displayRows.length === 0">
+              <td colspan="6">
+                <EmptyState
+                  :title="hasFundRows ? '暂无匹配的基金' : '还没有持仓'"
+                  :description="hasFundRows ? '调整筛选或搜索条件后重试' : '从持仓截图识别录入，或在持仓页手动新增'"
+                >
+                  <Button
+                    v-if="!hasFundRows"
+                    variant="primary"
+                    @click="router.push({ name: 'import' })"
+                  >
+                    <template #icon>
+                      <Images
+                        class="h-4 w-4"
+                        :stroke-width="1.75"
+                      />
+                    </template>
+                    去录入
+                  </Button>
+                </EmptyState>
+              </td>
+            </tr>
+            <tr
+              v-for="row in displayRows"
+              :key="row.id"
+              :class="['group cursor-pointer', selectedFund?.id === row.id ? 'is-active' : '']"
+              tabindex="0"
+              :title="rowStatusTitle(row)"
+              @click="openFundDrawer(row)"
+              @keydown="onRowKeydown($event, row)"
+            >
+              <td>
+                <span
+                  class="fund-name"
+                  :title="row.name"
+                >{{ row.name }}</span>
+                <div class="fund-code flex items-center gap-1.5">
+                  <span>{{ row.is_cash_asset ? '现金' : row.code }}</span>
+                  <button
+                    v-if="!row.is_cash_asset"
+                    type="button"
+                    class="row-action rounded-(--radius-control) p-0.5 text-(--text-tertiary) hover:text-(--text-primary)"
+                    aria-label="复制基金代码"
+                    @click="copyCode(row.code, $event)"
+                  >
+                    <Check
+                      v-if="copiedCode === row.code"
+                      class="h-3 w-3"
+                      :stroke-width="1.75"
+                    />
+                    <Copy
+                      v-else
+                      class="h-3 w-3"
+                      :stroke-width="1.75"
+                    />
+                  </button>
+                </div>
+              </td>
+              <td>
+                <div class="funds-status-cell">
+                  <span
+                    class="funds-status-cell__primary"
+                    :class="statusBadgeToneClass(rowValuationMap.get(row.id)?.statusTone)"
+                  >
+                    <span
+                      class="funds-status-cell__dot"
+                      aria-hidden="true"
+                    />
+                    <span>{{ rowValuationMap.get(row.id)?.statusLabel }}</span>
+                  </span>
+                  <span
+                    v-if="rowValuationMap.get(row.id)?.statusSubLabel"
+                    class="funds-status-cell__sub font-numeric"
+                  >{{ rowValuationMap.get(row.id)?.statusSubLabel }}</span>
+                </div>
+              </td>
+              <td class="text-right">
+                <MarketValue :value="row.amount" />
+              </td>
+              <td class="text-right">
+                <MarketValue
+                  :value="rowValuationMap.get(row.id)?.returnPct"
+                  kind="percent"
+                  :preserve-small-changes="rowValuationMap.get(row.id)?.preserveSmallChanges"
+                  :state="signedState(rowValuationMap.get(row.id)?.returnPct)"
+                  :tone-level="rowValuationMap.get(row.id)?.returnPctToneLevel"
+                />
+              </td>
+              <td class="text-right">
+                <div
+                  class="funds-change-cell"
+                  :class="{ 'value-flash': flashedIds.has(row.id) }"
+                >
+                  <span
+                    v-if="rowValuationMap.get(row.id)?.isEstimatedAmount"
+                    class="funds-change-cell__tag"
+                  >测算</span>
+                  <span
+                    class="font-numeric tabular-nums"
+                    :class="rowAmountClass(rowValuationMap.get(row.id)?.amount, rowValuationMap.get(row.id)?.amountToneLevel)"
+                  >{{ row.is_cash_asset ? '—' : signedMoney(rowValuationMap.get(row.id)?.amount) }}</span>
+                </div>
+              </td>
+              <td class="funds-table__holding-col text-right">
+                <MarketValue
+                  :value="row.holding_profit"
+                  kind="signed-money"
+                  :state="row.holding_profit_state"
+                  tone-level="muted"
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <!-- 组合分析 -->
     <PortfolioAnalysisPanel
@@ -1603,12 +1536,17 @@ function closeMobileSearch() {
     />
 
     <FundDetailDrawer
-      v-model:show="drawerOpen"
+      :show="drawerOpen"
       :fund="selectedFund"
       :display-session="funds?.summary.today.display_session"
       :today-date="todayDateISO"
       :market-session-status="csiSessionStatus"
+      :rows="displayRows"
+      :valuations="rowValuationMap"
+      :summary="valuationSummaryView"
+      :change-label="changeAmountHeaderLabel"
       @close="closeFundDrawer"
+      @select="openFundDrawer"
       @copy-code="copyCode"
       @analyze-fund="closeFundDrawer(); dailyBrief?.analyze([$event])"
       @open-fund="openFundByCode"
@@ -1622,12 +1560,19 @@ function closeMobileSearch() {
 </template>
 
 <style scoped>
+.funds-context-band {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
 .daily-brief-actions {
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
   height: 44px;
-  margin-block: -8px;
+  margin-block: -6px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -1639,16 +1584,55 @@ function closeMobileSearch() {
   min-width: 0;
 }
 
-.funds-status-cell__badge {
-  font-size: 12px;
-  line-height: 17px;
-  padding: 0 6px;
+.funds-status-cell__primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.funds-status-cell__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.funds-status-cell__primary.is-info {
+  color: var(--text-secondary);
+}
+
+.funds-status-cell__primary.is-info .funds-status-cell__dot {
+  background: var(--status-info);
+}
+
+.funds-status-cell__primary.is-warning {
+  color: var(--status-warning);
+  font-weight: 500;
+}
+
+.funds-status-cell__primary.is-warning .funds-status-cell__dot {
+  background: var(--status-warning);
+}
+
+.funds-status-cell__primary.is-error {
+  color: var(--status-error);
+  font-weight: 500;
+}
+
+.funds-status-cell__primary.is-error .funds-status-cell__dot {
+  background: var(--status-error);
 }
 
 .funds-status-cell__sub {
   font-size: 12px;
   line-height: 16px;
   color: var(--text-tertiary);
+  padding-left: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1683,49 +1667,29 @@ function closeMobileSearch() {
   color: var(--text-tertiary);
 }
 
+.fund-mobile-row__status {
+  color: var(--text-tertiary);
+}
+
+.fund-mobile-row__status.is-info {
+  color: var(--status-info);
+}
+
+.fund-mobile-row__status.is-warning {
+  color: var(--status-warning);
+  font-weight: 500;
+}
+
+.fund-mobile-row__status.is-error {
+  color: var(--status-error);
+  font-weight: 500;
+}
+
 .fund-mobile-row__profit-line {
   display: inline-flex;
   align-items: baseline;
   justify-content: flex-end;
   gap: 4px;
-}
-
-.is-split-open .funds-table__holding-col {
-  display: none;
-}
-
-.is-split-open :deep(.funds-table th),
-.is-split-open :deep(.funds-table td) {
-  min-width: 0 !important;
-  padding-left: 8px;
-  padding-right: 8px;
-}
-
-.is-split-open :deep(.funds-table th:first-child),
-.is-split-open :deep(.funds-table td:first-child) {
-  padding-left: 14px;
-  width: 30%;
-}
-
-.is-split-open :deep(.funds-table th:nth-child(2)),
-.is-split-open :deep(.funds-table td:nth-child(2)) {
-  width: 24%;
-}
-
-.is-split-open :deep(.funds-table th:nth-child(3)),
-.is-split-open :deep(.funds-table td:nth-child(3)) {
-  width: 15%;
-}
-
-.is-split-open :deep(.funds-table th:nth-child(4)),
-.is-split-open :deep(.funds-table td:nth-child(4)) {
-  width: 13%;
-}
-
-.is-split-open :deep(.funds-table th:nth-child(5)),
-.is-split-open :deep(.funds-table td:nth-child(5)) {
-  width: 18%;
-  padding-right: 14px;
 }
 
 .market-filter-pill {
@@ -1843,10 +1807,26 @@ function closeMobileSearch() {
 }
 
 @media (max-width: 768px) {
+  .funds-page {
+    gap: 2px;
+  }
+
   .daily-brief-actions {
     min-height: 44px;
+    height: 44px;
     align-items: center;
-    margin-block: -4px -6px;
+    margin-block: 0;
+  }
+
+  .funds-blotter :deep(.data-toolbar) {
+    gap: 0;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .funds-blotter :deep(.data-toolbar__controls) {
+    padding-top: 0;
+    padding-bottom: 0;
   }
 
   .daily-brief-actions + :deep(.contrib--strip) {
@@ -1897,6 +1877,18 @@ function closeMobileSearch() {
 }
 
 @media (min-width: 769px) {
+  /* 桌面持仓列表作为页面唯一主面板，承托表格与筛选栏；上方概览与行情带保持无框平铺。 */
+  .funds-blotter {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-container);
+  }
+
+  .funds-blotter :deep(.data-toolbar) {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
   .valuation-desktop-only {
     display: flex;
   }
@@ -1928,8 +1920,53 @@ function closeMobileSearch() {
   }
 }
 
-/* 769px~1279px 桌面紧凑布局：确保 1024×768 下首屏显示 ≥ 6 行 */
+/* 769px~1279px 紧凑桌面布局（含 1024×768）：隐藏最右持有收益列并固定列宽比例避免超长名称撑出右界，1280px+（1366/1440）完整显示 6 列 */
 @media (min-width: 769px) and (max-width: 1279px) {
+  .funds-table__holding-col {
+    display: none;
+  }
+
+  .funds-table {
+    table-layout: fixed;
+  }
+
+  :deep(.funds-table th),
+  :deep(.funds-table td) {
+    min-width: 0 !important;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  :deep(.funds-table th:first-child),
+  :deep(.funds-table td:first-child) {
+    width: 33%;
+    padding-left: 14px;
+  }
+
+  :deep(.funds-table th:nth-child(2)),
+  :deep(.funds-table td:nth-child(2)) {
+    width: 23%;
+  }
+
+  :deep(.funds-table th:nth-child(3)),
+  :deep(.funds-table td:nth-child(3)) {
+    width: 15%;
+  }
+
+  :deep(.funds-table th:nth-child(4)),
+  :deep(.funds-table td:nth-child(4)) {
+    width: 13%;
+  }
+
+  :deep(.funds-table th:nth-child(5)),
+  :deep(.funds-table td:nth-child(5)) {
+    width: 16%;
+    padding-right: 14px;
+  }
+}
+
+/* 769px~1366px 桌面头部紧凑适配，减少顶部占用高度 */
+@media (min-width: 769px) and (max-width: 1366px) {
   :deep(.page-header) {
     display: flex !important;
     flex-direction: row !important;
@@ -1947,15 +1984,15 @@ function closeMobileSearch() {
   }
 
   :deep(.page-title) {
-    font-size: 24px !important;
-    line-height: 30px !important;
+    font-size: 22px !important;
+    line-height: 28px !important;
   }
 
   :deep(.page-header__tools) {
     display: flex !important;
     align-items: center !important;
     justify-content: flex-end !important;
-    gap: 12px !important;
+    gap: 10px !important;
     flex: 1 !important;
     min-width: 0 !important;
   }
@@ -1966,70 +2003,5 @@ function closeMobileSearch() {
     overflow: hidden !important;
     text-overflow: ellipsis !important;
   }
-
-  .funds-table__holding-col {
-    display: none;
-  }
-}
-
-/* ---------- ≥1440px 列表 + 常驻详情分栏 ---------- */
-
-/* 承接原 .funds-blotter 的 flex-1 + min-h-0，桌面端保持表格内部滚动。 */
-.funds-split {
-  display: flex;
-  flex: 1 1 0%;
-  min-height: 0;
-  min-width: 0;
-}
-
-@media (min-width: 1440px) {
-  .funds-split {
-    gap: 20px;
-  }
-
-  .funds-detail-pane {
-    display: flex;
-    flex-direction: column;
-    width: clamp(380px, 28vw, 500px);
-    flex-shrink: 0;
-    min-height: 0;
-    border-left: 1px solid var(--border-subtle);
-  }
-}
-
-.funds-detail-pane__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-shrink: 0;
-  padding: 4px 20px 12px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.funds-detail-pane__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  border-radius: var(--radius-control);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  transition: color var(--dur-ui) var(--ease-out), background-color var(--dur-ui) var(--ease-out), transform var(--dur-micro) var(--ease-on);
-}
-
-.funds-detail-pane__close:hover {
-  color: var(--text-primary);
-  background: var(--bg-surface-hover);
-}
-
-.funds-detail-pane__body {
-  flex: 1 1 0%;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 16px 20px 24px;
 }
 </style>

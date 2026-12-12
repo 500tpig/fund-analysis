@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { AlertTriangle, X } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { AlertTriangle, ChevronRight, X } from '@lucide/vue'
 
 import {
   fetchFundIntradayCurve,
@@ -45,7 +45,6 @@ import {
 } from '@/shared/todayProfit'
 import { chartColors } from '@/theme'
 
-/** 详情主体：基金明细抽屉与 ≥1440px 常驻分栏共用同一份内容与数据加载。 */
 const props = defineProps<{
   fund: HoldingRow | null
   displaySession?: DisplaySession | null
@@ -54,6 +53,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'show-check': []
   'analyze-fund': [code: string]
   'open-fund': [payload: { code: string; name: string }]
 }>()
@@ -64,6 +64,12 @@ const effectiveLinkage = computed(() => (
   props.fund?.market_linkage ?? loadedDossier.value?.market_linkage ?? null
 ))
 
+const detailTabs = computed(() => isUnheldLookup.value
+  ? ['走势概览', '基金档案']
+  : ['走势概览', '收益核对', '基金档案'])
+const detailTab = ref('走势概览')
+const tabBar = ref<HTMLElement | null>(null)
+const checking = computed(() => detailTab.value === '收益核对' || !props.fund?.is_fund_asset)
 const activeCurveTab = ref<'performance' | 'intraday'>('intraday')
 const performanceRange = ref<FundPerformanceResponse['range']>('3m')
 const selectedBenchmark = ref<SelectedBenchmarkCode>('')
@@ -389,9 +395,10 @@ function resetDetail(): void {
 }
 
 function openDetail(row: HoldingRow): void {
-  activeReadout.value = 'main'
+  if (!row.is_fund_asset || !detailTabs.value.includes(detailTab.value)) detailTab.value = '走势概览'
+  activeReadout.value = checking.value ? 'official' : 'main'
   selectedBenchmark.value = defaultBenchmarkForRow(row)
-  activeCurveTab.value = row.is_unheld_lookup ? 'performance' : 'intraday'
+  if (row.is_unheld_lookup) activeCurveTab.value = 'performance'
   resetDetail()
   curveHintVisible.value = false
   if (row.is_fund_asset && window.matchMedia('(max-width: 768px)').matches) {
@@ -404,12 +411,9 @@ function openDetail(row: HoldingRow): void {
     }
   }
   if (row.is_fund_asset) {
-    if (row.is_unheld_lookup) {
-      void loadPerformance()
-    } else {
-      void loadIntradayCurve()
-      void loadOfficialProfit()
-    }
+    if (activeCurveTab.value === 'performance') void loadPerformance()
+    else void loadIntradayCurve()
+    if (!row.is_unheld_lookup) void loadOfficialProfit()
   }
 }
 
@@ -445,6 +449,17 @@ watch(
   },
 )
 
+function selectDetailTab(tab: string) {
+  detailTab.value = tab
+  activeReadout.value = checking.value ? 'official' : 'main'
+}
+
+function openCheck() {
+  selectDetailTab('收益核对')
+  emit('show-check')
+  void nextTick(() => tabBar.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true }))
+}
+
 function selectPerformanceRange(range: FundPerformanceResponse['range']): void {
   if (performanceRange.value === range) return
   performanceRange.value = range
@@ -472,16 +487,8 @@ function selectCurveTab(value: string): void {
 <template>
   <div
     v-if="fund"
-    class="fund-detail-panel flex flex-col gap-6"
+    class="fund-detail-panel flex flex-col gap-4"
   >
-    <Button
-      v-if="fund.is_fund_asset && !isUnheldLookup"
-      variant="outline"
-      class="min-h-[44px] self-start"
-      @click="emit('analyze-fund', fund.code)"
-    >
-      分析这只
-    </Button>
     <div
       v-if="isUnheldLookup"
       class="metric-band"
@@ -536,40 +543,8 @@ function selectCurveTab(value: string): void {
     </div>
     <div
       v-else
-      class="metric-band"
+      class="metric-band held-metrics"
     >
-      <div class="metric-band__item">
-        <div class="metric-band__label">
-          持仓金额
-        </div>
-        <div class="metric-band__value">
-          <span class="currency-symbol">¥</span>{{ formatMoney(fund.amount) }}
-        </div>
-        <div class="metric-band__sub">
-          <span v-if="fund.amount_nav_date">金额净值日 {{ formatMonthDay(fund.amount_nav_date) }}</span>
-          <span v-else>金额基准日未记录</span>
-        </div>
-      </div>
-      <div class="metric-band__item">
-        <div class="metric-band__label">
-          {{ fund.holding_profit_amount_source === 'imported_snapshot' ? `${fund.profit_source}持有收益` : '持有收益' }}
-        </div>
-        <div
-          class="metric-band__value"
-          :class="valueStateClass(fund.holding_profit_state, 'muted')"
-        >
-          {{ signedMoney(fund.holding_profit) }}
-        </div>
-        <div
-          class="metric-band__sub"
-          :class="valueStateClass(fund.holding_profit_rate_state, 'muted')"
-        >
-          <span>{{ formatPercent(fund.holding_profit_rate) }}</span>
-          <span v-if="fund.holding_profit_amount_source === 'confirmed_nav_ratio'"> · 净值日 {{ fund.amount_nav_date }}</span>
-          <span v-else-if="fund.profit_snapshot_date"> · {{ fund.profit_snapshot_date }}</span>
-          <span v-if="fund.holding_profit_conflict"> · 口径冲突</span>
-        </div>
-      </div>
       <div class="metric-band__item">
         <div class="metric-band__label">
           {{ detailChangeTitle }}
@@ -587,17 +562,65 @@ function selectCurveTab(value: string): void {
       </div>
       <div class="metric-band__item">
         <div class="metric-band__label">
-          {{ estimateView?.overseas ? '海外最近估值' : '净值估算' }}
+          持仓金额
         </div>
         <div class="metric-band__value">
-          {{ formatNav(estimateView?.nav) }}
+          <span class="currency-symbol">¥</span>{{ formatMoney(fund.amount) }}
         </div>
         <div class="metric-band__sub">
-          <span>官方 {{ formatNav(fund.latest_nav) }}</span>
+          <span v-if="fund.amount_nav_date">金额净值日 {{ formatMonthDay(fund.amount_nav_date) }}</span>
+          <span v-else>金额基准日未记录</span>
+        </div>
+      </div>
+      <div class="metric-band__item">
+        <div class="metric-band__label">
+          持有收益
+        </div>
+        <div
+          class="metric-band__value"
+          :class="valueStateClass(fund.holding_profit_state, 'muted')"
+        >
+          {{ signedMoney(fund.holding_profit) }}
+        </div>
+        <div
+          class="metric-band__sub"
+          :class="valueStateClass(fund.holding_profit_rate_state, 'muted')"
+        >
+          <span v-if="fund.holding_profit_rate != null">{{ formatPercent(fund.holding_profit_rate) }}</span>
+          <span v-if="fund.holding_profit_amount_source === 'confirmed_nav_ratio'"> 净值日 {{ fund.amount_nav_date }}</span>
+          <template v-else-if="fund.holding_profit_amount_source === 'imported_snapshot'">
+            {{ fund.profit_source }}
+            <span v-if="fund.profit_snapshot_date && !fund.profit_source?.includes(fund.profit_snapshot_date)">{{ fund.profit_snapshot_date }}</span>
+          </template>
+          <span v-else-if="fund.profit_snapshot_date">{{ fund.profit_snapshot_date }}</span>
+          <span v-if="fund.holding_profit_conflict"> · 口径冲突</span>
         </div>
       </div>
     </div>
-
+    <div
+      v-if="fund.is_fund_asset"
+      ref="tabBar"
+      class="detail-tabs"
+    >
+      <button
+        v-for="tab in detailTabs"
+        :key="tab"
+        type="button"
+        :aria-pressed="detailTab === tab"
+        @click="selectDetailTab(tab)"
+      >
+        {{ tab }}
+      </button>
+      <Button
+        v-if="!isUnheldLookup"
+        variant="outline"
+        size="compact"
+        class="ml-auto!"
+        @click="emit('analyze-fund', fund.code)"
+      >
+        分析这只
+      </Button>
+    </div>
     <div
       v-if="fund.holding_profit_conflict"
       class="alert-banner alert-banner--warn"
@@ -609,7 +632,7 @@ function selectCurveTab(value: string): void {
       <span>持有收益按记录成本测算，持有收益率来自导入值，两者口径不一致，未改成本。</span>
     </div>
     <div
-      v-if="fund.estimated_warning"
+      v-if="fund.estimated_warning && detailTab !== '基金档案'"
       class="alert-banner alert-banner--warn"
     >
       <AlertTriangle
@@ -620,10 +643,10 @@ function selectCurveTab(value: string): void {
     </div>
 
     <section
-      v-if="fund.is_fund_asset"
+      v-if="fund.is_fund_asset && detailTab === '走势概览'"
       class="fund-detail-panel__curve-scope flex flex-col gap-4"
     >
-      <div class="flex items-center justify-between gap-3">
+      <div class="curve-options">
         <div class="segmented-control">
           <button
             type="button"
@@ -640,6 +663,12 @@ function selectCurveTab(value: string): void {
             历史业绩
           </button>
         </div>
+        <span
+          v-if="!isUnheldLookup"
+          class="font-numeric text-[12px] text-(--text-secondary)"
+        >
+          {{ estimateView?.overseas ? '海外最近估值' : '净值估算' }} {{ formatNav(estimateView?.nav) }} · 官方 {{ formatNav(fund.latest_nav) }}
+        </span>
       </div>
 
       <div
@@ -663,7 +692,6 @@ function selectCurveTab(value: string): void {
         ref="readoutHost"
         class="fund-detail-panel__readout"
       />
-
       <section class="fund-detail-panel__curve-section flex flex-col gap-4">
         <div
           v-if="activeCurveTab === 'intraday'"
@@ -781,8 +809,23 @@ function selectCurveTab(value: string): void {
       </section>
     </section>
 
+    <button
+      v-if="fund.is_fund_asset && !isUnheldLookup && detailTab === '走势概览'"
+      type="button"
+      class="check-link"
+      @click="openCheck"
+    >
+      收益核对
+      <span
+        class="ml-auto! text-right text-[13px] text-(--text-secondary)"
+        :class="{ 'text-(--status-warning)!': valuationView?.isPendingVerify }"
+      >
+        {{ fund.nav_tracking?.status === 'blocked' ? navTrackingReason(fund.nav_tracking.reason) : valuationView?.statusLabel }}
+      </span>
+      <ChevronRight class="size-4 shrink-0" />
+    </button>
     <section
-      v-if="fund.is_fund_asset && effectiveLinkage"
+      v-if="detailTab === '走势概览' && fund.is_fund_asset && effectiveLinkage"
       class="detail-linkage-section"
       aria-label="关联行情与日期对照"
     >
@@ -910,8 +953,10 @@ function selectCurveTab(value: string): void {
       </div>
     </section>
 
+    <!-- 公开净值、费率与关联行情也依赖档案加载结果，切换标签保留试算输入。 -->
     <FundDossierSection
       v-if="fund.is_fund_asset"
+      v-show="detailTab === '基金档案'"
       :key="fund.code"
       :code="fund.code"
       :is-held="!isUnheldLookup"
@@ -920,7 +965,36 @@ function selectCurveTab(value: string): void {
     />
 
     <section
-      v-if="!isUnheldLookup"
+      v-if="checking && fund.nav_tracking"
+      class="profit-section"
+    >
+      <h3 class="profit-section__title">
+        确认基准净值更新
+      </h3>
+      <p class="profit-section__empty">
+        {{ fund.nav_tracking.nav_date ?? '日期待确认' }} · ¥{{ formatMoney(Number(fund.nav_tracking.amount)) }}
+        <template v-if="fund.nav_tracking.nav">
+          · 单位净值 {{ fund.nav_tracking.nav }}
+        </template>
+      </p>
+      <p
+        v-if="fund.nav_tracking.status === 'blocked'"
+        class="text-[12px] text-(--status-warning)"
+      >
+        {{ navTrackingReason(fund.nav_tracking.reason) }}
+      </p>
+      <div
+        v-for="item in [...(officialProfit?.confirmed_nav?.items ?? [])].reverse()"
+        :key="item.nav_date"
+        class="profit-section__row"
+      >
+        <span class="profit-section__date">{{ item.nav_date }}</span>
+        <span class="profit-section__amount">¥{{ formatMoney(Number(item.amount)) }} · {{ signedMoney(Number(item.daily_profit)) }}</span>
+      </div>
+    </section>
+
+    <section
+      v-if="checking"
       class="compare-sheet"
     >
       <div class="compare-sheet__col">
@@ -1020,55 +1094,26 @@ function selectCurveTab(value: string): void {
       </div>
     </section>
     <p
-      v-if="!isUnheldLookup && fund.imported_daily_profit"
+      v-if="checking && fund.imported_daily_profit"
       class="text-[12px] text-(--text-secondary)"
     >
       {{ fund.imported_daily_profit.label }}：{{ signedMoney(fund.imported_daily_profit.amount) }}，不计入今日收益。
     </p>
     <p
-      v-if="!isUnheldLookup"
+      v-if="checking"
       class="text-[12px] text-(--text-secondary)"
     >
       可核对收益：{{ signedMoney(fund.today_profit.amount) }} · {{ kindLabel(fund.today_profit.kind, fund.today_profit.included) }}
     </p>
     <p
-      v-if="!isUnheldLookup && measurementReasons(fund.today_profit).length"
+      v-if="checking && measurementReasons(fund.today_profit).length"
       class="text-[12px] text-(--text-secondary)"
     >
       {{ kindLabel(fund.today_profit.kind, fund.today_profit.included) }}：{{ measurementReasons(fund.today_profit).join('；') }}
     </p>
 
     <section
-      v-if="!isUnheldLookup && fund.nav_tracking"
-      class="profit-section"
-    >
-      <h3 class="profit-section__title">
-        确认基准净值更新
-      </h3>
-      <p class="profit-section__empty">
-        {{ fund.nav_tracking.nav_date ?? '日期待确认' }} · ¥{{ formatMoney(Number(fund.nav_tracking.amount)) }}
-        <template v-if="fund.nav_tracking.nav">
-          · 单位净值 {{ fund.nav_tracking.nav }}
-        </template>
-      </p>
-      <p
-        v-if="fund.nav_tracking.status === 'blocked'"
-        class="text-[12px] text-(--status-warning)"
-      >
-        {{ navTrackingReason(fund.nav_tracking.reason) }}
-      </p>
-      <div
-        v-for="item in [...(officialProfit?.confirmed_nav?.items ?? [])].reverse()"
-        :key="item.nav_date"
-        class="profit-section__row"
-      >
-        <span class="profit-section__date">{{ item.nav_date }}</span>
-        <span class="profit-section__amount">¥{{ formatMoney(Number(item.amount)) }} · {{ signedMoney(Number(item.daily_profit)) }}</span>
-      </div>
-    </section>
-
-    <section
-      v-if="fund.is_fund_asset && !isUnheldLookup"
+      v-if="checking && fund.is_fund_asset"
       class="profit-section"
     >
       <div class="profit-section__header">
@@ -1105,6 +1150,10 @@ function selectCurveTab(value: string): void {
             </div>
           </div>
         </div>
+        <div
+          ref="readoutHost"
+          class="fund-detail-panel__readout"
+        />
         <FundCurveChart
           v-if="officialProfitSeries.length"
           :series="officialProfitSeries"
@@ -1145,7 +1194,7 @@ function selectCurveTab(value: string): void {
     </section>
 
     <section
-      v-if="fund.is_fund_asset && !isUnheldLookup"
+      v-if="checking && fund.is_fund_asset"
       class="accuracy-section"
     >
       <div class="accuracy-section__header">
@@ -1222,7 +1271,7 @@ function selectCurveTab(value: string): void {
     </section>
 
     <section
-      v-if="fund.is_fund_asset && !isUnheldLookup"
+      v-if="detailTab === '基金档案' && !isUnheldLookup"
       class="fund-profile-section"
     >
       <div class="fund-profile-section__header">
@@ -1285,6 +1334,114 @@ function selectCurveTab(value: string): void {
 </template>
 
 <style scoped>
+.fund-detail-panel {
+  margin-top: 20px;
+}
+
+.detail-tabs > button, .check-link {
+  cursor: pointer;
+}
+
+.metric-band {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.held-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.metric-band .metric-band__item + .metric-band__item {
+  border-left: 1px solid var(--border-subtle);
+  padding-left: clamp(12px, 1.8vw, 32px);
+}
+
+.metric-band__value {
+  font-size: clamp(20px, 1.8vw, 30px);
+  line-height: 1.3;
+}
+
+.detail-tabs, .check-link, .curve-options {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.detail-tabs {
+  gap: clamp(12px, 2vw, 32px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.detail-tabs > button[aria-pressed] {
+  min-height: 44px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.detail-tabs > button[aria-pressed="true"] {
+  color: var(--text-primary);
+  box-shadow: inset 0 -2px var(--brand-accent);
+}
+
+.curve-options {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.check-link {
+  min-height: 48px;
+  border-block: 1px solid var(--border-subtle);
+  font-size: 14px;
+}
+
+.check-link:hover, .detail-tabs > button[aria-pressed]:hover {
+  color: var(--brand-accent);
+}
+
+@media (max-width: 768px) {
+  .metric-band {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
+
+  .held-metrics .metric-band__item:first-child {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+    flex-wrap: wrap;
+  }
+
+  .metric-band .metric-band__item {
+    padding-right: 0;
+  }
+
+  .held-metrics .metric-band__item:nth-child(2),
+  .metric-band:not(.held-metrics) .metric-band__item:nth-child(3) {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  .metric-band__value {
+    font-size: 19px;
+  }
+
+  .held-metrics .metric-band__item:first-child .metric-band__value {
+    font-size: 23px;
+  }
+
+  .metric-band__label, .metric-band__sub {
+    margin-block: 2px;
+  }
+
+  .detail-tabs > button[aria-pressed] {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+}
+
+
 .linkage-relative-bar {
   display: flex;
   flex-direction: column;
@@ -1507,7 +1664,8 @@ function selectCurveTab(value: string): void {
     grid-template-columns: 1fr;
   }
   .fund-detail-panel {
-    gap: 20px;
+    margin-top: 14px;
+    gap: 12px;
     min-width: 0;
   }
 
@@ -1517,8 +1675,7 @@ function selectCurveTab(value: string): void {
 
   .fund-detail-panel__readout:not(:empty) {
     position: sticky;
-    /* 抵消正文顶部的内边距，让读数条紧接固定头部。 */
-    top: -16px;
+    top: 0;
     z-index: 3;
     display: block;
     flex-shrink: 0;

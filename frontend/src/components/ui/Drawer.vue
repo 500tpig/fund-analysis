@@ -28,9 +28,16 @@ const emit = defineEmits<{
 }>()
 
 const panelRef = ref<HTMLElement | null>(null)
+const bodyRef = ref<HTMLElement | null>(null)
 const closeRef = ref<HTMLButtonElement | null>(null)
 const lastFocus = ref<HTMLElement | null>(null)
 let ownsBodyLock = false
+
+function scrollToTop(): void {
+  if (bodyRef.value) bodyRef.value.scrollTop = 0
+}
+
+defineExpose({ scrollToTop })
 
 // 返回栈协调见 shared/drawerHistory.ts：所有抽屉共用一条记录，返回手势关闭最上层抽屉。
 const drawerHistory = useDrawerHistory()
@@ -46,6 +53,7 @@ function focusables(): HTMLElement[] {
   return [...panelRef.value.querySelectorAll<HTMLElement>(
     'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])',
   )].filter((node) => !node.hasAttribute('disabled')
+    && node.getClientRects().length > 0
     && node.getAttribute('aria-disabled') !== 'true'
     && !node.closest('details:not([open]) > :not(summary)'))
 }
@@ -99,7 +107,7 @@ watch(
       if (!historyHandle) historyHandle = drawerHistory.register(close)
     } else {
       unlockBody()
-      lastFocus.value?.focus()
+      lastFocus.value?.focus({ preventScroll: true })
       releaseHistory()
     }
   },
@@ -131,7 +139,7 @@ onBeforeUnmount(() => {
       leave-to-class="opacity-0"
     >
       <div
-        v-if="show"
+        v-if="show && !$slots.sidebar"
         class="fixed inset-0 z-[70] bg-[var(--scrim-bg)]"
         @click="close"
       />
@@ -153,8 +161,15 @@ onBeforeUnmount(() => {
         :aria-label="title"
         :style="{ width: typeof width === 'number' ? `${width}px` : width }"
         class="drawer-panel fixed top-0 right-0 z-[80] flex h-full max-h-full max-w-full flex-col overflow-hidden"
+        :class="{ 'drawer-panel--workspace': $slots.sidebar }"
         @keydown="onPanelKeydown"
       >
+        <div
+          v-if="$slots.sidebar"
+          class="drawer-panel__sidebar"
+        >
+          <slot name="sidebar" />
+        </div>
         <div class="drawer-panel__header flex shrink-0 items-start justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-4">
           <div class="min-w-0 flex-1">
             <slot name="header">
@@ -177,7 +192,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="drawer-panel__body flex-1 overflow-y-auto overscroll-contain px-6 py-5">
+        <div
+          ref="bodyRef"
+          class="drawer-panel__body flex-1 overflow-y-auto overscroll-contain px-6 py-5"
+        >
           <slot />
         </div>
 
@@ -191,3 +209,44 @@ onBeforeUnmount(() => {
     </Transition>
   </Teleport>
 </template>
+
+<style scoped>
+.drawer-panel--workspace {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  max-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.drawer-panel__sidebar {
+  grid-row: 1 / 3;
+  min-height: 0;
+}
+
+.drawer-panel--workspace .drawer-panel__header {
+  grid-column: 2;
+  align-items: center;
+  gap: 10px;
+  padding: 10px clamp(16px, 2.5vw, 44px);
+}
+
+.drawer-panel--workspace .drawer-panel__body {
+  grid-column: 2;
+  min-width: 0;
+  padding: 0;
+}
+
+@media (max-width: 959px) {
+  .drawer-panel__sidebar {
+    display: none;
+  }
+
+  .drawer-panel--workspace .drawer-panel__header {
+    padding: 5px 16px 5px 6px;
+  }
+}
+</style>

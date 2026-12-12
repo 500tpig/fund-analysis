@@ -18,7 +18,7 @@ const emit = defineEmits<{
   <div class="min-w-0">
     <div class="flex items-start gap-3">
       <h2
-        class="min-w-0 truncate text-[20px] font-medium leading-7"
+        class="min-w-0 text-[clamp(20px,1.9vw,30px)] font-semibold leading-snug tracking-tight"
         :title="fund.name"
       >
         {{ fund.name }}
@@ -36,19 +36,20 @@ const emit = defineEmits<{
         />
       </Button>
     </div>
-    <div
-      v-if="fund.is_unheld_lookup"
-      class="mt-1 flex items-center gap-2 text-[12px] text-(--text-secondary)"
-    >
-      <span class="font-numeric">{{ fund.code }}</span>
-      <span>·</span>
-      <span class="inline-badge is-info unheld-lookup-badge">未持有 · 公开档案</span>
+    <div class="mt-1! flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-(--text-secondary)">
+      <span
+        v-if="!fund.is_cash_asset"
+        class="font-numeric"
+      >{{ fund.code }}</span>
+      <span
+        v-if="fund.is_unheld_lookup"
+        class="inline-badge is-info unheld-lookup-badge"
+      >未持有 · 公开档案</span>
+      <DataStatus
+        v-else
+        :row="fund"
+      />
     </div>
-    <DataStatus
-      v-else
-      class="mt-1"
-      :row="fund"
-    />
   </div>
 </template>
 
