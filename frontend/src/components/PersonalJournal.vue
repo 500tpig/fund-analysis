@@ -6,6 +6,7 @@ import {
   removeJournal, saveJournal, searchFunds,
 } from '@/api/client'
 import type { DecisionTracking, JournalEntry, JournalFacts, PortfolioFundingProfile } from '@/api/types'
+import { DRAWER_HISTORY_MARKER } from '@/shared/drawerHistory'
 import { formatBeijingDateTimeWithYear } from '@/shared/formatters'
 import Button from './ui/Button.vue'
 import Drawer from './ui/Drawer.vue'
@@ -239,6 +240,11 @@ function clearDecisionQuery() {
 
 function close() {
   if (!busy.value) {
+    // 先消费抽屉的保护记录。返回事件会再次调用 close，在日记页清除建议参数。
+    if (route.query.decision && window.history.state?.[DRAWER_HISTORY_MARKER]) {
+      window.history.back()
+      return
+    }
     screen.value = null
     searchVersion++
     trackingVersion++

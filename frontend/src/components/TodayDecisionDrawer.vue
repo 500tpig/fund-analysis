@@ -101,21 +101,8 @@ function headline(item: DecisionCandidate): string {
   return `${actionLabels[item.kind] ?? '今日建议'} · ${item.fund_name ?? item.fund_code}`
 }
 
-const isRuleOnboarding = computed(() => (
-  report.value?.status === 'missing_data' && report.value.primary.kind === 'rule'
-))
-
-const isCashOnboarding = computed(() => (
-  report.value?.status === 'missing_data' && report.value.primary.kind === 'cash'
-))
-
-const isHoldingsOnboarding = computed(() => (
-  report.value?.status === 'missing_data' && report.value.primary.kind === 'holdings'
-))
-
-const isOnboarding = computed(() => (
-  isRuleOnboarding.value || isCashOnboarding.value || isHoldingsOnboarding.value
-))
+const displayStatus = computed(() => report.value?.expired ? 'expired' : report.value?.status)
+const setupKind = computed(() => displayStatus.value === 'missing_data' ? report.value?.primary.kind : null)
 
 const activeTargets = computed(() => (
   rulesState.value?.active?.settings.strategy.targets
@@ -130,12 +117,12 @@ const activeQdiiLimit = computed(() => (
 ))
 
 const showFollowUpQuestions = computed(() => (
-  Boolean(report.value && report.value.status !== 'missing_data')
+  displayStatus.value === 'action' || displayStatus.value === 'wait'
 ))
 
 const cashSafetySummary = computed(() => {
   const cash = report.value?.cash
-  if (!cash?.ready) return null
+  if (report.value?.expired || !cash?.ready || cash.capacity_status !== 'ready') return null
   const investable = cash.max_investable_now?.amount
   const stressMin = cash.scenarios?.combined_stress?.min_balance
   const stressBreaches = Boolean(cash.scenarios?.combined_stress?.breaches_floor)
@@ -156,7 +143,7 @@ function syncOnboardingDrafts() {
   }
   if (profileState.value) {
     quickCash.value = profileState.value.starting_cash ?? ''
-    quickVerifiedAt.value = profileState.value.cash_verified_at || beijingDateISO()
+    quickVerifiedAt.value = profileState.value.cash_verified_at?.slice(0, 10) || beijingDateISO()
     quickFloor.value = rulesState.value?.active?.settings.discipline.cash_floor
       ?? profileState.value.cash_floor
       ?? '50000'
@@ -451,8 +438,7 @@ defineExpose({ openDecision })
                 {{ formatBeijingDateTimeWithYear(item.as_of) }}
               </span>
               <span class="decision-history-meta">
-                {{ statusLabels[item.status] }}
-                <template v-if="item.expired"> · 已过期</template>
+                {{ item.expired ? '已过期' : statusLabels[item.status] }}
                 <ChevronRight
                   class="h-3.5 w-3.5"
                   :stroke-width="1.75"
@@ -464,7 +450,7 @@ defineExpose({ openDecision })
       </template>
 
       <!-- 两步极简上手：Step 1 确认首版规则 -->
-      <template v-else-if="report && isRuleOnboarding && ruleDraft">
+      <template v-else-if="report && setupKind === 'rule' && ruleDraft">
         <section class="setup-card">
           <div class="setup-card__step">
             第 1 / 2 步 · 确认投资底线
@@ -604,17 +590,38 @@ defineExpose({ openDecision })
       </template>
 
       <!-- 两步极简上手：Step 2 补齐资金起点 -->
-      <template v-else-if="report && isCashOnboarding">
+      <template v-else-if="report && setupKind === 'cash'">
         <section class="setup-card">
-          <div class="setup-card__step">
-            第 2 / 2 步 · 算清安全余钱
-          </div>
-          <h3 class="setup-card__title">
-            填一下手头现金，马上出今日建议
-          </h3>
-          <p class="setup-card__desc">
-            仅保存在你自己的私有库中，用来计算留足保留线后还能投多少，不会对外发送。
-          </p>
+          <template v-if="report.cash.capacity_status === 'needs_verification'">
+            <div class="decision-toolbar">
+              <span class="setup-card__step">复核日期 {{ report.primary.review_date }}</span>
+              <Button
+                variant="ghost"
+                size="compact"
+                :disabled="savingSetup"
+                @click="openHistory"
+              >
+                历史记录
+              </Button>
+            </div>
+            <h3 class="setup-card__title">
+              今天先等，核对资金后再算
+            </h3>
+            <p class="setup-card__desc">
+              {{ report.primary.reason }}
+            </p>
+          </template>
+          <template v-else>
+            <div class="setup-card__step">
+              第 2 / 2 步 · 算清安全余钱
+            </div>
+            <h3 class="setup-card__title">
+              填一下手头现金，马上出今日建议
+            </h3>
+            <p class="setup-card__desc">
+              仅保存在你自己的私有库中，用来计算留足保留线后还能投多少，不会对外发送。
+            </p>
+          </template>
 
           <form
             class="setup-form"
@@ -645,6 +652,7 @@ defineExpose({ openDecision })
                 <input
                   v-model="quickVerifiedAt"
                   type="date"
+                  :max="report.as_of.slice(0, 10)"
                   required
                 >
               </label>
@@ -705,7 +713,7 @@ defineExpose({ openDecision })
       </template>
 
       <!-- 缺持仓引导 -->
-      <template v-else-if="report && isHoldingsOnboarding">
+      <template v-else-if="report && setupKind === 'holdings'">
         <section class="setup-card">
           <div class="setup-card__step">
             先录入持仓
@@ -730,21 +738,21 @@ defineExpose({ openDecision })
       <template v-else-if="report">
         <section
           class="action-card"
-          :class="`is-${report.status}`"
+          :class="`is-${displayStatus}`"
           aria-live="polite"
         >
           <div class="action-card__head">
             <span
               class="action-card__badge"
-              :class="`is-${report.status}`"
+              :class="`is-${displayStatus}`"
             >
               <CheckCircle2
-                v-if="report.status === 'action'"
+                v-if="displayStatus === 'action'"
                 class="h-3.5 w-3.5"
                 :stroke-width="2"
               />
               <Clock
-                v-else-if="report.status === 'wait'"
+                v-else-if="displayStatus === 'expired' || displayStatus === 'wait'"
                 class="h-3.5 w-3.5"
                 :stroke-width="2"
               />
@@ -753,7 +761,7 @@ defineExpose({ openDecision })
                 class="h-3.5 w-3.5"
                 :stroke-width="2"
               />
-              {{ statusLabels[report.status] }}
+              {{ report.expired ? '已过期' : statusLabels[report.status] }}
             </span>
             <span class="action-card__time font-numeric">
               {{ formatBeijingDateTimeWithYear(report.as_of) }}
@@ -761,7 +769,7 @@ defineExpose({ openDecision })
           </div>
 
           <h3 class="action-card__title">
-            {{ headline(report.primary) }}
+            {{ report.expired ? '历史决策 · ' : '' }}{{ headline(report.primary) }}
           </h3>
 
           <p
@@ -826,7 +834,7 @@ defineExpose({ openDecision })
             v-if="report.companion"
             class="action-card__companion font-numeric"
           >
-            可同步配合：小额买入 {{ report.companion.fund_code }} {{ report.companion.share_class }}，
+            {{ report.expired ? '原配套方案' : '可同步配合' }} · 小额买入 {{ report.companion.fund_code }} {{ report.companion.share_class }}，
             {{ money(report.companion.amount) }}<template v-if="report.companion.timing?.submit_deadline">
               （{{ report.companion.timing.submit_deadline }}前核对）
             </template>。
@@ -840,23 +848,22 @@ defineExpose({ openDecision })
           </p>
 
           <p
-            v-if="report.status === 'action'"
+            v-if="displayStatus === 'action'"
             class="action-card__foot"
           >
             请在支付宝下单页核对当日实际费率与限额后手动执行。
           </p>
+          <!-- 跳转后由组件卸载释放抽屉，提前关闭会触发 history.back() 撤销跳转。 -->
           <div class="action-card__links">
             <RouterLink
               :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'primary' } }"
               class="action-card__link action-card__link--primary"
-              @click="show = false"
             >
               {{ report.primary.status === 'action' && report.primary.fund_code ? '按凭证记录成交' : '记录实际操作' }}
             </RouterLink>
             <RouterLink
               :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'primary', track: '1' } }"
               class="action-card__link"
-              @click="show = false"
             >
               查看对账与跟踪
             </RouterLink>
@@ -864,14 +871,12 @@ defineExpose({ openDecision })
               <RouterLink
                 :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'companion' } }"
                 class="action-card__link"
-                @click="show = false"
               >
                 记录配合方案成交
               </RouterLink>
               <RouterLink
                 :to="{ name: 'holdings', query: { view: 'journal', decision: report.id, action: 'companion', track: '1' } }"
                 class="action-card__link"
-                @click="show = false"
               >
                 查看配合方案跟踪
               </RouterLink>
@@ -977,10 +982,7 @@ defineExpose({ openDecision })
         </div>
 
         <!-- 第三层：查看依据（全部细节与出处默认折叠，随时可展开复算） -->
-        <details
-          v-if="!isOnboarding"
-          class="decision-evidence"
-        >
+        <details class="decision-evidence">
           <summary>查看依据（规则、现金测算、行情与出处）</summary>
           <div class="decision-evidence__body">
             <p class="decision-meta font-numeric">
