@@ -220,7 +220,9 @@ class FundDossierMathAndParsingTests(unittest.TestCase):
 
 
 class FundDossierFetcherAndOverlapTests(unittest.TestCase):
-    def _build_fake_fetcher(self, *, fee_page_available: bool = True) -> FundDossierFetcher:
+    def _build_fake_fetcher(
+        self, *, fee_page_available: bool = True, c_fee_html: str = SAMPLE_JJFL_C_HTML
+    ) -> FundDossierFetcher:
         start = date(2023, 1, 1)
         nw_js = "var Data_netWorthTrend = " + json.dumps(
             [{"x": _ts_ms(start + timedelta(days=i * 3)), "y": round(1.0 + i * 0.002, 4), "equityReturn": 0.2, "unitMoney": ""} for i in range(420)]
@@ -316,6 +318,8 @@ class FundDossierFetcherAndOverlapTests(unittest.TestCase):
                     return {"Datas": {"fundStocks": [
                         {"GPDM": "NVDA", "GPJC": "英伟达", "JZBL": "4.50", "NEWTEXCH": "105"},
                         {"GPDM": "MRVL", "GPJC": "迈威尔科技", "JZBL": "3.10", "NEWTEXCH": "105"},
+                        {"GPDM": "005930", "GPJC": "三星电子", "JZBL": "2.10", "NEWTEXCH": "--"},
+                        {"GPDM": "002384", "GPJC": "东山精密", "JZBL": "1.20", "NEWTEXCH": "0"},
                     ], "fundboods": []}, "Expansion": "2026-09-30"}
                 return {"Datas": {"fundStocks": [
                     {"GPDM": "NVDA", "GPJC": "英伟达", "JZBL": "0.25", "NEWTEXCH": "105"},
@@ -341,7 +345,7 @@ class FundDossierFetcherAndOverlapTests(unittest.TestCase):
             if url == EASTMONEY_JJFL_URL_TEMPLATE.format(code="096001"):
                 return SAMPLE_JJFL_A_HTML
             if url.endswith(".html"):
-                return SAMPLE_JJFL_C_HTML
+                return c_fee_html
             if url.startswith("https://fund.eastmoney.com/pingzhongdata/"):
                 return nw_js
             raise FundDataFetchError(f"unexpected text url {url}")
@@ -417,6 +421,40 @@ class FundDossierFetcherAndOverlapTests(unittest.TestCase):
         )
         self.assertEqual(len(peer["items"]), 2)
         self.assertTrue(any("30 bp" in note for note in peer["takeaways"]))
+
+    def test_c_service_fee_stops_after_disclosed_period(self) -> None:
+        capped = SAMPLE_JJFL_C_HTML.replace(
+            "<td>销售服务费率</td><td>0.30%（每年）</td></tr></table>",
+            "</tbody></table><table><tr><th>适用期限</th><th>销售服务费率</th></tr>"
+            "<tr><td>小于等于365天</td><td>0.30%</td></tr><tr><td>大于365天</td><td>0.00%</td></tr></table>",
+        )
+        dossier = self._build_fake_fetcher(c_fee_html=capped).fetch("008401")
+        comparison = dossier["share_class_comparison"]
+        costs = {h["days"]: h["c_total_pct"] for h in comparison["horizons"]}
+        self.assertEqual([costs[365], costs[730], costs[1095]], [1.5, 2.7, 3.9])
+        self.assertEqual(comparison["breakeven_days_discount"], 730)
+        self.assertIsNone(comparison["breakeven_days_original"])
+        self.assertEqual(dossier["fees"].keys(), self._build_fake_fetcher().fetch("008401")["fees"].keys())
+
+    def test_qdii_six_digit_ticker_does_not_identify_a_share_market(self) -> None:
+        disclosure = self._build_fake_fetcher().fetch("016665")["holdings_disclosure"]
+        weights = disclosure["region_allocation"]["top10_market_breakdown"]
+        self.assertEqual({w["region"]: w["top10_weight_pct"] for w in weights}, {"美股": 7.6, "其他": 2.1, "A股": 1.2})
+
+    def test_current_manager_tenure_includes_time_before_team_change(self) -> None:
+        fetcher = FundDossierFetcher(json_getter=lambda url, params: {
+            "Datas": [{"MGRNAME": "甲,乙", "FEMPDATE": "2024-06-18", "LEMPDATE": "--", "DAYS": "907"}],
+            "Expansion": [
+                {"MGRNAME": "甲", "FEMPDATE": "2023-03-17", "DAYS": "1366", "PENAVGROWTH": "105.98"},
+                {"MGRNAME": "乙", "FEMPDATE": "2024-06-18", "DAYS": "907", "PENAVGROWTH": "46.37"},
+            ],
+        })
+        managers, provenance, _ = fetcher._fetch_managers("018147", "2026-12-12T12:00:00+08:00")
+        self.assertEqual(
+            [(m["name"], m["start_date"], m["tenure_days"], m["tenure_return_pct"]) for m in managers],
+            [("甲", "2023-03-17", 1366, 105.98), ("乙", "2024-06-18", 907, 46.37)],
+        )
+        self.assertEqual(provenance["data_date"], "2024-06-18")
 
     def test_shared_quote_does_not_make_different_active_benchmarks_overlap(self) -> None:
         target = {"code": "016665", "basic": {"benchmark_name": "纳斯达克100指数×70%＋恒生指数×10%＋中债×20%"}}

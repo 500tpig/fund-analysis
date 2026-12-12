@@ -308,19 +308,24 @@ function overlapToneClass(level: string): string {
           v-else-if="dossier.type_evaluation.active"
           class="dossier-stack"
         >
-          <div class="dossier-kv-grid">
+          <div
+            v-for="(manager, index) in dossier.managers.length ? dossier.managers : [null]"
+            :key="index"
+            class="dossier-kv-grid"
+          >
             <div class="dossier-kv">
               <span class="dossier-kv__label">现任基金经理</span>
               <span class="dossier-kv__value">
-                {{ dossier.type_evaluation.active.lead_manager_name || '未披露' }}
+                {{ manager?.name || '未披露' }}
+                <template v-if="manager?.start_date"> · {{ manager.start_date }} 起</template>
               </span>
             </div>
             <div class="dossier-kv">
               <span class="dossier-kv__label">任职年限 / 回报</span>
               <span class="dossier-kv__value font-numeric">
-                {{ dossier.type_evaluation.active.lead_manager_tenure_years != null ? `${dossier.type_evaluation.active.lead_manager_tenure_years.toFixed(1)} 年` : '—' }}
-                <template v-if="dossier.type_evaluation.active.lead_manager_return_pct != null">
-                  · {{ formatPercent(dossier.type_evaluation.active.lead_manager_return_pct) }}
+                {{ manager?.tenure_years != null ? `${manager.tenure_years.toFixed(1)} 年` : '—' }}
+                <template v-if="manager?.tenure_return_pct != null">
+                  · {{ formatPercent(manager.tenure_return_pct) }}
                 </template>
               </span>
             </div>
@@ -969,7 +974,7 @@ function overlapToneClass(level: string): string {
                   v-if="dossier.peer_comparison.fund_category === 'active'"
                   class="text-left"
                 >
-                  经理/年限
+                  首位经理/年限
                 </th>
                 <th class="text-right">
                   规模(亿)

@@ -267,7 +267,7 @@ def parse_jjfl_html(html_text: str) -> dict[str, Any]:
         tables = re.findall(r"<table[^>]*>.*?</table>", body, flags=re.S | re.I)
         if not tables:
             continue
-        rows_html = re.findall(r"<tr[^>]*>(.*?)</tr>", tables[0], flags=re.S | re.I)
+        rows_html = re.findall(r"<tr[^>]*>(.*?)(?:</tr>|</tbody>)", tables[0], flags=re.S | re.I)
         parsed_rows: list[list[str]] = []
         for row_html in rows_html:
             cells = [
@@ -293,6 +293,14 @@ def parse_jjfl_html(html_text: str) -> dict[str, Any]:
                     if row[i] and row[i + 1]:
                         result["confirm_rules"][row[i]] = row[i + 1]
         elif "运作费用" in heading:
+            if len(tables) > 1:
+                capped = re.fullmatch(
+                    r"适用期限 销售服务费率 小于等于(\d+)天 (\d+(?:\.\d+)?)% 大于\1天 0(?:\.0+)?%",
+                    _strip_html(tables[1]),
+                )
+                if capped:
+                    result["operating_fees"]["sales_service_days"] = int(capped[1])
+                    result["operating_fees"]["sales_service_fee_pct"] = float(capped[2])
             for row in parsed_rows:
                 for i in range(0, len(row) - 1, 2):
                     key, val = row[i], row[i + 1]
@@ -625,7 +633,7 @@ def infer_currency_label(name: str | None) -> str:
     return "CNY"
 
 
-def _stock_market_label(code: str, texch: str | None, newtexch: str | None) -> str:
+def _stock_market_label(code: str, texch: str | None, newtexch: str | None, *, is_qdii: bool) -> str:
     nt = (newtexch or "").strip()
     tx = (texch or "").strip()
     if nt in {"105", "106", "107"} or tx == "7":
@@ -638,7 +646,7 @@ def _stock_market_label(code: str, texch: str | None, newtexch: str | None) -> s
         return "日本"
     if code.startswith(("DE", "FR", "NL", "CH", "GB", "EU")):
         return "欧洲"
-    if code.isdigit() and len(code) == 6:
+    if not is_qdii and code.isdigit() and len(code) == 6:
         return "A股"
     if code.isdigit() and len(code) == 5:
         return "港股"
@@ -869,6 +877,14 @@ def compute_share_class_comparison(
         }
 
     days_per_year = Decimal("365")
+    service_days = c_info["fees"].get("_sales_service_days")
+    service_rate = _decimal_or_none(c_info["fees"].get("sales_service_fee_pct"))
+
+    def c_holding_fee(days: int) -> Decimal:
+        fee = c_annual * days
+        if service_days is not None and service_rate is not None and days > service_days:
+            fee -= service_rate * (days - service_days)
+        return fee / days_per_year
 
     horizons: list[dict[str, Any]] = []
     for days, label in HOLDING_HORIZON_DAYS:
@@ -878,7 +894,7 @@ def compute_share_class_comparison(
         if a_red is None or c_red is None:
             continue
         a_hold_fee = (a_annual * d_dec / days_per_year)
-        c_hold_fee = (c_annual * d_dec / days_per_year)
+        c_hold_fee = c_holding_fee(days)
         a_total_disc = a_buy_disc + a_hold_fee + a_red
         a_total_orig = a_buy_orig + a_hold_fee + a_red
         c_total = c_buy_disc + c_hold_fee + c_red
@@ -913,7 +929,7 @@ def compute_share_class_comparison(
                 return None
             d_dec = Decimal(str(d))
             a_cost = a_buy + a_annual * d_dec / days_per_year + a_red
-            c_cost = c_buy + c_annual * d_dec / days_per_year + c_red
+            c_cost = c_buy + c_holding_fee(d) + c_red
             if a_cost > c_cost:
                 return d + 1 if d < 1825 else None
         return 7
@@ -925,6 +941,8 @@ def compute_share_class_comparison(
         summary = f"按参考折扣估算，持有 {breakeven_disc} 天至 5 年期间，A 类总费均不高于 C 类。"
     else:
         summary = "费率随赎回分档变化，可按预计持有期查看试算结果。"
+    if service_days is not None:
+        summary = f"C 类销售服务费仅计前 {service_days} 天。" + summary
 
     return {
         "status": "ok" if horizons else "fee_incomplete",
@@ -1692,6 +1710,8 @@ class FundDossierFetcher:
                 note="分档费率按公开费率页解析；具体折扣与支付宝限额以下单页为准。",
             ),
         }
+        if "sales_service_days" in op:
+            fees_payload["_sales_service_days"] = op["sales_service_days"]
         return fees_payload, warnings
 
     def _fetch_holdings_and_allocation(
@@ -1744,7 +1764,9 @@ class FundDossierFetcher:
                         "code": s_code,
                         "name": s_name,
                         "weight_pct": _float_or_none(s.get("JZBL")),
-                        "market": _stock_market_label(s_code, _clean_text(s.get("TEXCH")), _clean_text(s.get("NEWTEXCH"))),
+                        "market": _stock_market_label(
+                            s_code, _clean_text(s.get("TEXCH")), _clean_text(s.get("NEWTEXCH")), is_qdii=is_qdii
+                        ),
                         "change_type": _clean_text(s.get("PCTNVCHGTYPE")),
                         "change_pct": _float_or_none(s.get("PCTNVCHG")),
                     }
@@ -1890,7 +1912,9 @@ class FundDossierFetcher:
         latest_start: str | None = None
         try:
             res = self._get_json(EASTMONEY_MANAGER_URL, _eastmoney_mobile_params(code))
-            rows = res.get("Datas") or []
+            # Datas 按团队变动分段，Expansion 才是每位现任经理的连续任期。
+            individuals = res.get("Expansion")
+            rows = individuals if isinstance(individuals, list) and individuals else res.get("Datas") or []
             for row in rows:
                 if not isinstance(row, Mapping):
                     continue
@@ -2167,6 +2191,7 @@ class FundDossierFetcher:
             current_fees=fees_payload,
             sibling=sibling,
         )
+        fees_payload.pop("_sales_service_days", None)
 
         static_linkage = build_row_market_linkage(
             {"code": normalized, "nav_date": basic_payload["nav_date"], "is_cash_asset": False},
