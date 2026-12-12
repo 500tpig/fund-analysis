@@ -6,16 +6,12 @@
 
 ## 颜色语义
 
-- 暖金 `--brand-accent`（深色 #C9AE70）只用于品牌、焦点与基金曲线（深色曲线线色 `--chart-line-primary` #CDB16F），
-  不做通用强调色或大面积背景。
-- 外观跟随系统 `prefers-color-scheme`，浅色采用中性灰白、深金品牌／基金曲线与深灰实底主按钮。
-  不提供应用内切换或外观持久化；两套颜色都定义在 `main.css` 的主题 token 块，组件只引用 token。
-- 涨跌固定 A 股口径，深色基线为：涨 `--market-up-strong` #E0787B（红）、跌 `--market-down-strong` #54C397（绿）、
-  平 `--color-flat` #85827A。系统状态单独一套，不复用涨跌色：`--status-live` #79A7BD、
-  `--status-warning` #D6924D、`--status-error` #D87979。
-- 深色画布实测对比度（底色 `--bg-surface` #101310）：主文字 16.3:1、次要 7.8:1、三级 6.3:1（`#98958D`）、
-  涨 6.4:1、跌 8.6:1、金 8.7:1，全部达到 WCAG AA。12 px 小字优先使用
-  `--text-secondary`；新颜色先加进主题 token 块，不在页面里直接写色值，也不在 `@theme` 另存一套色值。
+- 首次打开默认浅色。桌面侧栏与手机页头可切换外观，偏好保存在 `localStorage` 的 `fundpilot:theme`。
+  `index.html` 在首帧前设置 `data-theme`、`color-scheme` 与 `theme-color`，切换后由 `shared/theme.ts` 同步同源标签页。
+- `main.css` 在 `:root` 定义浅色，在 `:root[data-theme="dark"]` 覆盖深色。组件引用语义变量。
+  暖金 `--brand-accent` 用于品牌、焦点与选中标记，基金曲线使用 `--chart-line-primary`。避免大面积金色背景。
+- 涨跌沿用 A 股红涨绿跌，平盘用 `--color-flat`。系统状态使用 `--status-live`、`--status-warning` 和 `--status-error`。
+- 12 px 小字优先使用 `--text-secondary`。颜色对比度以 `node frontend/scripts/check-contrast.mjs` 的实测结果为准。
 - 浅色涨跌保留红涨绿跌与正负号，使用各自的深色调。普通文字、状态文字与状态底色、涨跌及三级文字
   对实际背景至少 4.5:1，涨跌与三级文字保留 0.5 的对比度余量；基金曲线、基准线、十字线和焦点环至少 3:1。
   含透明度的色值先与实际底色合成，再计算对比度。
@@ -23,12 +19,12 @@
 
 ## 层次与表面
 
-- 层次用表面色阶表达（由暗到亮）：`--bg-sunken` #030404 → `--bg-canvas` #0A0C0B → `--bg-surface` #101310 → `--bg-surface-hover` #161A17 → `--bg-elevated` #1C201D → `--bg-elevated-hover` #222723。
-  同一元素不同时用细描边与宽阴影；弹层用 `--shadow-overlay`。
-- 浅色用浅灰画布、白色面板、灰色嵌套区域与悬停面分层；浮层用白色与较轻的 `--shadow-overlay`。
-  浅色单独校验层次关系，不套用深色的逐层变亮规则。
+- 浅色使用微灰画布（`--bg-canvas` #F5F6F8）、灰色侧栏（`--bg-sidebar` #ECEFF3）、白色面板（`--bg-surface` #FFFFFF）与水平分隔线（`--border-subtle` #E3E7EE）。
+- 深色从侧栏到画布、面板逐步提亮，分别为 #0E1014、#12151B、#181C24。悬停、浮层及浮层悬停依次使用 `--bg-surface-hover`、`--bg-elevated`、`--bg-elevated-hover`。
+- 同一元素避免同时使用细描边与宽阴影。弹层使用 `--shadow-overlay`。
+- 桌面侧栏吸顶，正文跟随页面滚动。基金阅读模式占满视口，宽屏可分别滚动持仓列表与详情，窄屏只滚动详情。
 - 圆角只用三档：控件 `--radius-control` 8 px、容器与面板 `--radius-container`／`--radius-panel` 10 px、
-  手机底部抽屉顶部 18 px（`main.css:2587` 的 ≤768 px 规则）。不新增档位。
+  手机底部抽屉顶部 18 px（全屏基金详情除外）。不新增档位。
 
 ## 字体与数字
 
@@ -49,8 +45,8 @@
 
 - 可点元素命中区不小于 44×44 px（可用伪元素扩展，如抽屉关闭按钮）；可点元素
   `touch-action: manipulation`，不依赖 hover。
-- 键盘可达：`:focus-visible` 统一 2 px `--brand-accent` 描边、偏移 2 px；，抽屉打开时焦点进入关闭按钮、关闭后回到触发行。
-- 四视口 390×844、430×932、768×1024、1440×900 无横向溢出、无文字覆盖、无固定元素遮挡。
+- 键盘可达：`:focus-visible` 统一 2 px `--brand-accent` 描边、偏移 2 px。抽屉打开时焦点进入关闭按钮、关闭后回到触发行。
+- 视口验收覆盖 360×640、390×844、430×932、768×1024、1024×768、1366×768、1440×900，无横向溢出、无文字覆盖、无固定元素遮挡；手机 390×844 估值页首屏至少完整显示 6 只基金。
 
 ## 状态完成度
 
@@ -60,8 +56,8 @@
 
 ## 每批交付的验收清单
 
-- 四视口无横向溢出、无小于 12 px 文字、无小于 44×44 px 触控元素，桌面布局无退化。
-- 浅／深两主题均覆盖四页及表单、菜单、抽屉、加载、失败和空状态；系统外观切换即时生效，首帧与原生控件外观一致。
+- 上述七个视口无横向溢出、无小于 12 px 文字、无小于 44×44 px 触控元素，桌面布局无退化。
+- 浅／深两主题均覆盖四页及表单、菜单、抽屉、加载、失败和空状态。切换后刷新页面，首帧和原生控件应沿用所选外观。
   `check-contrast.mjs` 分主题输出结果，缺失 token 或任一项不达标时失败。
 - 动效取自 token、只动 `transform` 与 `opacity`、reduced-motion 可关。
 - `pnpm typecheck`、`pnpm lint`、`pnpm build` 与 `frontend/scripts` 全部脚本通过。
