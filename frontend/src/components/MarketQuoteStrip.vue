@@ -194,9 +194,9 @@ function onItemClick(item: DisplayStripItem): void {
   max-width: 100%;
   box-sizing: border-box;
   overflow: hidden;
-  border-radius: var(--radius-container);
-  background: var(--bg-surface);
-  padding: 2px 6px 2px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  padding: 0;
 }
 
 .market-quote-compact-scroll {
@@ -240,8 +240,8 @@ function onItemClick(item: DisplayStripItem): void {
 }
 
 .market-quote-item.is-active {
-  background: var(--bg-elevated);
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--border-default);
 }
 
 .market-quote-item__dot {
@@ -320,7 +320,7 @@ function onItemClick(item: DisplayStripItem): void {
 
 @media (max-width: 768px) {
   .market-quote-compact-strip {
-    padding: 0 4px 0 6px;
+    padding: 0;
     gap: 4px;
   }
 

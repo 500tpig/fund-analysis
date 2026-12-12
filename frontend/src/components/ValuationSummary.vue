@@ -469,11 +469,11 @@ function badgeToneClass(tone: ValuationSummaryView['badgeTone']): string {
   }
 
   .valuation-summary__primary {
-    padding: 8px 0;
+    padding: 5px 0 6px;
   }
 
   .valuation-summary__head {
-    margin-bottom: 2px;
+    margin-bottom: 1px;
   }
 
   .valuation-summary__badge {
@@ -482,8 +482,8 @@ function badgeToneClass(tone: ValuationSummaryView['badgeTone']): string {
   }
 
   .valuation-summary__main-value {
-    font-size: clamp(24px, 7vw, 28px);
-    line-height: 32px;
+    font-size: clamp(23px, 6.8vw, 26px);
+    line-height: 30px;
   }
 
   .valuation-summary__subpct {
@@ -491,9 +491,9 @@ function badgeToneClass(tone: ValuationSummaryView['badgeTone']): string {
   }
 
   .valuation-summary__hint {
-    margin-top: 2px;
+    margin-top: 1px;
     font-size: 12px;
-    line-height: 17px;
+    line-height: 16px;
   }
 
   .valuation-summary__info-btn {
@@ -547,7 +547,7 @@ function badgeToneClass(tone: ValuationSummaryView['badgeTone']): string {
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 4px 12px;
-    padding: 8px 0;
+    padding: 5px 0;
     border-top: 1px solid var(--border-subtle);
     font-size: 13px;
     line-height: 18px;

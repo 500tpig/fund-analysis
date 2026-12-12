@@ -28,7 +28,7 @@ const emit = defineEmits<{
   select: [code: string]
 }>()
 
-const mobileExpanded = ref(false)
+const expanded = ref(false)
 
 const gainers = computed(() => (
   props.items
@@ -70,63 +70,80 @@ function onSelect(code: string): void {
   <section
     v-if="hasData"
     class="contrib"
-    :class="[`contrib--${mode}`, { 'is-expanded': mobileExpanded }]"
+    :class="[`contrib--${mode}`, { 'is-expanded': expanded }]"
     aria-label="今日主要拉动与拖累"
   >
-    <!-- 手机 strip 模式：默认单行紧凑胶囊，点击展开 Top 3，不挤占首屏 6 只基金列表 -->
+    <!-- strip 模式（桌面与手机统一）：默认约 44px 单行摘要（各显示贡献最大 1 只），点击展开各 Top 3 -->
     <button
       v-if="mode === 'strip'"
       type="button"
-      class="contrib__mobile-bar ui-press"
-      :aria-expanded="mobileExpanded"
-      @click="mobileExpanded = !mobileExpanded"
+      class="contrib__summary-bar ui-press"
+      :aria-expanded="expanded"
+      @click="expanded = !expanded"
     >
-      <span class="contrib__mobile-summary">
+      <span class="contrib__summary-main">
         <span
           v-if="dateHint"
-          class="contrib__mobile-date font-numeric"
+          class="contrib__summary-date font-numeric"
         >{{ dateHint }}</span>
         <span
           v-if="gainers[0]"
-          class="contrib__mobile-chip"
+          class="contrib__summary-item"
         >
-          <span class="contrib__mobile-role">拉动</span>
-          <span class="contrib__mobile-name">{{ shortName(gainers[0].name) }}</span>
+          <span class="contrib__summary-role">拉动</span>
+          <span
+            class="contrib__summary-name"
+            :title="gainers[0].name"
+          >{{ shortName(gainers[0].name) }}</span>
           <span
             v-if="gainers[0].isEstimated"
             class="contrib__est"
           >估</span>
           <span
-            class="font-numeric contrib__mobile-amt"
+            class="font-numeric contrib__summary-amt"
             :class="gainers[0].isEstimated ? 'is-up-muted' : 'is-up'"
           >{{ signedCompactMoney(gainers[0].amount) }}</span>
+          <span
+            v-if="gainers[0].returnPct != null"
+            class="contrib__summary-pct font-numeric"
+          >{{ formatPercent(gainers[0].returnPct) }}</span>
         </span>
         <span
           v-if="gainers[0] && losers[0]"
-          class="contrib__mobile-sep"
+          class="contrib__summary-sep"
           aria-hidden="true"
         >·</span>
         <span
           v-if="losers[0]"
-          class="contrib__mobile-chip"
+          class="contrib__summary-item"
         >
-          <span class="contrib__mobile-role">拖累</span>
-          <span class="contrib__mobile-name">{{ shortName(losers[0].name) }}</span>
+          <span class="contrib__summary-role">拖累</span>
+          <span
+            class="contrib__summary-name"
+            :title="losers[0].name"
+          >{{ shortName(losers[0].name) }}</span>
           <span
             v-if="losers[0].isEstimated"
             class="contrib__est"
           >估</span>
           <span
-            class="font-numeric contrib__mobile-amt"
+            class="font-numeric contrib__summary-amt"
             :class="losers[0].isEstimated ? 'is-down-muted' : 'is-down'"
           >{{ signedCompactMoney(losers[0].amount) }}</span>
+          <span
+            v-if="losers[0].returnPct != null"
+            class="contrib__summary-pct font-numeric"
+          >{{ formatPercent(losers[0].returnPct) }}</span>
         </span>
       </span>
-      <ChevronDown
-        class="contrib__chevron h-3.5 w-3.5 shrink-0"
-        :class="{ 'is-open': mobileExpanded }"
-        :stroke-width="1.75"
-      />
+      <span class="contrib__summary-toggle">
+        <span class="contrib__summary-toggle-label">{{ expanded ? '收起' : '展开 Top 3' }}</span>
+        <ChevronDown
+          class="contrib__chevron h-3.5 w-3.5 shrink-0"
+          :class="{ 'is-open': expanded }"
+          :stroke-width="1.75"
+        />
+      </span>
     </button>
 
     <!-- 桌面常驻薄型双栏 / 手机点击展开 / 抽屉面板直接展示 -->
@@ -248,20 +265,97 @@ function onSelect(code: string): void {
 }
 
 .contrib--strip {
-  padding: 8px 12px;
-  border-radius: var(--radius-control);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  padding: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
 }
 
-.contrib__mobile-bar {
-  display: none;
+.contrib__summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 2px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color var(--dur-micro) var(--ease-out);
+}
+
+.contrib__summary-bar:hover .contrib__summary-toggle {
+  color: var(--text-primary);
+}
+
+.contrib__summary-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-size: 13px;
+}
+
+.contrib__summary-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.contrib__summary-date,
+.contrib__summary-role,
+.contrib__summary-sep,
+.contrib__summary-pct {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.contrib__summary-name {
+  color: var(--text-primary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.contrib__summary-amt {
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.contrib__summary-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .contrib__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 24px;
+  gap: 10px 28px;
+}
+
+.contrib__grid--strip {
+  display: none;
+  padding: 10px 2px 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.contrib--strip.is-expanded .contrib__grid--strip {
+  display: grid;
 }
 
 .contrib__grid.is-single {
@@ -409,63 +503,31 @@ function onSelect(code: string): void {
 
 @media (max-width: 768px) {
   .contrib--strip {
-    padding: 0;
-    border: 0;
-    background: transparent;
+    border-top: 0;
   }
 
-  .contrib__mobile-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+  .contrib__summary-bar {
     gap: 8px;
-    width: 100%;
-    min-height: 44px;
     padding: 4px 0;
-    border: 0;
-    border-bottom: 1px solid var(--border-subtle);
-    background: transparent;
-    text-align: left;
-    cursor: pointer;
-    touch-action: manipulation;
   }
 
-  .contrib__mobile-summary {
-    display: flex;
-    align-items: center;
+  .contrib__summary-main {
     gap: 6px;
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
     font-size: 12px;
   }
 
-  .contrib__mobile-chip {
-    display: inline-flex;
-    align-items: baseline;
+  .contrib__summary-item {
     gap: 3px;
-    flex: 0 1 auto;
-    min-width: 0;
   }
 
-  .contrib__mobile-date,
-  .contrib__mobile-role,
-  .contrib__mobile-sep {
-    color: var(--text-tertiary);
-    flex-shrink: 0;
-  }
-
-  .contrib__mobile-name {
+  .contrib__summary-name {
     color: var(--text-secondary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
+    font-weight: 400;
   }
 
-  .contrib__mobile-amt {
-    font-weight: 500;
-    flex-shrink: 0;
+  .contrib__summary-pct,
+  .contrib__summary-toggle-label {
+    display: none;
   }
 
   .contrib__row.is-clickable {
@@ -479,15 +541,9 @@ function onSelect(code: string): void {
   }
 
   .contrib__grid--strip {
-    display: none;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     padding: 8px 0 10px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .contrib--strip.is-expanded .contrib__grid--strip {
-    display: grid;
   }
 
   .contrib--panel .contrib__grid {
