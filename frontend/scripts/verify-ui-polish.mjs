@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import postcss from 'postcss'
 import {
   parseBeijingTime,
   toTradingMinute,
@@ -75,34 +76,23 @@ assert.equal(signedCompactMoney(-1_234_567_890), '-12.35亿')
 console.log('=== Step 2: Verifying main.css Color Tokens & Classes ===')
 const mainCss = fs.readFileSync(path.join(rootDir, 'src/assets/main.css'), 'utf-8')
 
+// 两套主题都要提供完整的配色。实际对比度和背景明暗层次由 check-contrast.mjs 检查。
 const requiredTokens = [
-  '--bg-canvas: #0A0C0B;',
-  '--bg-sidebar: #080A09;',
-  '--bg-surface: #101310;',
-  '--bg-surface-hover: #161A17;',
-  '--bg-elevated: #1C201D;',
-  '--bg-elevated-hover: #222723;',
-  '--border-subtle: #1D221E;',
-  '--border-strong: #353A36;',
-  '--text-primary: #F1EFE9;',
-  '--text-secondary: #AAA79F;',
-  '--text-tertiary: #98958D;',
-  '--text-disabled: #62655F;',
-  '--brand-accent: #C9AE70;',
-  '--status-warning: #D6924D;',
-  '--status-live: #79A7BD;',
-  '--market-up-strong: #E0787B;',
-  '--market-up-muted: #C96669;',
-  '--market-down-strong: #54C397;',
-  '--market-down-muted: #429E7C;',
-  '--chart-line-primary: #CDB16F;',
-  '--chart-grid: rgba(126, 133, 126, 0.14);',
-  '--chart-zero-line: rgba(188, 192, 184, 0.4);',
-  '--chart-benchmark: rgba(170, 167, 159, 0.78);',
+  'bg-canvas', 'bg-sidebar', 'bg-surface', 'bg-surface-hover', 'bg-elevated', 'bg-elevated-hover',
+  'border-subtle', 'border-strong', 'text-primary', 'text-secondary', 'text-tertiary', 'text-disabled',
+  'brand-accent', 'status-warning', 'status-live', 'market-up-strong', 'market-up-muted',
+  'market-down-strong', 'market-down-muted', 'chart-line-primary', 'chart-grid', 'chart-zero-line',
+  'chart-benchmark',
 ]
-
-for (const token of requiredTokens) {
-  assert.ok(mainCss.includes(token), `Missing token in main.css: ${token}`)
+const sheet = postcss.parse(mainCss)
+for (const [selector, scheme] of [[':root', 'light'], [':root[data-theme="dark"]', 'dark']]) {
+  const rule = sheet.nodes.find(node => node.type === 'rule' && node.selector === selector)
+  assert.ok(rule, `Missing theme: ${selector}`)
+  const declarations = new Map(rule.nodes.filter(node => node.type === 'decl').map(node => [node.prop, node.value]))
+  assert.equal(declarations.get('color-scheme'), scheme)
+  for (const token of requiredTokens) {
+    assert.ok(declarations.get(`--${token}`), `Missing ${scheme} theme token: --${token}`)
+  }
 }
 
 assert.ok(mainCss.includes('.currency-symbol'), 'Missing .currency-symbol class')
@@ -131,9 +121,11 @@ const heroMetricsVue = fs.readFileSync(path.join(rootDir, 'src/components/HeroMe
 const dataStatusVue = fs.readFileSync(path.join(rootDir, 'src/shared/dataStatus.ts'), 'utf-8')
 
 // FundsView
-assert.ok(fundsView.includes("prefix: '¥'"), 'FundsView must use prefix: ¥ for total amount')
-assert.ok(fundsView.includes('featured: true'), 'FundsView must feature today profit')
-assert.match(fundsView, /<MarketValue\s+:value="row\.holding_profit"[^>]*tone-level="strong"/, 'FundsView holding profit must use strong tone')
+const summary = fs.readFileSync(path.join(rootDir, 'src/components/ValuationSummary.vue'), 'utf-8')
+assert.match(fundsView, /<ValuationSummary\s+:view="valuationSummaryView"/)
+assert.match(summary, /class="currency-symbol">¥<\/span>\s*{{ formatCompactMoney\(view\.totalAmount\) }}/)
+assert.match(summary, /class="valuation-summary__main-value[^"]*"[\s\S]*?signedCompactMoney\(view\.amount\)/)
+assert.match(fundsView, /<MarketValue\s+:value="row\.holding_profit"[^>]*tone-level="muted"/)
 assert.ok(fundDetailPanel.includes('分时走势'), 'FundDetailPanel must show intraday curve source caption')
 assert.ok(fundDetailPanel.includes('持有收益'), 'FundDetailPanel must show 持有收益 metric')
 assert.ok(fundDetailPanel.includes('今日预估'), 'FundDetailPanel must show 今日预估 metric')
@@ -141,7 +133,9 @@ assert.ok(fundDetailPanel.includes("activeCurveTab = ref<'performance' | 'intrad
 assert.ok(fundsView.includes('hasActiveFilterOrSort'), 'FundsView must support hasActiveFilterOrSort')
 assert.ok(fundsView.includes('resetFiltersAndSort'), 'FundsView must support resetFiltersAndSort')
 assert.ok(fundDetailDrawer.includes('<FundDetailPanel'), 'Drawer must reuse FundDetailPanel')
-assert.ok(fundsView.includes('<FundDetailPanel'), 'Wide layout must reuse FundDetailPanel')
+assert.match(fundsView, /<FundDetailDrawer[^>]*:rows="displayRows"/, 'Reader must use the filtered and sorted holdings')
+assert.ok(fundDetailDrawer.includes('<template #sidebar>'), 'Reader must provide the holdings sidebar')
+assert.ok(!fundsView.includes('<FundDetailPanel'), 'The valuation table must not embed a second detail panel')
 assert.ok(fundDetailPanel.includes('session-type="raw"'), 'Unknown fund types must keep the raw intraday axis')
 assert.ok(fundDetailPanel.includes('分时曲线来源：'), 'FundDetailPanel must label the intraday curve source')
 
