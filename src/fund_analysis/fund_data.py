@@ -5,9 +5,9 @@ import math
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -18,6 +18,10 @@ from .trading_calendar import (
     get_previous_trading_day,
     is_trading_day,
 )
+
+
+if TYPE_CHECKING:
+    from .history_cache import HistoryCache
 
 
 EASTMONEY_SOURCE_NAME = "eastmoney_fundmobapi"
@@ -746,8 +750,16 @@ def fetch_cdb_curve_estimate(
     )
 
 
+@dataclass
+class DailySeries:
+    points: list[tuple[str, float]]
+    source: str
+    basis: str = "close"
+    warnings: list[str] = field(default_factory=list)
+
+
 class FundCurveProvider:
-    """Fetch on-demand fund history and intraday curve data without persistence."""
+    """Only public daily series can use the optional cache."""
 
     _PERIOD_DAYS = {"1m": 31, "3m": 93, "6m": 186, "1y": 366, "3y": 1096}
 
@@ -757,11 +769,47 @@ class FundCurveProvider:
         json_getter: JsonGetter | None = None,
         text_getter: TextGetter | None = None,
         today: date | None = None,
+        cache: HistoryCache | None = None,
     ) -> None:
         self.timeout = timeout
         self._json_getter = json_getter
         self._text_getter = text_getter
         self._today = today
+        self._cache = cache
+
+    def _daily(
+        self, key: str, start: date, end: date, fetch: Callable[[date, date], DailySeries],
+    ) -> DailySeries:
+        if self._cache is not None:
+            return self._cache.load(key, start, end, fetch)
+        series = fetch(start, end)
+        if not series.points:
+            raise FundDataFetchError(f"{key}: missing historical data")
+        return series
+
+    def _fund_series(self, code: str, start: date, end: date) -> DailySeries:
+        try:
+            points = self._fetch_ping_history(code, start, end)
+            return DailySeries(points, "eastmoney_pingzhongdata", "accumulated_nav")
+        except FundDataFetchError as exc:
+            points, basis, warnings = self._fetch_lsjz(code, start, end)
+            return DailySeries(points, "eastmoney_lsjz", basis,
+                               [f"页面走势数据不可用，已使用官方净值表：{exc}", *warnings])
+
+    def _benchmark_series(self, spec: PerformanceBenchmark, start: date, end: date) -> DailySeries:
+        try:
+            return DailySeries(self._fetch_index_kline(spec, start, end), "eastmoney_index_kline")
+        except FundDataFetchError as eastmoney_error:
+            try:
+                return DailySeries(self._fetch_sina_index(spec, start, end), "sina_index_kline")
+            except FundDataFetchError as sina_error:
+                raise FundDataFetchError(f"{eastmoney_error}; {sina_error}") from sina_error
+
+    def _market_series(self, spec: MarketHistorySpec, start: date, end: date) -> DailySeries:
+        return self._daily(
+            "index:" + (spec.eastmoney_secid or spec.code), start, end,
+            lambda first, last: DailySeries(*self._fetch_market_series(spec, first, last)),
+        )
 
     def fetch_performance(
         self,
@@ -780,35 +828,26 @@ class FundCurveProvider:
             spec = PERFORMANCE_BENCHMARKS.get(benchmark_key)
             if spec is None:
                 raise ValueError(f"unsupported performance benchmark: {benchmark}")
-        end_date = self._today or date.today()
+        end_date = self._today or datetime.now(CHINA_TZ).date()
         start_date = end_date - timedelta(days=self._PERIOD_DAYS[period])
-        warnings: list[str] = []
-        nav_basis = "accumulated_nav"
-        try:
-            history = self._fetch_ping_history(normalized, start_date, end_date)
-            source = "eastmoney_pingzhongdata"
-        except FundDataFetchError as exc:
-            history, nav_basis, lsjz_warnings = self._fetch_lsjz(normalized, start_date, end_date)
-            source = "eastmoney_lsjz"
-            warnings.append(f"页面走势数据不可用，已使用官方净值表：{exc}")
-            warnings.extend(lsjz_warnings)
-        if not history:
-            raise FundDataFetchError(f"{normalized}: missing historical NAV data")
-
+        series = self._daily(
+            "fund:" + normalized, start_date, end_date,
+            lambda start, end: self._fund_series(normalized, start, end),
+        )
+        history, source, nav_basis = series.points, series.source, series.basis
+        warnings = list(series.warnings)
         benchmark_payload: dict[str, Any] | None = None
         if spec is not None:
-            benchmark_source = "eastmoney_index_kline"
             try:
-                benchmark_history = self._fetch_index_kline(spec, start_date, end_date)
-            except FundDataFetchError as eastmoney_error:
-                benchmark_source = "sina_index_kline"
-                try:
-                    benchmark_history = self._fetch_sina_index(spec, start_date, end_date)
-                except FundDataFetchError as sina_error:
-                    warnings.append(
-                        f"{spec.name}基准暂不可用：{eastmoney_error}; {sina_error}"
-                    )
-                    benchmark_history = []
+                benchmark_series = self._daily(
+                    "index:" + spec.eastmoney_secid, start_date, end_date,
+                    lambda start, end: self._benchmark_series(spec, start, end),
+                )
+                benchmark_history, benchmark_source = benchmark_series.points, benchmark_series.source
+                warnings.extend(f"{spec.name}基准{message}" for message in benchmark_series.warnings)
+            except FundDataFetchError as exc:
+                warnings.append(f"{spec.name}基准暂不可用：{exc}")
+                benchmark_history = []
             if benchmark_history:
                 # 只对齐区间首尾。区间内各市场的休市日不补点，也不删另一条线的观测。
                 index_by_date = dict(benchmark_history)
@@ -859,20 +898,18 @@ class FundCurveProvider:
             if compare_spec is None:
                 raise ValueError(f"unsupported market history compare symbol: {compare}")
 
-        end_date = self._today or date.today()
+        end_date = self._today or datetime.now(CHINA_TZ).date()
         start_date = end_date - timedelta(days=self._PERIOD_DAYS[period])
-        warnings: list[str] = []
-
-        history, source = self._fetch_market_series(spec, start_date, end_date)
-        if not history:
-            raise FundDataFetchError(f"{symbol_key}: missing market history data")
+        series = self._market_series(spec, start_date, end_date)
+        history, source = series.points, series.source
+        warnings = list(series.warnings)
 
         compare_payload: dict[str, Any] | None = None
         if compare_spec is not None:
             try:
-                compare_history, compare_source = self._fetch_market_series(
-                    compare_spec, start_date, end_date
-                )
+                compared = self._market_series(compare_spec, start_date, end_date)
+                compare_history, compare_source = compared.points, compared.source
+                warnings.extend(f"{compare_spec.name}对比{message}" for message in compared.warnings)
             except FundDataFetchError as exc:
                 warnings.append(f"{compare_spec.name}对比曲线暂不可用：{exc}")
                 compare_history = []
@@ -1022,7 +1059,9 @@ class FundCurveProvider:
         start_date: date,
         end_date: date,
     ) -> list[tuple[str, float]]:
-        bars = min(max((end_date - start_date).days + 60, 120), 900)
+        # 腾讯按最近 N 根返回，前补历史时需覆盖起日至今，不能按缺段长度计算。
+        today = self._today or datetime.now(CHINA_TZ).date()
+        bars = min(max((today - start_date).days + 60, 120), 900)
         payload = self._get_json(
             spec.tencent_endpoint,
             {"param": f"{spec.tencent_symbol},day,,,{bars},qfq"},

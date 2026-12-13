@@ -660,6 +660,9 @@ function selectCurveTab(value: string): void {
           class="text-[12px] text-(--text-secondary)"
         >
           {{ performance.nav_basis === 'unit_nav' ? '东方财富 · 单位净值（不含分红）' : sourceDisplayName(performance.source) }} · {{ performance.start_date }} 至 {{ performance.end_date }}
+          <template v-if="performance.warnings?.some(message => message.includes('历史更新失败，沿用缓存'))">
+            · 更新失败，沿用缓存
+          </template>
         </span>
       </div>
 

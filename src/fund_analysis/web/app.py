@@ -50,6 +50,7 @@ from ..fund_metadata import RULE_CN_SAME_DAY_NIGHT
 from ..portfolio_advisor.public_catalog import DEFAULT_PUBLIC_CATALOG
 from ..portfolio_advisor.readonly_main_db import read_main_db_snapshot, read_tracking_records
 from ..portfolio_advisor.service import PortfolioNotFoundError
+from ..history_cache import HistoryCache
 from ..market_linkage import (
     build_portfolio_market_linkage,
     build_row_market_linkage,
@@ -65,6 +66,7 @@ from ..portfolio_analysis import (
     fetch_nav_histories,
 )
 from ..simulation.api import router as simulation_router
+from ..simulation.store import resolve_simulation_path
 from ..today_profit import assess_estimate_basis, beijing_now
 from .api_payloads import (
     build_data_freshness_api_payload,
@@ -1238,7 +1240,6 @@ def create_app(
     web_app.state.market_quote_provider = (
         market_quote_provider or EastmoneyMarketQuoteProvider()
     )
-    web_app.state.curve_provider = curve_provider or FundCurveProvider()
     web_app.state.fund_searcher = fund_searcher or search_public_funds
     if dossier_service is not None:
         web_app.state.dossier_service = dossier_service
@@ -1253,6 +1254,14 @@ def create_app(
             dossier_store,
             FundDossierFetcher(fund_searcher=web_app.state.fund_searcher),
         )
+    if curve_provider is None:
+        main = storage.db_path if storage is not None else resolved_main_db
+        cache = HistoryCache(
+            main, resolved_main_db, resolve_simulation_path(portfolio_sim_db, None),
+            resolved_portfolio_service.portfolio_db_path, web_app.state.dossier_service.store.db_path,
+        )
+        curve_provider = FundCurveProvider(cache=cache)
+    web_app.state.curve_provider = curve_provider
     resolved_portfolio_service.read_cached_dossiers = web_app.state.dossier_service.store.get_many
     web_app.state.holdings_recognizer = holdings_recognizer or StructuredHoldingsRecognizer()
     web_app.state.refresh_lock = threading.Lock()

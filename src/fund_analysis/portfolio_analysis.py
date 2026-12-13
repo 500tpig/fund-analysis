@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Mapping, Sequence
 
 from .fund_data import FundDataFetchError
+from .history_cache import STALE_WARNING
 
 
 SCHEMA_VERSION = "portfolio_analysis.v1"
@@ -107,6 +108,9 @@ def build_portfolio_risk(
                 "max_drawdown_pct": _max_drawdown_pct(series),
             }
         )
+    stale = [code for code, history in histories.items() if any(
+        message.startswith(STALE_WARNING) for message in history.get("warnings", [])
+    )]
     return {
         "schema_version": RISK_SCHEMA_VERSION,
         "range": period,
@@ -115,7 +119,7 @@ def build_portfolio_risk(
             "look_through": False,
             "personal_return": False,
             "advice": False,
-            "note": RISK_NOTE,
+            "note": RISK_NOTE + (f"。{len(stale)} 只基金{STALE_WARNING}" if stale else ""),
         },
         "funds": funds,
         "pairs": _correlation_pairs(series_by_code, names),
