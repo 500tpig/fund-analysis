@@ -150,11 +150,13 @@ const intradaySummary = buildValuationSummaryView({
     monitoring: { estimate: { profit: 21.81, rate_pct: 0.05, count: 8, amount: 43000 } },
     nav_updates: { profit: null, count: 0, received_count: 0, pending_count: 0, expected_count: 14, awaiting_count: 14, by_nav_date: [] },
   },
-}, { marketSessionStatus: 'trading' })
+}, [{ code: 'E', monitoring_profit: { kind: 'estimate', amount: 21.81, return_pct: 0.5 } }], { marketSessionStatus: 'trading' })
 assert.equal(intradaySummary.mode, 'intraday_estimate')
 assert.equal(intradaySummary.title, '今日预估')
 assert.equal(intradaySummary.badge, '盘中估算')
 assert.equal(intradaySummary.amount, 21.81)
+assert.equal(intradaySummary.contributions[0].amount, 21.81)
+assert.equal(intradaySummary.contributions[0].isEstimated, true)
 assert.equal(intradaySummary.valueToneLevel, 'muted')
 assert.match(intradaySummary.hint, /覆盖 8\/19 只.*11 只无盘中估值/)
 assert.equal(intradaySummary.secondary?.kind, 'disclosure_progress')
@@ -175,7 +177,7 @@ const eveningSummary = buildValuationSummaryView({
       by_nav_date: [{ nav_date: '2026-12-02', received_count: 8, verified_count: 6, pending_count: 2, profit: 186.4 }],
     },
   },
-}, { marketSessionStatus: 'closed' })
+}, [], { marketSessionStatus: 'closed' })
 assert.equal(eveningSummary.mode, 'nav_updates')
 assert.equal(eveningSummary.title, '今日已核对收益')
 assert.equal(eveningSummary.badge, '部分')
@@ -194,7 +196,7 @@ const allPendingSummary = buildValuationSummaryView({
     return_date: '2026-12-02',
     nav_updates: { profit: null, count: 0, received_count: 2, pending_count: 2, expected_count: 14, awaiting_count: 12, by_nav_date: [] },
   },
-})
+}, [])
 assert.equal(allPendingSummary.amount, null)
 assert.equal(allPendingSummary.isZero, false)
 assert.equal(allPendingSummary.badge, '待核对')
@@ -210,7 +212,7 @@ const zeroProfitSummary = buildValuationSummaryView({
       by_nav_date: [{ nav_date: '2026-12-02', received_count: 6, verified_count: 6, pending_count: 0, profit: 0 }],
     },
   },
-})
+}, [])
 assert.equal(zeroProfitSummary.amount, 0)
 assert.equal(zeroProfitSummary.isZero, true)
 assert.equal(zeroProfitSummary.badge, undefined)
@@ -231,9 +233,65 @@ const crossDaySummary = buildValuationSummaryView({
     },
     retroactive_verifications: [{ code: '016702', nav_date: '2026-11-30', first_seen_date: '2026-12-01', verified_at: '2026-12-02T14:00:00+08:00', profit: 84.75 }],
   },
-})
+}, [])
 assert.match(crossDaySummary.hint, /含 1 只 12-01 净值/)
 assert.ok(crossDaySummary.infoDetails.some((line) => line.includes('另补核对 1 笔历史净值（11-30）')))
+
+// 贡献按主位口径选取，跨日新披露不依赖日内监控，未核对和剩余估值不混入。
+const session = { mode: 'latest_official', date: '2026-12-11', total: 3, count: 2, profit: 7, rate_pct: 2 }
+const official = (code, amount, ready) => ({
+  code, name: code, amount: 110,
+  session_profit: { kind: 'official_measurement', in_session: true, return_date: session.date, amount, return_pct: 10 },
+  nav_tracking: ready ? { status: 'ready', latest: { nav_date: session.date, amount: '110.00' } } : { status: 'blocked' },
+})
+const confirmed = official('A', 10, true)
+const pending = official('B', -3, false)
+const overseas = {
+  code: 'Q', name: '海外',
+  session_profit: { in_session: false, return_date: '2026-12-10', amount: -20 },
+  today_nav_update: { received_today: true, nav_date: '2026-12-10', verified_profit: -20,
+    verification_status: 'verified', update_count: 1, return_pct: -2 },
+}
+const disclosure = buildValuationSummaryView({ today: {
+  return_date: session.date, display_session: session,
+  nav_updates: { received_count: 2, count: 1, pending_count: 1, profit: -20 },
+} }, [confirmed, { ...pending, today_nav_update: { verified_profit: null, estimated_official_profit: -3 } },
+  overseas, { monitoring_profit: { kind: 'estimate', amount: 8 } }])
+assert.deepEqual(disclosure.contributions.map(item => [item.code, item.amount, item.dateLabel]), [['Q', -20, '12-10']])
+assert.equal(disclosure.amount, -20)
+
+// 同日收到两期，最新一期待核对，较早一期仍应进入主数和排行。
+const multi = {
+  ...overseas,
+  today_nav_update: {
+    ...overseas.today_nav_update, update_count: 2, verification_status: 'pending_basis',
+    estimated_official_profit: 30,
+  },
+}
+const multiView = rowValuationView(multi, null, session.date)
+assert.equal(multiView.amount, -20)
+assert.equal(multiView.returnPct, null)
+assert.equal(multiView.isPendingVerify, true)
+const multiSummary = buildValuationSummaryView({ today: {
+  return_date: session.date,
+  nav_updates: { received_count: 1, count: 1, pending_count: 1, profit: -20 },
+} }, [multi])
+assert.equal(multiSummary.contributions[0].returnPct, null)
+assert.equal(multiSummary.contributions[0].dateLabel, '多日')
+
+const recent = (rows) => buildValuationSummaryView({ today: { display_session: session } }, rows)
+const weekend = recent([confirmed, pending, { ...overseas, today_nav_update: null }])
+assert.equal(weekend.amount, 10)
+assert.equal(weekend.ratePct, 10)
+assert.equal(rowValuationView(pending, session).isEstimatedAmount, true)
+assert.equal(rowValuationView(confirmed, session).isEstimatedAmount, false)
+assert.deepEqual(weekend.contributions.map(item => item.code), ['A'])
+assert.match(weekend.hint, /1\/3 只.*测算.*-3.00/)
+assert.equal(recent([pending]).amount, null)
+assert.equal(recent([pending]).ratePct, null)
+assert.equal(recent([official('F', 0, true)]).isZero, true)
+assert.equal(recent([official('F', 0, true)]).contributions.length, 0)
+assert.equal(recent([official('F', 0.1, true), official('G', 0.2, true)]).amount, 0.3)
 
 // 行视图：跨日已核对 vs 跨日待核对(官方测算) vs 未披露QDII(主位为 null 绝不冒充今日)
 const dsDec02 = { date: '2026-12-02', is_today: true, mode: 'today' }

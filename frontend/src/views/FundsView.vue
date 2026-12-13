@@ -26,7 +26,7 @@ import {
 } from '@/api/types'
 import DataToolbar from '@/components/DataToolbar.vue'
 import DailyBriefDrawer from '@/components/DailyBriefDrawer.vue'
-import DailyContributionBar, { type DailyContributionItem } from '@/components/DailyContributionBar.vue'
+import DailyContributionBar from '@/components/DailyContributionBar.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FundDetailDrawer from '@/components/FundDetailDrawer.vue'
 import MarketLinkageDrawer from '@/components/MarketLinkageDrawer.vue'
@@ -137,42 +137,22 @@ const todayDateISO = computed(() => (
 ))
 
 const valuationSummaryView = computed(() => (
-  buildValuationSummaryView(funds.value?.summary, { marketSessionStatus: csiSessionStatus.value })
+  buildValuationSummaryView(funds.value?.summary, funds.value?.rows ?? [], { marketSessionStatus: csiSessionStatus.value })
+))
+
+// 只有跨日新披露时，监控仍可能回退到上期。此时不能把未更新行的旧收益放在今日列。
+const displaySession = computed(() => (
+  valuationSummaryView.value.mode === 'nav_updates' ? null : funds.value?.summary.today.display_session
 ))
 
 const rowValuationMap = computed(() => {
-  const ds = funds.value?.summary.today.display_session
   const map = new Map<number | string, RowValuationView>()
   for (const row of funds.value?.rows ?? []) {
-    map.set(row.id, rowValuationView(row, ds, todayDateISO.value, {
+    map.set(row.id, rowValuationView(row, displaySession.value, todayDateISO.value, {
       marketSessionStatus: csiSessionStatus.value,
     }))
   }
   return map
-})
-
-const contributionItems = computed<DailyContributionItem[]>(() => {
-  const displayDate = funds.value?.summary.today.display_session?.date
-  if (!displayDate) return []
-
-  const list: DailyContributionItem[] = []
-  for (const row of funds.value?.rows ?? []) {
-    const profit = row.session_profit
-    if (row.is_cash_asset || !profit?.in_session || profit.return_date !== displayDate) continue
-    if (profit.amount == null || profit.amount === 0) continue
-
-    const isVerified = profit.kind === 'official_measurement'
-      && row.nav_tracking?.status === 'ready'
-      && row.nav_tracking.latest?.nav_date === displayDate
-    list.push({
-      code: row.code,
-      name: row.name,
-      amount: profit.amount,
-      returnPct: profit.return_pct,
-      isEstimated: !isVerified,
-    })
-  }
-  return list
 })
 
 const isLatestOfficialView = computed(() => valuationSummaryView.value.mode === 'latest_official')
@@ -502,7 +482,7 @@ async function maybeInitialBackfill(): Promise<void> {
     lastAttemptAt,
     failures: autoFailures.value,
   }
-  if (shouldAutoRefresh(input) || shouldInitialBackfill(input)) {
+  if (shouldInitialBackfill(input)) {
     await runRefresh({ auto: true })
   }
 }
@@ -983,8 +963,8 @@ function closeMobileSearch() {
 
     <div class="funds-context-band">
       <DailyContributionBar
-        v-if="contributionItems.length"
-        :items="contributionItems"
+        v-if="valuationSummaryView.contributions.length"
+        :items="valuationSummaryView.contributions"
         :date-hint="isLatestOfficialView && sessionDateLabel ? sessionDateLabel : ''"
         :aria-label="isLatestOfficialView && sessionDateLabel ? `${sessionDateLabel} 主要拉动与拖累` : '今日主要拉动与拖累'"
         mode="strip"
@@ -1538,7 +1518,7 @@ function closeMobileSearch() {
     <FundDetailDrawer
       :show="drawerOpen"
       :fund="selectedFund"
-      :display-session="funds?.summary.today.display_session"
+      :display-session="displaySession"
       :today-date="todayDateISO"
       :market-session-status="csiSessionStatus"
       :rows="displayRows"

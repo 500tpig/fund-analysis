@@ -5,6 +5,7 @@ import type {
   MarketSessionStatus,
   ProfitMeasurement,
   SessionProfit,
+  TodayNavUpdate,
   TodayProfitKind,
   TodayProfitSummary,
   ValueState,
@@ -343,7 +344,17 @@ export interface ValuationSummarySecondary {
   hint: string
 }
 
+export interface DailyContributionItem {
+  code: string
+  name: string
+  amount: number
+  returnPct: number | null
+  isEstimated: boolean
+  dateLabel?: string
+}
+
 export interface ValuationSummaryView {
+  contributions: DailyContributionItem[]
   mode: ValuationSummaryMode
   title: string
   badge?: string
@@ -403,8 +414,36 @@ function formatSimplePct(value: number): string {
   return `${sign}${value.toFixed(2)}%`
 }
 
+// 同一基金一天可能收到多个净值。verified_profit 已合计其中已核对的部分，
+// 最新一笔的日期和涨跌幅不能代表多日合计。
+export function dailyContribution(
+  { code, name }: Pick<HoldingRow, 'code' | 'name'>,
+  profit: TodayNavUpdate | ProfitMeasurement | null | undefined,
+  today: string | null,
+): DailyContributionItem[] {
+  if (!profit) return []
+  if ('verified_profit' in profit) {
+    if (profit.verified_profit == null || profit.verified_profit === 0) return []
+    const multi = profit.update_count > 1
+    return [{
+      code, name, amount: profit.verified_profit, isEstimated: false,
+      returnPct: multi ? null : profit.return_pct,
+      dateLabel: multi ? '多日' : profit.nav_date !== today ? parseMMDD(profit.nav_date) : undefined,
+    }]
+  }
+  if (profit.kind !== 'estimate' || profit.amount == null || profit.amount === 0) return []
+  return [{ code, name, amount: profit.amount, returnPct: profit.return_pct, isEstimated: true }]
+}
+
+function verifiedSessionRecord(row: HoldingRow) {
+  const tracking = row.nav_tracking
+  return tracking?.status === 'ready' && tracking.latest?.nav_date === row.session_profit?.return_date
+    ? tracking.latest : null
+}
+
 export function buildValuationSummaryView(
   summary: HoldingsSummary | null | undefined,
+  rows: HoldingRow[],
   options: { marketSessionStatus?: MarketSessionStatus | null } = {},
 ): ValuationSummaryView {
   const today = summary?.today
@@ -437,7 +476,7 @@ export function buildValuationSummaryView(
     const crossVerified = crossBuckets.reduce((sum, item) => sum + item.verified_count, 0)
     const crossReceived = crossBuckets.reduce((sum, item) => sum + item.received_count, 0)
     const crossDates = crossBuckets.map((item) => parseMMDD(item.nav_date)).filter(Boolean)
-    const crossDateText = crossDates.length === 1 ? `${crossDates[0]} 净值` : '前日净值'
+    const crossDateText = crossDates.length === 1 ? `只 ${crossDates[0]} 净值` : '笔跨日净值'
 
     const infoDetails: string[] = [
       '按北京时间今日首次收到的新官方净值汇总，仅计入持仓基准已确认的核对收益。',
@@ -464,7 +503,7 @@ export function buildValuationSummaryView(
       badge = '待核对'
       badgeTone = 'warning'
       const coverage = expected > 0 ? `${received}/${expected}` : `${received}`
-      const crossSuffix = crossReceived > 0 ? `（含 ${crossReceived} 只 ${crossDateText}）` : ''
+      const crossSuffix = crossReceived > 0 ? `（含 ${crossReceived} ${crossDateText}）` : ''
       hint = `已出净值 ${coverage} 只${crossSuffix} · ${pending} 只待核对，暂无可核对金额`
     } else {
       const allVerified = expected > 0 && verified >= expected && pending === 0 && awaiting === 0
@@ -476,7 +515,7 @@ export function buildValuationSummaryView(
       const baseCoverage = allVerified
         ? `今日 ${expected} 只已全部核对`
         : (expected > 0 ? `已核对 ${verified}/${expected} 只` : `已核对 ${verified} 只`)
-      const crossSuffix = crossVerified > 0 ? `（含 ${crossVerified} 只 ${crossDateText}）` : ''
+      const crossSuffix = crossVerified > 0 ? `（含 ${crossVerified} ${crossDateText}）` : ''
       parts.push(`${baseCoverage}${crossSuffix}`)
       if (isZero) parts.push('持平')
       if (pending > 0) parts.push(`${pending} 只待核对`)
@@ -496,6 +535,7 @@ export function buildValuationSummaryView(
 
     return {
       mode: 'nav_updates',
+      contributions: rows.flatMap(row => dailyContribution(row, row.today_nav_update, todayDate)),
       title: '今日已核对收益',
       badge,
       badgeTone,
@@ -538,6 +578,7 @@ export function buildValuationSummaryView(
 
     return {
       mode: 'intraday_estimate',
+      contributions: rows.flatMap(row => dailyContribution(row, row.monitoring_profit, todayDate)),
       title: '今日预估',
       badge: estimateTag,
       badgeTone: 'info',
@@ -553,32 +594,55 @@ export function buildValuationSummaryView(
     }
   }
 
-  // 3. 休市 / 周末 / 盘前：展示最近交易日官方结果
+  // display_session 还含金额基准未确认的测算。按分累计，与列表使用同一条核对记录。
   if (ds?.mode === 'latest_official') {
     const mmdd = parseMMDD(ds.date)
-    const amount = ds.profit ?? null
-    const isZero = amount === 0
-    const isPartial = ds.total > 0 && ds.count < ds.total
-    const parts: string[] = []
-    if (amount == null) {
-      parts.push('暂无官方净值记录')
-    } else {
-      parts.push(`已覆盖 ${ds.count}/${ds.total} 只`)
-      if (isZero) parts.push('持平')
-      parts.push(expected > 0 ? `今晚预计披露 ${expected} 只` : '今日无新披露计划')
+    const contributions: DailyContributionItem[] = []
+    let count = 0
+    let profitCents = 0
+    let basisCents = 0
+    let measuredCount = 0
+    let measuredCents = 0
+    for (const row of rows) {
+      const sp = row.session_profit
+      if (row.is_cash_asset || !sp?.in_session || sp.return_date !== ds.date || sp.amount == null) continue
+      const cents = Math.round(sp.amount * 100)
+      const record = verifiedSessionRecord(row)
+      if (!record) {
+        measuredCount++
+        measuredCents += cents
+        continue
+      }
+      count++
+      profitCents += cents
+      // 与后端 confirmed_basis 一致，前一净值日金额 = 本期金额 − 本期收益。
+      basisCents += Math.round(Number(record.amount) * 100) - cents
+      if (cents !== 0) {
+        contributions.push({ code: row.code, name: row.name, amount: sp.amount, returnPct: sp.return_pct, isEstimated: false })
+      }
     }
+    const amount = count ? profitCents / 100 : null
+    const isZero = amount === 0
+    const parts = [`已核对 ${count}/${ds.total} 只`]
+    if (isZero) parts.push('持平')
+    if (measuredCount) parts.push(`另 ${measuredCount} 只测算 ${formatSimpleMoney(measuredCents / 100)}`)
+    else if (count === 0) parts.push('暂无可核对金额')
+    else parts.push(expected > 0 ? `今晚预计披露 ${expected} 只` : '今日无新披露计划')
     const infoDetails = [
-      '休市或盘前时段展示最近交易日官方净值收益。',
-      ...(isPartial ? [`未计入的 ${ds.total - ds.count} 只净值日早于 ${mmdd || '该日'}（例如海外 QDII）。`] : []),
+      `仅汇总${mmdd || '最近净值日'}已核对收益，测算和其他净值日的收益不计入合计与排行。`,
+      ...(basisCents > 0 ? [`收益率按这 ${count} 只基金前一净值日金额合计 ${(basisCents / 100).toFixed(2)} 元计算。`] : []),
+      ...(measuredCount ? [`另有 ${measuredCount} 只按官方净值测算，金额尚未核对。`] : []),
+      ...(expected > 0 ? [`今晚预计披露 ${expected} 只。`] : []),
       ...(retroNote ? [retroNote] : []),
     ]
     return {
       mode: 'latest_official',
-      title: mmdd ? `${mmdd} 官方收益` : '最近官方收益',
-      badge: amount != null && isPartial ? '部分' : undefined,
-      badgeTone: amount != null && isPartial ? 'neutral' : undefined,
+      contributions,
+      title: mmdd ? `${mmdd} 已核对收益` : '最近已核对收益',
+      badge: count === 0 && measuredCount ? '待核对' : count > 0 && count < ds.total ? '部分' : undefined,
+      badgeTone: count === 0 ? 'warning' : 'neutral',
       amount,
-      ratePct: ds.rate_pct ?? null,
+      ratePct: basisCents > 0 ? profitCents * 100 / basisCents : null,
       valueToneLevel: 'strong',
       isZero,
       hint: parts.join(' · '),
@@ -592,6 +656,7 @@ export function buildValuationSummaryView(
   // 4. 交易日但无预估且无新净值
   return {
     mode: 'empty',
+    contributions: [],
     title: '今日变动',
     amount: null,
     ratePct: null,
@@ -646,27 +711,30 @@ export function rowValuationView(
     const mmdd = parseMMDD(navDate)
     const isCrossDay = Boolean(navDate && refToday && navDate < refToday)
     const isVerified = navUpdate
-      ? navUpdate.verification_status === 'verified'
+      ? navUpdate.verified_profit != null
       : Boolean(row.nav_tracking?.status === 'ready' && row.nav_tracking.latest?.nav_date === navDate)
     const returnPct = navUpdate?.return_pct ?? row.daily_return_pct ?? row.session_profit?.return_pct ?? null
 
     if (isVerified) {
       const amount = navUpdate ? navUpdate.verified_profit : (row.session_profit?.amount ?? null)
-      const multiCount = navUpdate && navUpdate.update_count > 1 ? `今日收到 ${navUpdate.update_count} 日` : '今日收到'
+      const multi = navUpdate && navUpdate.update_count > 1
+      const latestPending = navUpdate != null && navUpdate.verification_status !== 'verified'
+      const multiLabel = latestPending ? '多日部分已核对' : '多日已核对合计'
+      const dated = isCrossDay && mmdd
       return {
         bucket: 'updated_verified',
         amount,
         amountToneLevel: 'strong',
         isEstimatedAmount: false,
-        returnPct,
+        returnPct: multi ? null : returnPct,
         returnPctToneLevel: 'strong',
-        statusLabel: isCrossDay && mmdd ? `已核对 · ${mmdd}净值` : '已核对',
-        statusTone: 'info',
-        statusSubLabel: isCrossDay ? multiCount : (mmdd ? `${mmdd} 净值` : null),
-        mobileStatusLabel: isCrossDay && mmdd ? `已核对 ${mmdd}` : '已核对',
+        statusLabel: multi ? multiLabel : dated ? `已核对 · ${mmdd}净值` : '已核对',
+        statusTone: latestPending ? 'warning' : 'info',
+        statusSubLabel: multi ? `收到 ${navUpdate.update_count} 日净值` : isCrossDay ? '今日收到' : (mmdd ? `${mmdd} 净值` : null),
+        mobileStatusLabel: multi ? multiLabel : dated ? `已核对 ${mmdd}` : '已核对',
         priorNote: null,
         isCrossDay,
-        isPendingVerify: false,
+        isPendingVerify: latestPending,
         isAwaitingToday: false,
         hasAnomaly: false,
         isCash: false,
@@ -704,11 +772,9 @@ export function rowValuationView(
   // 2. 休市 / 盘前展示最近官方交易日
   if (displaySession?.mode === 'latest_official') {
     const sp = row.session_profit
-    if (sp?.in_session && sp.amount != null) {
+    if (sp?.in_session && sp.return_date === displaySession.date && sp.amount != null) {
       const spMMDD = parseMMDD(sp.return_date)
-      const isVerified = !historyBasisPending
-        && row.nav_tracking?.status === 'ready'
-        && row.nav_tracking.latest?.nav_date === sp.return_date
+      const isVerified = Boolean(verifiedSessionRecord(row))
       return {
         bucket: historyBasisPending ? 'basis_pending_history' : 'latest',
         amount: sp.amount,

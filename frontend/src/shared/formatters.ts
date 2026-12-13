@@ -250,6 +250,17 @@ function parseDateValue(value: string): Date | null {
   return parsed
 }
 
+export function quoteSnapshotLabel(item: Pick<MarketQuoteItem, 'status' | 'snapshot_status'>): string {
+  if (item.status === 'failed') {
+    if (item.snapshot_status === 'missing') return '刷新失败 · 暂无报价'
+    if (item.snapshot_status === 'stale') return '刷新失败 · 报价已过期'
+    return '刷新失败 · 上次报价'
+  }
+  if (item.status === 'stale') return '报价已过期'
+  if (item.status === 'missing') return '暂无报价'
+  return ''
+}
+
 export function formatQuoteChange(item: Pick<MarketQuoteItem, 'instrument_type' | 'change_value' | 'change_pct'>): string {
   if (item.instrument_type === 'bond_yield') {
     if (item.change_value == null || !Number.isFinite(item.change_value)) return '—'

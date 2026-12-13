@@ -197,7 +197,7 @@ function formatCorr(value: number | null): string {
           <header class="portfolio-analysis__card-head">
             <h3>基准指数集中度（已核验口径）</h3>
             <p>
-              已实时关联 {{ marketLinkage.coverage.linked_count }}/{{ marketLinkage.coverage.total_count }} 只（{{ formatPercent(marketLinkage.coverage.linked_weight_pct, { signed: false }) }}），其余保留未知；非季度底层持仓穿透
+              可关联盘中行情 {{ marketLinkage.coverage.linked_count }}/{{ marketLinkage.coverage.total_count }} 只（{{ formatPercent(marketLinkage.coverage.linked_weight_pct, { signed: false }) }}），其余保留未知；非季度底层持仓穿透
             </p>
           </header>
           <ul

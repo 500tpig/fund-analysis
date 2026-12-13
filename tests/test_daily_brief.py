@@ -286,6 +286,15 @@ class DailyBriefTest(TestCase):
         updated = self.generate(key="same-day")
         self.assertEqual(next(item for item in updated["market_quotes"] if item["symbol"] == "AU9999")["quality"], "fresh")
 
+        self.storage.record_data_source_run(
+            source_key="fixture", job_type="market_quote", status="failed",
+            started_at=self.now.isoformat(), completed_at=self.now.isoformat(),
+            evidence={"failures": {"AU9999": "timeout"}},
+        )
+        failed = self.generate(key="failed-after-success")
+        item = next(q for q in failed["market_quotes"] if q["symbol"] == "AU9999")
+        self.assertEqual((item["snapshot_status"], item["quality"]), ("fresh", "failed"))
+
     def test_missing_nav_dates_are_bounded_with_summary(self):
         self.now = datetime.fromisoformat("2026-12-09T14:30:00+08:00")
         self.holding("009860", "2026-10-29")

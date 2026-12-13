@@ -17,6 +17,7 @@ import {
   formatMonthDay,
   formatPercent,
   formatQuoteChange,
+  quoteSnapshotLabel,
   signedState,
   valueStateClass,
 } from '@/shared/formatters'
@@ -109,7 +110,7 @@ function formatQuotePrice(item: { last_price: number | null; decimals?: number; 
 }
 
 function quoteState(item: { change_pct: number | null; status: string; instrument_type?: string }): ValueState {
-  if (item.status === 'missing' || item.instrument_type === 'bond_yield') return 'muted'
+  if (item.status !== 'fresh' || item.instrument_type === 'bond_yield') return 'muted'
   return signedState(item.change_pct)
 }
 
@@ -157,7 +158,7 @@ function chooseSymbol(symbol: string): void {
           v-if="linkage"
           class="mt-1 text-[12px] leading-[18px] text-(--text-secondary) font-numeric"
         >
-          已实时关联 {{ linkage.coverage.linked_count }}/{{ linkage.coverage.total_count }} 只（{{ formatPercent(linkage.coverage.linked_weight_pct, { signed: false }) }}）
+          可关联盘中行情 {{ linkage.coverage.linked_count }}/{{ linkage.coverage.total_count }} 只（{{ formatPercent(linkage.coverage.linked_weight_pct, { signed: false }) }}）
           · 其余 {{ linkage.coverage.unlinked_realtime_count }} 只保留未知或仅日终
         </p>
       </div>
@@ -219,6 +220,7 @@ function chooseSymbol(symbol: string): void {
                 <span class="font-numeric">
                   {{ group.quote.trade_date ? `交易日 ${formatMonthDay(group.quote.trade_date)}` : '待更新' }}
                   · {{ group.quote.session_label }}
+                  <template v-if="group.quote.quoted_at && group.quote.quote_cadence !== 'eod'"> · {{ quoteTimeLabel(group.quote) }}</template>
                 </span>
               </div>
               <p
@@ -229,7 +231,7 @@ function chooseSymbol(symbol: string): void {
                   class="h-3.5 w-3.5 shrink-0"
                   :stroke-width="1.75"
                 />
-                <span>{{ group.quote.warning }}</span>
+                <span>{{ quoteSnapshotLabel(group.quote) }} · {{ group.quote.warning }}</span>
               </p>
             </button>
           </li>
@@ -296,7 +298,7 @@ function chooseSymbol(symbol: string): void {
                   v-if="fx.parity.warning"
                   class="linkage-warn-line"
                 >
-                  {{ fx.parity.warning }}
+                  {{ quoteSnapshotLabel(fx.parity) }} · {{ fx.parity.warning }}
                 </p>
               </div>
 
@@ -319,7 +321,7 @@ function chooseSymbol(symbol: string): void {
                   v-if="fx.spot.warning"
                   class="linkage-warn-line"
                 >
-                  {{ fx.spot.warning }}
+                  {{ quoteSnapshotLabel(fx.spot) }} · {{ fx.spot.warning }}
                 </p>
               </div>
             </div>
@@ -376,7 +378,7 @@ function chooseSymbol(symbol: string): void {
                     v-if="item.warning"
                     class="linkage-warn-line"
                   >
-                    {{ item.warning }}
+                    {{ quoteSnapshotLabel(item) }} · {{ item.warning }}
                   </p>
                 </div>
                 <div class="linkage-market-row__right font-numeric">

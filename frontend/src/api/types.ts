@@ -106,6 +106,7 @@ export interface MarketQuoteItem {
   source_url: string | null
   fetched_at: string | null
   status: MarketQuoteStatus
+  snapshot_status: Exclude<MarketQuoteStatus, 'failed'>
   session_status: MarketSessionStatus
   session_label: string
   warning: string | null
@@ -134,6 +135,7 @@ export interface MarketLinkageQuoteSummary {
   quoted_at: string | null
   source: string | null
   status: MarketQuoteStatus
+  snapshot_status: Exclude<MarketQuoteStatus, 'failed'>
   session_status: MarketSessionStatus
   session_label: string
   warning: string | null
@@ -736,6 +738,7 @@ export interface FundPerformanceResponse {
   code: string
   range: '1m' | '3m' | '6m' | '1y' | '3y'
   source: string
+  nav_basis?: 'accumulated_nav' | 'unit_nav'
   start_date: string
   end_date: string
   points: PerformanceCurvePoint[]
@@ -797,7 +800,7 @@ export interface OfficialDailyProfitResponse {
 }
 
 export type HoldingsEntryMode = 'merge' | 'replace'
-export type HoldingsEntryAction = 'add' | 'update' | 'keep' | 'remove'
+export type HoldingsEntryAction = 'skip' | 'add' | 'update' | 'keep' | 'remove'
 
 export interface HoldingsEntryNameMatch {
   code: string
@@ -827,6 +830,7 @@ export interface HoldingsEntryCandidate {
 }
 
 export interface HoldingsEntryItem {
+  intent: 'auto' | 'skip' | 'rebuild'
   imported_holding_profit?: string | null
   profit_snapshot_date?: string | null
   profit_source?: string | null
@@ -850,7 +854,13 @@ export interface HoldingsEntryRecognizeResponse {
   warnings: string[]
 }
 
-export interface HoldingsEntryPreviewRow extends HoldingsEntryItem {
+export interface HoldingsEntryPreviewRow extends Omit<HoldingsEntryItem, 'name' | 'amount' | 'intent'> {
+  name: string | null
+  amount: string | null
+  intent?: HoldingsEntryItem['intent']
+  previous?: Record<string, string | number | null> | null
+  changes?: Record<string, string | null>
+  baseline_status?: string | null
   shares: string | null
   cost: string | null
   holding_profit_rate: string | null
@@ -862,7 +872,8 @@ export interface HoldingsEntryPreviewRow extends HoldingsEntryItem {
 }
 
 export interface HoldingsEntryPreviewResponse {
-  schema_version: 'holdings_entry_preview.v1'
+  schema_version: 'holdings_entry_preview.v2'
+  preview_version: string
   mode: HoldingsEntryMode
   rows: HoldingsEntryPreviewRow[]
   warnings: string[]
@@ -871,16 +882,18 @@ export interface HoldingsEntryPreviewResponse {
   add_count: number
   update_count: number
   keep_count: number
+  skip_count: number
   remove_count: number
 }
 
 export interface HoldingsEntryConfirmResponse {
-  schema_version: 'holdings_entry_confirm.v1'
+  schema_version: 'holdings_entry_confirm.v2'
   mode: HoldingsEntryMode
   holdings_written: number
   add_count: number
   update_count: number
   keep_count: number
+  skip_count: number
   remove_count: number
   message: string
   refresh: {

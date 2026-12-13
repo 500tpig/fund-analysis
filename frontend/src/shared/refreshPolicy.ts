@@ -75,6 +75,7 @@ export function shouldAutoRefresh(input: AutoRefreshInput): boolean {
 export function shouldInitialBackfill(input: AutoRefreshInput): boolean {
   const { monitor, now, failures } = input
   if (!monitor || failures >= MAX_AUTO_FAILURES) return false
+  if (pollingInterval(monitor) == null && !needsOneShot(monitor)) return false
   const last = Math.max(input.lastAttemptAt ?? -Infinity, lastRunAt(monitor) ?? -Infinity)
   const elapsed = Number.isFinite(last) ? now - last : Number.POSITIVE_INFINITY
   return elapsed >= backoffDelay(ONE_SHOT_COOLDOWN_MS, failures)

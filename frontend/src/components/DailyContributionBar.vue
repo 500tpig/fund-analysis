@@ -2,14 +2,7 @@
 import { computed, ref } from 'vue'
 import { ChevronDown } from '@lucide/vue'
 import { formatPercent, signedCompactMoney } from '@/shared/formatters'
-
-export interface DailyContributionItem {
-  code: string
-  name: string
-  amount: number
-  returnPct: number | null
-  isEstimated?: boolean
-}
+import type { DailyContributionItem } from '@/shared/todayProfit'
 
 interface Props {
   items: DailyContributionItem[]
@@ -96,6 +89,10 @@ function onSelect(code: string): void {
             :title="gainers[0].name"
           >{{ shortName(gainers[0].name) }}</span>
           <span
+            v-if="gainers[0].dateLabel"
+            class="contrib__summary-date font-numeric"
+          >{{ gainers[0].dateLabel }}</span>
+          <span
             v-if="gainers[0].isEstimated"
             class="contrib__est"
           >估</span>
@@ -122,6 +119,10 @@ function onSelect(code: string): void {
             class="contrib__summary-name"
             :title="losers[0].name"
           >{{ shortName(losers[0].name) }}</span>
+          <span
+            v-if="losers[0].dateLabel"
+            class="contrib__summary-date font-numeric"
+          >{{ losers[0].dateLabel }}</span>
           <span
             v-if="losers[0].isEstimated"
             class="contrib__est"
@@ -181,6 +182,10 @@ function onSelect(code: string): void {
                 >{{ shortName(item.name) }}</span>
                 <span class="contrib__values font-numeric">
                   <span
+                    v-if="item.dateLabel"
+                    class="contrib__pct"
+                  >{{ item.dateLabel }}</span>
+                  <span
                     v-if="item.isEstimated"
                     class="contrib__est"
                   >估</span>
@@ -231,6 +236,10 @@ function onSelect(code: string): void {
                   :title="item.name"
                 >{{ shortName(item.name) }}</span>
                 <span class="contrib__values font-numeric">
+                  <span
+                    v-if="item.dateLabel"
+                    class="contrib__pct"
+                  >{{ item.dateLabel }}</span>
                   <span
                     v-if="item.isEstimated"
                     class="contrib__est"

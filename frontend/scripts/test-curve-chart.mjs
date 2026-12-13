@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { setImmediate } from 'node:timers/promises'
 import { createContext, runInContext } from 'node:vm'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import ts from 'typescript'
@@ -9,12 +10,15 @@ import { formatMonthDay, signedMoney } from '../src/shared/formatters.ts'
 
 // 执行组件真实的 setup 与事件处理，不另写一份手势逻辑。
 const source = readFileSync(new URL('../src/components/FundCurveChart.vue', import.meta.url), 'utf8')
-const setup = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-const ast = ts.createSourceFile('chart.ts', setup, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
-const script = ts.transpile(ast.statements.filter((node) => !ts.isImportDeclaration(node))
-  .map((node) => node.getFullText(ast)).join(''), {
-  module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ESNext,
-})
+function compileSetup(component) {
+  const setup = component.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
+  const ast = ts.createSourceFile('chart.ts', setup, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  return ts.transpile(ast.statements.filter((node) => !ts.isImportDeclaration(node))
+    .map((node) => node.getFullText(ast)).join(''), {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ESNext,
+  })
+}
+const script = compileSetup(source)
 
 function mount(points, options = {}) {
   const props = reactive({ series: [{ name: '基金', color: 'gold', points }], xMode: 'time', ...options })
@@ -135,6 +139,24 @@ const cnA = mount([
 cnA.handlePointerDown(cnA.event('12:00', { clientX: cnA.chart.value.layout.breakCenterX }))
 assert.equal(cnA.activeHover.value, null)
 
+// 027138 周日回放周五数据，交易轴取决于持仓市场及实际点位，不取请求日。
+const cnFund = { valuation_market: 'CN', market_calendar: 'CN_STOCK', fund_type: 'domestic_index' }
+const replay = ['09:30', '11:28', '13:02', '15:00'].map(time => ({ date: '2026-12-11', time }))
+const sessionType = tradingSession.intradaySessionType(cnFund, replay)
+assert.equal(sessionType, 'cn-a')
+const replayChart = mount(replay.map(({ date, time }, i) => ({ x: `${date} ${time}:00`, y: i })), { sessionType })
+const [line] = replayChart.chart.value.lines
+assert.equal(line.polyline, '')
+assert.equal(line.morningPolyline.split(' ').length, 2)
+assert.equal(line.afternoonPolyline.split(' ').length, 2)
+for (const fund of [
+  {}, { ...cnFund, fund_type: 'domestic_commodity' }, { ...cnFund, fund_type: 'domestic_bond' },
+  { ...cnFund, valuation_market: 'HK', market_calendar: 'HK_STOCK' },
+  { ...cnFund, valuation_market: 'US', market_calendar: 'US_STOCK', fund_type: 'qdii_equity' },
+]) assert.equal(tradingSession.intradaySessionType(fund, replay), 'raw')
+assert.equal(tradingSession.intradaySessionType(cnFund, [...replay, { date: '2026-12-11', time: '12:05' }]), 'raw')
+assert.equal(tradingSession.intradaySessionType(cnFund, [...replay, { date: '2026-12-12', time: '09:30' }]), 'raw')
+
 // 跨日原始时间轴与金额格式保持，键盘可逐点读取；数据移除后不保留旧点。
 const overnight = mount([
   { x: '2026-10-28 23:59:00', y: -1 },
@@ -187,4 +209,52 @@ readoutContext.compact.value = false
 assert.equal(targets.mainReadoutTarget.value, null)
 assert.equal(targets.officialReadoutTarget.value, null)
 
-console.log('Curve chart: sizing, input, retention, gaps, formatting and mobile readout ownership passed')
+// 请求未完成时仍显示最后成功的曲线及其选项。缓存切回后，迟到结果不能占用当前图例。
+const requests = []
+const fund = { code: '000001', is_fund_asset: true, is_unheld_lookup: true, benchmark_code: '000300' }
+const detailContext = createContext({
+  computed, ref, watch, nextTick, onMounted() {}, defineProps: () => ({ fund }), defineEmits: () => {},
+  window: { matchMedia: () => ({ matches: false }) },
+  PERFORMANCE_BENCHMARKS: [{ code: '000300' }, { code: 'HSI' }],
+  fetchFundPerformance: (code, range, benchmark) => new Promise((resolve, reject) => {
+    requests.push({ range, benchmark, reject, finish: (available = true) => resolve({
+      code, range, points: [], benchmark: available && benchmark ? { code: benchmark, points: [] } : null,
+    }) })
+  }),
+})
+runInContext(compileSetup(panel), detailContext)
+const detail = runInContext(`({ performance, performanceRange, selectedBenchmark, performanceLoading,
+  selectBenchmark, selectPerformanceRange, onDossierLoaded })`, detailContext)
+requests[0].finish()
+await setImmediate()
+detail.selectBenchmark('HSI')
+assert.equal(detail.selectedBenchmark.value, '000300')
+requests[1].reject(new Error('timeout'))
+await setImmediate()
+assert.equal(detail.selectedBenchmark.value, detail.performance.value.benchmark.code)
+detail.selectPerformanceRange('1y')
+assert.equal(detail.performanceRange.value, '3m')
+requests[2].reject(new Error('timeout'))
+await setImmediate()
+assert.equal(detail.performanceRange.value, detail.performance.value.range)
+detail.selectPerformanceRange('1y')
+detail.selectPerformanceRange('3m')
+assert.equal(detail.performanceLoading.value, false)
+requests[3].finish()
+await setImmediate()
+assert.equal(detail.performance.value.range, '3m')
+detail.selectBenchmark('HSI')
+requests[4].finish(false)
+await setImmediate()
+assert.equal(detail.performance.value.benchmark, null)
+detail.selectBenchmark('HSI')
+requests[5].finish()
+await setImmediate()
+assert.equal(detail.performance.value.benchmark.code, 'HSI')
+detail.selectBenchmark('')
+requests[6].finish()
+await setImmediate()
+detail.onDossierLoaded({ code: fund.code, market_linkage: { default_perf_benchmark: '000300' } })
+assert.equal(detail.selectedBenchmark.value, '')
+
+console.log('Curve chart: sizing, input, gaps, readout, benchmark and range switching passed')

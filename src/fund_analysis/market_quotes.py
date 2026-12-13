@@ -879,13 +879,35 @@ def parse_backup_quote(symbol: str, text: str) -> MarketQuote:
 
 
 def _quote_trade_day(symbol: str, quoted: datetime) -> date:
-    day = quoted.date()
-    if symbol == "AU9999":
-        if quoted.time() >= time(20):
-            return get_next_trading_day(CALENDAR_CN_STOCK, day)
-        if quoted.time() < time(2, 30):
-            return get_next_trading_day(CALENDAR_CN_STOCK, day - timedelta(days=1))
-    return day
+    if symbol != "AU9999":
+        return quoted.date()
+    local = quoted.astimezone(ZoneInfo("Asia/Shanghai"))
+    day = local.date()
+    clock = local.time()
+    # SGE 夜盘 20:00-02:30（预留至 03:00 覆盖 02:30:xx 收盘撮合推送）归属下一交易日。
+    if clock >= time(20):
+        anchor_day = day
+        has_night = (
+            _calendar_open(CALENDAR_CN_STOCK, anchor_day) is True
+            and (
+                _calendar_open(CALENDAR_CN_STOCK, anchor_day + timedelta(days=1)) is True
+                or (anchor_day + timedelta(days=1)).weekday() >= 5
+            )
+        )
+    elif clock < time(3, 0):
+        anchor_day = day - timedelta(days=1)
+        has_night = (
+            _calendar_open(CALENDAR_CN_STOCK, anchor_day) is True
+            and (_calendar_open(CALENDAR_CN_STOCK, day) is True or day.weekday() == 5)
+        )
+    else:
+        return day
+    if not has_night:
+        return day
+    try:
+        return get_next_trading_day(CALENDAR_CN_STOCK, anchor_day)
+    except ValueError:
+        return day
 
 
 def _number(value: Any, field: str) -> float:
@@ -1138,6 +1160,21 @@ def _stale_reason(
             trade_date = str(row.get("trade_date") or "").strip()[:10]
             if not trade_date or trade_date < expected.isoformat():
                 return f"报价日早于最近交易日 {expected.isoformat()}"
+            # 日盘 15:30 收盘后校验快照时刻，防止前一夜盘或早盘旧快照洗白成日盘收盘价；
+            # 若已收到归属下一交易日的夜盘报价（trade_date > expected），直接放行。
+            if session_status == "closed" and trade_date == expected.isoformat():
+                quoted_at = _datetime_or_none(row.get("quoted_at"))
+                quoted_local = (
+                    quoted_at.astimezone(ZoneInfo("Asia/Shanghai"))
+                    if quoted_at is not None
+                    else None
+                )
+                if (
+                    quoted_local is None
+                    or quoted_local.date() < expected
+                    or (quoted_local.date() == expected and quoted_local.time() < time(15, 15))
+                ):
+                    return "收盘报价尚未更新"
             return None
         if spec.symbol in CN_EQUITY_SYMBOLS:
             calendar = CALENDAR_CN_STOCK
@@ -1212,19 +1249,10 @@ def build_market_quotes_payload(
         row = rows.get(symbol)
         session_status, session_label = market_session(symbol, current)
         failure = failures.get(symbol)
-        stale_msg: str | None = None
-        if row is None:
-            status = "failed" if failure else "missing"
-            if not recent_attempt:
-                refresh_eligible = True
-        else:
-            status = "failed" if failure else "fresh"
-            if not failure:
-                stale_msg = _stale_reason(spec, row, session_status, current)
-                if stale_msg is not None:
-                    status = "stale"
-                    if not recent_attempt:
-                        refresh_eligible = True
+        stale_msg = _stale_reason(spec, row, session_status, current) if row is not None else None
+        snapshot_status = "missing" if row is None else "stale" if stale_msg else "fresh"
+        if snapshot_status != "fresh" and not recent_attempt:
+            refresh_eligible = True
         items.append(
             {
                 "symbol": symbol,
@@ -1245,7 +1273,8 @@ def build_market_quotes_payload(
                 "source": row.get("source") if row else None,
                 "source_url": row.get("source_url") if row else None,
                 "fetched_at": row.get("fetched_at") if row else None,
-                "status": status,
+                "status": "failed" if failure else snapshot_status,
+                "snapshot_status": snapshot_status,
                 "session_status": session_status,
                 "session_label": session_label,
                 "session_reason": (

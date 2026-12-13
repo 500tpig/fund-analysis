@@ -25,7 +25,9 @@ import FundDossierSection from '@/components/FundDossierSection.vue'
 import Button from '@/components/ui/Button.vue'
 import { sourceDisplayName } from '@/shared/dataStatus'
 import {
+  formatBeijingDateTime,
   formatDateTime,
+  quoteSnapshotLabel,
   formatMoney,
   formatMonthDay,
   formatNav,
@@ -43,6 +45,7 @@ import {
   rowEstimateView,
   rowValuationView,
 } from '@/shared/todayProfit'
+import { intradaySessionType } from '@/shared/tradingSession'
 import { chartColors } from '@/theme'
 
 const props = defineProps<{
@@ -76,7 +79,8 @@ const selectedBenchmark = ref<SelectedBenchmarkCode>('')
 const performance = ref<FundPerformanceResponse | null>(null)
 const intradayCurve = ref<IntradayCurveResponse | null>(null)
 const performanceLoading = ref(false)
-const performanceRefreshing = ref(false)
+let pendingPerformance: { range: FundPerformanceResponse['range']; benchmark: SelectedBenchmarkCode } | null = null
+let benchmarkChosen = false
 const intradayLoading = ref(false)
 const performanceError = ref<string | null>(null)
 const intradayError = ref<string | null>(null)
@@ -131,7 +135,7 @@ const intradaySeries = computed(() => {
   if (!intradayCurve.value?.points.length) return []
   return [
     {
-      name: '分时估算',
+      name: '分时估值',
       sourceLabel: sourceDisplayName(intradayCurve.value.source, true),
       color: chartColors.fund,
       points: intradayCurve.value.points.map((point) => ({
@@ -208,7 +212,7 @@ const detailChangeTitle = computed(() => {
   if (view.bucket === 'updated_pending') return '官方测算 · 待核对'
   if (view.bucket === 'estimate') return '今日预估'
   if (props.displaySession?.mode === 'latest_official' && props.displaySession.date) {
-    return `${formatMonthDay(props.displaySession.date)} 收益`
+    return `${formatMonthDay(props.displaySession.date)} ${view.isEstimatedAmount ? '测算收益' : '收益'}`
   }
   return '今日变动'
 })
@@ -217,48 +221,33 @@ const estimateView = computed(() => (
   props.fund ? rowEstimateView(props.fund) : null
 ))
 
-async function loadPerformance(): Promise<void> {
+async function loadPerformance(
+  range = performanceRange.value,
+  benchmark = selectedBenchmark.value,
+): Promise<void> {
   const code = props.fund?.code
   if (!code) return
-  const range = performanceRange.value
-  const benchmark = selectedBenchmark.value
   const key = `${code}:${range}:${benchmark}`
-  const cached = performanceCache.get(key)
-  if (cached) {
-    performance.value = cached
-    performanceError.value = null
-    return
-  }
-  const hasChart = performance.value !== null
-  if (hasChart) performanceRefreshing.value = true
-  else performanceLoading.value = true
+  // 加载期间沿用已展示的区间、图例和曲线。即使切回缓存，也要让此前的请求失效。
+  const request = { range, benchmark }
+  pendingPerformance = request
+  performanceLoading.value = true
   performanceError.value = null
   try {
-    const payload = await fetchFundPerformance(code, range, benchmark)
-    performanceCache.set(key, payload)
-    if (
-      props.fund?.code === code
-      && performanceRange.value === range
-      && selectedBenchmark.value === benchmark
-    ) {
-      performance.value = payload
-    }
+    const payload = performanceCache.get(key) ?? await fetchFundPerformance(code, range, benchmark)
+    if (pendingPerformance !== request || props.fund?.code !== code) return
+    if (!benchmark || payload.benchmark) performanceCache.set(key, payload)
+    performance.value = payload
+    performanceRange.value = range
+    selectedBenchmark.value = benchmark
   } catch (caught) {
-    if (
-      props.fund?.code === code
-      && performanceRange.value === range
-      && selectedBenchmark.value === benchmark
-    ) {
+    if (pendingPerformance === request) {
       performanceError.value = caught instanceof Error ? caught.message : '加载历史业绩失败'
     }
   } finally {
-    if (
-      props.fund?.code === code
-      && performanceRange.value === range
-      && selectedBenchmark.value === benchmark
-    ) {
+    if (pendingPerformance === request) {
+      pendingPerformance = null
       performanceLoading.value = false
-      performanceRefreshing.value = false
     }
   }
 }
@@ -329,22 +318,16 @@ const performanceRelativeSummary = computed(() => {
   const perf = performance.value
   const linkage = props.fund?.market_linkage
   if (!perf?.benchmark || perf.benchmark.code !== selectedBenchmark.value) return null
-  const benchmarkByDate = new Map(perf.benchmark.points.map((point) => [point.date, point.raw_value]))
-  const commonPoints = perf.points.filter((point) => benchmarkByDate.has(point.date))
-  if (commonPoints.length < 2) return null
-  const first = commonPoints[0]!
-  const last = commonPoints[commonPoints.length - 1]!
-  const bmStart = benchmarkByDate.get(first.date)
-  const bmEnd = benchmarkByDate.get(last.date)
-  if (first.raw_value <= 0 || bmStart == null || bmStart <= 0 || bmEnd == null) return null
-  const fundReturn = (last.raw_value / first.raw_value - 1) * 100
-  const bmReturn = (bmEnd / bmStart - 1) * 100
+  // 接口已按共同首尾日归一，文字和图例直接复用相同的期末读数。
+  const fundReturn = perf.points[perf.points.length - 1]?.return_pct
+  const bmReturn = perf.benchmark.points[perf.benchmark.points.length - 1]?.return_pct
+  if (fundReturn == null || bmReturn == null) return null
   const isDefaultMatched = perf.benchmark.code === linkage?.default_perf_benchmark
   const eligible = Boolean(linkage?.excess_return_eligible && isDefaultMatched)
   const diff = eligible ? Number((fundReturn - bmReturn).toFixed(2)) : null
   return {
-    startDate: first.date,
-    endDate: last.date,
+    startDate: perf.start_date,
+    endDate: perf.end_date,
     fundReturn,
     bmReturn,
     bmName: perf.benchmark.name,
@@ -389,7 +372,8 @@ function resetDetail(): void {
   intradayError.value = null
   officialProfitError.value = null
   performanceLoading.value = false
-  performanceRefreshing.value = false
+  pendingPerformance = null
+  benchmarkChosen = false
   intradayLoading.value = false
   officialProfitLoading.value = false
 }
@@ -420,10 +404,14 @@ function openDetail(row: HoldingRow): void {
 function onDossierLoaded(dossier: FundDossierResponse): void {
   if (props.fund?.code !== dossier.code) return
   loadedDossier.value = dossier
-  if (!selectedBenchmark.value && dossier.market_linkage?.default_perf_benchmark) {
+  if (!benchmarkChosen && !selectedBenchmark.value && dossier.market_linkage?.default_perf_benchmark) {
     const bm = dossier.market_linkage.default_perf_benchmark
     if (PERFORMANCE_BENCHMARKS.some((item) => item.code === bm)) {
-      selectedBenchmark.value = bm as SelectedBenchmarkCode
+      if (activeCurveTab.value === 'performance' || performance.value || pendingPerformance) {
+        void loadPerformance(pendingPerformance?.range, bm as SelectedBenchmarkCode)
+      } else {
+        selectedBenchmark.value = bm as SelectedBenchmarkCode
+      }
     }
   }
 }
@@ -461,16 +449,16 @@ function openCheck() {
 }
 
 function selectPerformanceRange(range: FundPerformanceResponse['range']): void {
-  if (performanceRange.value === range) return
-  performanceRange.value = range
-  void loadPerformance()
+  if ((pendingPerformance?.range ?? performanceRange.value) === range) return
+  void loadPerformance(range, pendingPerformance?.benchmark)
 }
 
 function selectBenchmark(code: string): void {
   const next = code as SelectedBenchmarkCode
-  if (selectedBenchmark.value === next) return
-  selectedBenchmark.value = next
-  void loadPerformance()
+  benchmarkChosen = true
+  if (pendingPerformance?.benchmark === next) return
+  if (!pendingPerformance && selectedBenchmark.value === next && (!next || performance.value?.benchmark)) return
+  void loadPerformance(pendingPerformance?.range, next)
 }
 
 function selectCurveTab(value: string): void {
@@ -622,7 +610,7 @@ function selectCurveTab(value: string): void {
       </Button>
     </div>
     <div
-      v-if="fund.holding_profit_conflict"
+      v-if="checking && fund.holding_profit_conflict"
       class="alert-banner alert-banner--warn"
     >
       <AlertTriangle
@@ -631,17 +619,6 @@ function selectCurveTab(value: string): void {
       />
       <span>持有收益按记录成本测算，持有收益率来自导入值，两者口径不一致，未改成本。</span>
     </div>
-    <div
-      v-if="fund.estimated_warning && detailTab !== '基金档案'"
-      class="alert-banner alert-banner--warn"
-    >
-      <AlertTriangle
-        class="h-4 w-4 shrink-0"
-        :stroke-width="1.75"
-      />
-      <span>{{ fund.estimated_warning }}</span>
-    </div>
-
     <section
       v-if="fund.is_fund_asset && detailTab === '走势概览'"
       class="fund-detail-panel__curve-scope flex flex-col gap-4"
@@ -653,7 +630,7 @@ function selectCurveTab(value: string): void {
             :class="['segmented-item', activeCurveTab === 'intraday' ? 'segmented-item--active' : '']"
             @click="selectCurveTab('intraday')"
           >
-            盘中分时
+            分时估值
           </button>
           <button
             type="button"
@@ -664,10 +641,16 @@ function selectCurveTab(value: string): void {
           </button>
         </div>
         <span
-          v-if="!isUnheldLookup"
+          v-if="activeCurveTab === 'intraday' && intradayCurve?.points.length"
           class="font-numeric text-[12px] text-(--text-secondary)"
         >
-          {{ estimateView?.overseas ? '海外最近估值' : '净值估算' }} {{ formatNav(estimateView?.nav) }} · 官方 {{ formatNav(fund.latest_nav) }}
+          {{ sourceDisplayName(intradayCurve.source, true) }} · {{ intradayDateLabel }}<template v-if="intradayIsLatestSession"> 回放</template>
+        </span>
+        <span
+          v-else-if="activeCurveTab === 'performance' && performance"
+          class="text-[12px] text-(--text-secondary)"
+        >
+          {{ performance.nav_basis === 'unit_nav' ? '东方财富 · 单位净值（不含分红）' : sourceDisplayName(performance.source) }} · {{ performance.start_date }} 至 {{ performance.end_date }}
         </span>
       </div>
 
@@ -711,24 +694,17 @@ function selectCurveTab(value: string): void {
             {{ intradayError }}
           </div>
           <FundCurveChart
-            v-else-if="intradaySeries.length"
+            v-else-if="intradayCurve && intradaySeries.length"
             :series="intradaySeries"
             x-mode="time"
-            session-type="raw"
+            :session-type="intradaySessionType(fund, intradayCurve.points)"
             :readout-target="mainReadoutTarget"
             @inspect="activeReadout = 'main'"
           />
           <EmptyState
             v-else
-            title="今日暂无分钟走势数据"
+            title="暂无分时估值数据"
           />
-          <p
-            v-if="intradayCurve"
-            class="flex justify-between gap-4 text-[12px] text-(--text-secondary)"
-          >
-            <span>{{ intradayDateLabel }} 分时走势<template v-if="intradayIsLatestSession">（最近交易日）</template></span>
-            <span>分时曲线来源：{{ sourceDisplayName(intradayCurve.source, true) }}</span>
-          </p>
         </div>
 
         <div
@@ -736,7 +712,7 @@ function selectCurveTab(value: string): void {
           class="space-y-3"
         >
           <div
-            v-if="performanceLoading"
+            v-if="performanceLoading && !performance"
             class="skeleton skeleton--block loading-state [--skeleton-min-height:14rem]"
             role="status"
           >
@@ -754,7 +730,7 @@ function selectCurveTab(value: string): void {
             x-mode="date"
             :benchmark-options="PERFORMANCE_BENCHMARK_OPTIONS"
             :benchmark-code="selectedBenchmark"
-            :refreshing="performanceRefreshing"
+            :refreshing="performanceLoading"
             :readout-target="mainReadoutTarget"
             @inspect="activeReadout = 'main'"
             @update:benchmark-code="selectBenchmark"
@@ -766,6 +742,7 @@ function selectCurveTab(value: string): void {
                   :key="item.value"
                   type="button"
                   class="text-filter ui-press"
+                  :aria-pressed="performanceRange === item.value"
                   :class="performanceRange === item.value ? 'is-active' : ''"
                   @click="selectPerformanceRange(item.value)"
                 >
@@ -778,13 +755,6 @@ function selectCurveTab(value: string): void {
             v-else
             title="暂无历史业绩数据"
           />
-          <p
-            v-if="performance"
-            class="flex justify-between gap-4 text-[12px] text-(--text-secondary)"
-          >
-            <span>{{ formatMonthDay(performance.start_date) }} 至 {{ formatMonthDay(performance.end_date) }}</span>
-            <span>{{ sourceDisplayName(performance.source) }}</span>
-          </p>
           <div
             v-if="performanceRelativeSummary"
             class="linkage-relative-bar"
@@ -836,7 +806,7 @@ function selectCurveTab(value: string): void {
         <span class="detail-linkage-section__badge">
           {{
             effectiveLinkage.status === 'linked'
-              ? '已核验实时关联'
+              ? '已核验关联基准'
               : effectiveLinkage.status === 'eod_only'
                 ? '仅日终收盘（非盘中）'
                 : '实时指数未知'
@@ -868,15 +838,18 @@ function selectCurveTab(value: string): void {
               <span class="detail-linkage-item__price">{{ formatLinkagePrice(comp.last_price, comp.decimals) }}</span>
               <span
                 class="detail-linkage-item__pct"
-                :class="valueStateClass(comp.status === 'missing' ? 'muted' : signedState(comp.change_pct))"
+                :class="valueStateClass(comp.status !== 'fresh' ? 'muted' : signedState(comp.change_pct))"
               >{{ formatPercent(comp.change_pct) }}</span>
             </div>
           </div>
           <div class="detail-linkage-item__meta font-numeric">
-            <span>{{ comp.date_alignment.label }}</span>
+            <span v-if="comp.date_alignment.relation === 'market_ahead' && comp.quote_cadence !== 'eod'">
+              交易日 {{ formatMonthDay(comp.trade_date) }} · 基金最新净值 {{ formatMonthDay(comp.date_alignment.fund_nav_date) }}
+            </span>
+            <span v-else>{{ comp.date_alignment.label }}</span>
             <span>
               {{ comp.session_label }}
-              <template v-if="comp.quote_cadence !== 'eod' && comp.quoted_at"> · {{ formatDateTime(comp.quoted_at, '—') }}</template>
+              <template v-if="comp.quote_cadence !== 'eod' && comp.quoted_at"> · 北京时间 {{ formatBeijingDateTime(comp.quoted_at, '—') }}</template>
               · {{ sourceDisplayName(comp.source, true) }}
             </span>
           </div>
@@ -887,7 +860,7 @@ function selectCurveTab(value: string): void {
             v-if="comp.warning"
             class="detail-linkage-item__warn"
           >
-            {{ comp.warning }}
+            {{ quoteSnapshotLabel(comp) }} · {{ comp.warning }}
           </p>
         </article>
       </div>
@@ -917,33 +890,33 @@ function selectCurveTab(value: string): void {
               <span class="detail-linkage-fx__label">09:15 中间价</span>
               <span class="detail-linkage-fx__val">
                 {{ formatLinkagePrice(fx.parity.last_price, fx.parity.decimals) }}
-                <em :class="valueStateClass(fx.parity.status === 'missing' ? 'muted' : signedState(fx.parity.change_pct))">
+                <em :class="valueStateClass(fx.parity.status !== 'fresh' ? 'muted' : signedState(fx.parity.change_pct))">
                   {{ formatPercent(fx.parity.change_pct) }}
                 </em>
               </span>
               <span class="detail-linkage-fx__time">
-                {{ fx.parity.quoted_at ? formatDateTime(fx.parity.quoted_at, '—') : '未记录' }} · {{ sourceDisplayName(fx.parity.source, true) }}
+                {{ fx.parity.quoted_at ? formatBeijingDateTime(fx.parity.quoted_at, '—') : '未记录' }} · {{ sourceDisplayName(fx.parity.source, true) }}
               </span>
               <span
                 v-if="fx.parity.warning"
                 class="detail-linkage-item__warn"
-              >{{ fx.parity.warning }}</span>
+              >{{ quoteSnapshotLabel(fx.parity) }} · {{ fx.parity.warning }}</span>
             </div>
             <div class="detail-linkage-fx__cell">
               <span class="detail-linkage-fx__label">离岸参考</span>
               <span class="detail-linkage-fx__val">
                 {{ formatLinkagePrice(fx.spot.last_price, fx.spot.decimals) }}
-                <em :class="valueStateClass(fx.spot.status === 'missing' ? 'muted' : signedState(fx.spot.change_pct))">
+                <em :class="valueStateClass(fx.spot.status !== 'fresh' ? 'muted' : signedState(fx.spot.change_pct))">
                   {{ formatPercent(fx.spot.change_pct) }}
                 </em>
               </span>
               <span class="detail-linkage-fx__time">
-                {{ fx.spot.quoted_at ? formatDateTime(fx.spot.quoted_at, '—') : '未记录' }} · {{ sourceDisplayName(fx.spot.source, true) }}
+                {{ fx.spot.quoted_at ? formatBeijingDateTime(fx.spot.quoted_at, '—') : '未记录' }} · {{ sourceDisplayName(fx.spot.source, true) }}
               </span>
               <span
                 v-if="fx.spot.warning"
                 class="detail-linkage-item__warn"
-              >{{ fx.spot.warning }}</span>
+              >{{ quoteSnapshotLabel(fx.spot) }} · {{ fx.spot.warning }}</span>
             </div>
           </div>
           <p class="detail-linkage-item__note">
@@ -963,6 +936,40 @@ function selectCurveTab(value: string): void {
       @open-fund="emit('open-fund', $event)"
       @dossier-loaded="onDossierLoaded"
     />
+
+    <section
+      v-if="checking && fund.is_fund_asset"
+      class="profit-section"
+    >
+      <h3 class="profit-section__title">
+        按收益归属日核对
+      </h3>
+      <div class="profit-section__row">
+        <span class="profit-section__date">今日 {{ todayDate }}</span>
+        <span class="profit-section__amount">{{ signedMoney(fund.today_profit.amount) }}</span>
+      </div>
+      <p class="profit-section__empty">
+        {{ fund.today_profit.source === 'eastmoney_lsjz_confirmed_basis' && fund.today_profit.amount != null
+          ? '官方净值已核对'
+          : measurementReasons(fund.today_profit).join('、') || kindLabel(fund.today_profit.kind, fund.today_profit.included) }}
+      </p>
+      <div
+        v-if="fund.nav_tracking?.latest && fund.nav_tracking.status === 'ready' && fund.nav_tracking.latest.nav_date !== todayDate"
+        class="profit-section__row"
+      >
+        <span class="profit-section__date">最近核对 {{ fund.nav_tracking.latest.nav_date }}</span>
+        <span class="profit-section__amount">{{ signedMoney(Number(fund.nav_tracking.latest.daily_profit)) }}</span>
+      </div>
+      <template v-if="fund.imported_daily_profit">
+        <div class="profit-section__row">
+          <span class="profit-section__date">导入 {{ fund.imported_daily_profit.return_date || '日期未记录' }}</span>
+          <span class="profit-section__amount">{{ signedMoney(fund.imported_daily_profit.amount) }}</span>
+        </div>
+        <p class="profit-section__empty">
+          {{ fund.imported_daily_profit.source || '来源未记录' }} · 不计入今日收益
+        </p>
+      </template>
+    </section>
 
     <section
       v-if="checking && fund.nav_tracking"
@@ -1011,15 +1018,11 @@ function selectCurveTab(value: string): void {
           >{{ formatPercent(fund.daily_return_pct) }}</span>
         </div>
         <div class="compare-sheet__row">
-          <span class="compare-sheet__label">官方情景</span>
+          <span class="compare-sheet__label">当日官方情景</span>
           <span
             class="compare-sheet__value"
             :class="valueStateClass(fund.official_scenario?.amount == null || fund.official_scenario.amount === 0 ? 'muted' : fund.official_scenario.amount > 0 ? 'rise' : 'fall')"
           >{{ signedMoney(fund.official_scenario?.amount ?? null) }}</span>
-        </div>
-        <div class="compare-sheet__row">
-          <span class="compare-sheet__label">{{ fund.imported_daily_profit?.dated ? `${fund.imported_daily_profit.return_date} 收益` : '导入收益' }}</span>
-          <span class="compare-sheet__value">{{ fund.imported_daily_profit ? signedMoney(fund.imported_daily_profit.amount) : '—' }}</span>
         </div>
         <div class="compare-sheet__row">
           <span class="compare-sheet__label">净值所属日</span>
@@ -1091,27 +1094,14 @@ function selectCurveTab(value: string): void {
           <span class="compare-sheet__label">数据来源</span>
           <span class="compare-sheet__value">{{ sourceDisplayName(estimateView?.source, true) }}</span>
         </div>
+        <p
+          v-if="fund.estimated_warning"
+          class="col-span-full text-[12px] leading-5 text-(--status-warning)"
+        >
+          {{ fund.estimated_warning }}
+        </p>
       </div>
     </section>
-    <p
-      v-if="checking && fund.imported_daily_profit"
-      class="text-[12px] text-(--text-secondary)"
-    >
-      {{ fund.imported_daily_profit.label }}：{{ signedMoney(fund.imported_daily_profit.amount) }}，不计入今日收益。
-    </p>
-    <p
-      v-if="checking"
-      class="text-[12px] text-(--text-secondary)"
-    >
-      可核对收益：{{ signedMoney(fund.today_profit.amount) }} · {{ kindLabel(fund.today_profit.kind, fund.today_profit.included) }}
-    </p>
-    <p
-      v-if="checking && measurementReasons(fund.today_profit).length"
-      class="text-[12px] text-(--text-secondary)"
-    >
-      {{ kindLabel(fund.today_profit.kind, fund.today_profit.included) }}：{{ measurementReasons(fund.today_profit).join('；') }}
-    </p>
-
     <section
       v-if="checking && fund.is_fund_asset"
       class="profit-section"
@@ -1378,9 +1368,14 @@ function selectCurveTab(value: string): void {
   font-weight: 500;
 }
 
-.detail-tabs > button[aria-pressed="true"] {
+.detail-tabs > button[aria-pressed="true"],
+.text-filter[aria-pressed="true"] {
   color: var(--text-primary);
   box-shadow: inset 0 -2px var(--brand-accent);
+}
+
+.text-filter[aria-pressed="false"]:hover {
+  background: transparent;
 }
 
 .curve-options {

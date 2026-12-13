@@ -33,7 +33,8 @@ function toggleMenu(): void {
 }
 
 function selectCode(code: string): void {
-  if (code !== props.modelValue) emit('update:modelValue', code)
+  // 再选当前项可撤回未完成的切换，或重取缺失的基准。
+  emit('update:modelValue', code)
   closeMenu()
   triggerRef.value?.focus()
 }

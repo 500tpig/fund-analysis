@@ -214,10 +214,16 @@ class MarketQuoteProviderTest(unittest.TestCase):
         self.assertEqual(ndx.quoted_at, "2026-10-22T12:38:24-04:00")
 
     def test_gold_night_session_uses_next_trading_day_for_both_sources(self) -> None:
+        from fund_analysis.market_quotes import _quote_trade_day
+
         for timestamp, trade_day in (
             ("2026-09-03T20:00:05+08:00", "2026-09-04"),
             ("2026-09-04T20:00:05+08:00", "2026-09-07"),
             ("2026-09-05T00:10:00+08:00", "2026-09-07"),
+            # 夜盘 02:30 收盘瞬间的撮合推送延迟仍归属下一交易日，不落成周六非交易日。
+            ("2026-09-05T02:30:05+08:00", "2026-09-07"),
+            # 节假日前夕（2026-09-30 晚无夜盘）不乱推进到下一交易日。
+            ("2026-09-30T20:05:00+08:00", "2026-09-30"),
         ):
             with self.subTest(timestamp=timestamp):
                 data = dict(VERIFIED_EASTMONEY_PAYLOADS["118.AU9999"]["data"]["diff"][0])
@@ -232,6 +238,11 @@ class MarketQuoteProviderTest(unittest.TestCase):
                 )
                 self.assertEqual((quote.quoted_at, quote.trade_date), (timestamp, trade_day))
                 self.assertEqual((backup.quoted_at, backup.trade_date), (timestamp, trade_day))
+        # 跨年日历边界（2026-12-31 晚下一交易日在 2027 日历未覆盖时）安全退回自然日不崩溃。
+        self.assertEqual(
+            _quote_trade_day("AU9999", datetime.fromisoformat("2026-12-31T20:05:00+08:00")).isoformat(),
+            "2026-12-31",
+        )
 
     def test_rejects_wrong_upstream_symbol(self) -> None:
         provider = EastmoneyMarketQuoteProvider(
@@ -327,9 +338,29 @@ class MarketQuotePayloadTest(unittest.TestCase):
         gold = next(item for item in payload["items"] if item["symbol"] == "AU9999")
 
         self.assertEqual(gold["status"], "failed")
+        self.assertEqual(gold["snapshot_status"], "fresh")
         self.assertEqual(gold["last_price"], 972.3)
         self.assertEqual(gold["warning"], "upstream timeout")
         self.assertFalse(payload["refresh_eligible"])
+
+    @mock.patch("fund_analysis.market_quotes.MARKET_QUOTE_ORDER", ("AU9999",))
+    def test_failed_request_only_backfills_stale_or_missing_snapshot_after_cooldown(self):
+        now = datetime.fromisoformat("2026-12-13T12:00:00+08:00")
+        gold = {"symbol": "AU9999", "trade_date": "2026-12-14", "last_price": 796.0,
+                "change_pct": 0.76, "quoted_at": "2026-12-11T23:42:00+08:00"}
+        run = {"job_type": "market_quote", "evidence": {"failures": {"AU9999": "timeout"}}}
+        for snapshot, expected in ((gold, "fresh"), ({**gold, "trade_date": "2026-12-09"}, "stale"),
+                                   (None, "missing")):
+            for recent in (True, False):
+                with self.subTest(snapshot=expected, recent=recent):
+                    run["completed_at"] = "2026-12-13T11:59:00+08:00" if recent else "2026-12-13T11:50:00+08:00"
+                    data = build_market_quotes_payload([snapshot] if snapshot else [], [run], now=now)
+                    item = data["items"][0]
+                    self.assertEqual((item["status"], item["snapshot_status"]), ("failed", expected))
+                    self.assertEqual(item["warning"], "timeout")
+                    self.assertEqual(data["refresh_eligible"], not recent and expected != "fresh")
+                    for field in ("last_price", "change_pct", "quoted_at"):
+                        self.assertEqual(item[field], snapshot[field] if snapshot else None)
 
     def test_missing_quotes_are_refresh_eligible_until_a_recent_attempt(self) -> None:
         now = datetime(2026, 9, 4, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
@@ -976,6 +1007,29 @@ class Stage12AdditionalQuotesTest(unittest.TestCase):
             now=datetime(2026, 12, 2, 11, 45, tzinfo=shanghai),
         )
         self.assertEqual(next(i for i in same_day["items"] if i["symbol"] == "AU9999")["status"], "fresh")
+
+        # 15:30 日盘收盘后，前一夜盘或早盘旧快照不得洗白为新鲜收盘价；日盘尾盘及已进入下一交易日的夜盘报价保持新鲜。
+        stale_night_after_close = build_market_quotes_payload(
+            [{"symbol": "AU9999", "trade_date": "2026-12-02", "quoted_at": "2026-12-01T21:00:00+08:00", "last_price": 905.0}],
+            [],
+            now=datetime(2026, 12, 2, 16, 0, tzinfo=shanghai),
+        )
+        gold_stale_close = next(i for i in stale_night_after_close["items"] if i["symbol"] == "AU9999")
+        self.assertEqual((gold_stale_close["status"], gold_stale_close["warning"]), ("stale", "收盘报价尚未更新"))
+
+        fresh_day_close = build_market_quotes_payload(
+            [{"symbol": "AU9999", "trade_date": "2026-12-02", "quoted_at": "2026-12-02T15:30:00+08:00", "last_price": 906.0}],
+            [],
+            now=datetime(2026, 12, 2, 16, 0, tzinfo=shanghai),
+        )
+        self.assertEqual(next(i for i in fresh_day_close["items"] if i["symbol"] == "AU9999")["status"], "fresh")
+
+        fresh_friday_night_on_sat = build_market_quotes_payload(
+            [{"symbol": "AU9999", "trade_date": "2026-12-07", "quoted_at": "2026-12-05T02:29:50+08:00", "last_price": 908.0}],
+            [],
+            now=datetime(2026, 12, 5, 10, 0, tzinfo=shanghai),
+        )
+        self.assertEqual(next(i for i in fresh_friday_night_on_sat["items"] if i["symbol"] == "AU9999")["status"], "fresh")
 
         future = build_market_quotes_payload([], [], now=datetime(2027, 1, 4, 14, 30, tzinfo=shanghai))
         ndx_future = next(i for i in future["items"] if i["symbol"] == "NDX")

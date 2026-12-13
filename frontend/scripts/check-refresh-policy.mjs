@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { setImmediate } from 'node:timers/promises'
 import { createContext, runInContext } from 'node:vm'
 import ts from 'typescript'
+import { formatBeijingDateTime, quoteSnapshotLabel } from '../src/shared/formatters.ts'
 
 import {
   CHECK_TICK_MS,
@@ -99,21 +100,37 @@ assert.deepEqual(diffSourceUpdates(overseasBefore, overseasAfter), { estimates: 
 
 // 首次进入页面与重新进入页面时的补拉与 3 分钟冷却。
 const closedMarket = { sessions: ['closed', 'closed', 'closed'] }
-// 1. 服务端无历史运行记录：允许补拉
-assert.equal(shouldInitialBackfill({ monitor: monitor(closedMarket), now: NOW, lastAttemptAt: null, failures: 0 }), true)
-// 2. 服务端在 4 分钟前运行过刷新（超过 3 分钟冷却）：允许补拉
-assert.equal(shouldInitialBackfill({ monitor: monitor({ ...closedMarket, lastRun: minutesAgo(4) }), now: NOW, lastAttemptAt: null, failures: 0 }), true)
-// 3. 服务端在 1 分钟前刚运行过刷新（处于 3 分钟冷却内）：不补拉
-assert.equal(shouldInitialBackfill({ monitor: monitor({ ...closedMarket, lastRun: minutesAgo(1) }), now: NOW, lastAttemptAt: null, failures: 0 }), false)
-// 4. 重新进入页面（模拟路由切换后再次触发初次加载判断）：若在 3 分钟内冷却生效，不重复补拉
-assert.equal(shouldInitialBackfill({ monitor: monitor({ ...closedMarket, lastRun: minutesAgo(2) }), now: NOW, lastAttemptAt: NOW - 120_000, failures: 0 }), false)
-// 5. 连续失败达到上限后暂停补拉
-assert.equal(shouldInitialBackfill({ monitor: monitor(closedMarket), now: NOW, lastAttemptAt: null, failures: MAX_AUTO_FAILURES }), false)
+const initial = (options, failures = 0, lastAttemptAt = null) => shouldInitialBackfill({
+  monitor: monitor({ ...closedMarket, ...options }), now: NOW, lastAttemptAt, failures,
+})
+// 无运行记录或冷却结束都不能单独成为全休补拉的理由。
+assert.equal(initial({}), false)
+assert.equal(initial({ lastRun: minutesAgo(4) }), false)
+for (const need of [
+  { sessions: ['closed', 'closed', 'trading'] },
+  { window: true },
+  { eligible: true },
+  { quoteEligible: true },
+]) {
+  assert.equal(initial(need), true)
+  assert.equal(initial({ ...need, lastRun: minutesAgo(4) }), true)
+  assert.equal(initial({ ...need, lastRun: minutesAgo(1) }), false)
+  assert.equal(initial(need, 0, NOW - 120_000), false)
+  assert.equal(initial({ ...need, lastRun: minutesAgo(4) }, 1), false)
+  assert.equal(initial(need, MAX_AUTO_FAILURES), false)
+}
+
+// 最新请求结果不覆盖报价时效，历史时点来自报价本身。
+assert.equal(quoteSnapshotLabel({ status: 'failed', snapshot_status: 'fresh' }), '刷新失败 · 上次报价')
+assert.equal(quoteSnapshotLabel({ status: 'failed', snapshot_status: 'stale' }), '刷新失败 · 报价已过期')
+assert.equal(quoteSnapshotLabel({ status: 'failed', snapshot_status: 'missing' }), '刷新失败 · 暂无报价')
+assert.equal(quoteSnapshotLabel({ status: 'stale', snapshot_status: 'stale' }), '报价已过期')
+assert.equal(formatBeijingDateTime('2026-12-11T16:09:00-05:00'), '12-12 05:09')
 
 // 执行组件中的真实恢复路径，避免只测策略函数而漏掉调用顺序。
 const view = readFileSync(new URL('../src/views/FundsView.vue', import.meta.url), 'utf8')
 const lifecycle = view.slice(view.indexOf('async function maybeInitialBackfill'), view.indexOf('onMounted(() =>'))
-for (const scenario of ['recent', 'old', 'hidden', 'unmounted']) {
+for (const scenario of ['recent', 'old', 'closed', 'hidden', 'unmounted']) {
   const events = []
   const context = createContext({
     pageActive: true, initialBackfillPending: true, refreshInFlight: false,
@@ -127,7 +144,7 @@ for (const scenario of ['recent', 'old', 'hidden', 'unmounted']) {
   })
   context.syncLocalState = async () => {
     events.push('sync')
-    context.funds.value = monitor({ ...closedMarket, lastRun: minutesAgo(scenario === 'recent' ? 1 : 10) })
+    context.funds.value = monitor({ ...closedMarket, eligible: scenario !== 'closed', lastRun: minutesAgo(scenario === 'recent' ? 1 : 10) })
     if (scenario === 'hidden') context.document.visibilityState = 'hidden'
     if (scenario === 'unmounted') context.pageActive = false
   }

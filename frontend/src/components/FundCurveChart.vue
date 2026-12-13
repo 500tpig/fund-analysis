@@ -306,9 +306,7 @@ function formatTooltipTime(value: string): string {
 
 function seriesDisplayLabel(item: { name: string; sourceLabel?: string }, timeStr: string): string {
   if (props.xMode === 'time') {
-    const source = item.sourceLabel || (item.name.includes('分时') ? item.name : `${item.name}`)
-    const prefix = source.endsWith('分时') ? source : `${source}分时`
-    return `${prefix} · ${formatX(timeStr)}`
+    return `${item.sourceLabel || item.name} · ${formatX(timeStr)}`
   }
   return item.name
 }
@@ -453,7 +451,7 @@ const benchmarkLine = computed(() => {
               v-if="item.last.nav != null"
               class="curve-chart__readout-nav font-numeric"
             >
-              净值 {{ item.point?.nav != null ? item.point.nav.toFixed(4) : '—' }}
+              估值 {{ item.point?.nav != null ? item.point.nav.toFixed(4) : '—' }}
             </span>
           </div>
           <div
@@ -717,7 +715,7 @@ const benchmarkLine = computed(() => {
                 v-if="item.nav != null"
                 class="font-numeric text-[12px] text-[var(--text-tertiary)]"
               >
-                净值 {{ item.nav.toFixed(4) }}
+                估值 {{ item.nav.toFixed(4) }}
               </span>
               <strong
                 class="font-numeric tooltip-value"

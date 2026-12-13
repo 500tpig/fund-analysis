@@ -127,6 +127,21 @@ class MarketLinkageTest(unittest.TestCase):
         self.assertEqual(align["relation"], "night_session_next_day")
         self.assertIn("12-02", align["label"])
 
+    def test_failed_old_quote_reaches_fund_and_strip_with_timestamp(self):
+        gold = {"symbol": "AU9999", "last_price": 796.0, "change_pct": 0.76,
+                "quoted_at": "2026-12-09T15:30:00+08:00", "trade_date": "2026-12-09"}
+        quotes = build_market_quotes_payload(
+            [gold], [{"job_type": "market_quote", "evidence": {"failures": {"AU9999": "timeout"}}}],
+            now=datetime.fromisoformat("2026-12-13T12:00:00+08:00"),
+        )
+        row = {"code": "008702", "amount": 100, "is_cash_asset": False}
+        linkage = build_row_market_linkage(row, {item["symbol"]: item for item in quotes["items"]})
+        portfolio = build_portfolio_market_linkage([row], quotes)
+        strip = next(q for q in portfolio["strip_items"] if q["symbol"] == "AU9999")
+        for item in (linkage["components"][0], strip):
+            self.assertEqual((item["status"], item["snapshot_status"]), ("failed", "stale"))
+            self.assertEqual({key: item[key] for key in gold}, gold)
+
     def test_portfolio_linkage_aggregates_19_holdings_coverage_strip_and_fx(self) -> None:
         quotes = _sample_quotes_payload()
         qmap = {item["symbol"]: item for item in quotes["items"]}

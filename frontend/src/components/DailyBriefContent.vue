@@ -9,7 +9,8 @@ import type {
   DailyBriefReport,
   RetroactiveVerification,
 } from '@/api/types'
-import DailyContributionBar, { type DailyContributionItem } from '@/components/DailyContributionBar.vue'
+import DailyContributionBar from '@/components/DailyContributionBar.vue'
+import { dailyContribution } from '@/shared/todayProfit'
 import { sourceDisplayName } from '@/shared/dataStatus'
 import {
   formatBeijingDateTime,
@@ -62,34 +63,9 @@ const pendingCount = computed(() => props.report.funds.filter(fund => fund.nav_p
 const overdueCount = computed(() => props.report.funds.filter(fund => fund.nav_period.status === 'overdue').length)
 const unknownCount = computed(() => props.report.funds.filter(fund => fund.nav_period.status === 'period_unknown').length)
 
-const briefContributionItems = computed<DailyContributionItem[]>(() => {
-  const today = props.report.today
-  const list: DailyContributionItem[] = []
-  for (const fund of props.report.funds) {
-    if (
-      fund.nav_update?.verified_profit != null
-      && fund.nav_update.verified_profit !== 0
-      && fund.nav_update.nav_date === today
-    ) {
-      list.push({
-        code: fund.code,
-        name: fund.name,
-        amount: fund.nav_update.verified_profit,
-        returnPct: fund.nav_update.return_pct ?? null,
-        isEstimated: false,
-      })
-    } else if (fund.estimate?.amount != null && fund.estimate.amount !== 0) {
-      list.push({
-        code: fund.code,
-        name: fund.name,
-        amount: fund.estimate.amount,
-        returnPct: fund.estimate.return_pct ?? null,
-        isEstimated: true,
-      })
-    }
-  }
-  return list
-})
+const briefContributionItems = computed(() => props.report.funds.flatMap(fund =>
+  dailyContribution(fund, received.value.received_count ? fund.nav_update : fund.estimate, props.report.today),
+))
 
 function hasDisclosureAttention(fund: DailyBriefFund): boolean {
   return (
@@ -294,7 +270,7 @@ function estimateFallbackText(fund: DailyBriefFund): string | null {
         v-if="briefContributionItems.length"
         class="brief-contrib-section"
       >
-        <h3>今日主要拉动与拖累</h3>
+        <h3>{{ received.received_count ? '今日已核对收益' : '今日预估' }} · 主要拉动与拖累</h3>
         <DailyContributionBar
           :items="briefContributionItems"
           mode="panel"

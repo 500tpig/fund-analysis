@@ -752,13 +752,15 @@ class FundCurveProvider:
         end_date = self._today or date.today()
         start_date = end_date - timedelta(days=self._PERIOD_DAYS[period])
         warnings: list[str] = []
+        nav_basis = "accumulated_nav"
         try:
             history = self._fetch_ping_history(normalized, start_date, end_date)
             source = "eastmoney_pingzhongdata"
         except FundDataFetchError as exc:
-            history = self._fetch_lsjz(normalized, start_date, end_date)
+            history, nav_basis, lsjz_warnings = self._fetch_lsjz(normalized, start_date, end_date)
             source = "eastmoney_lsjz"
             warnings.append(f"页面走势数据不可用，已使用官方净值表：{exc}")
+            warnings.extend(lsjz_warnings)
         if not history:
             raise FundDataFetchError(f"{normalized}: missing historical NAV data")
 
@@ -777,28 +779,29 @@ class FundCurveProvider:
                     )
                     benchmark_history = []
             if benchmark_history:
-                benchmark_payload = {
-                    "code": spec.code,
-                    "name": spec.name,
-                    "source": benchmark_source,
-                    "points": _normalized_curve(benchmark_history),
-                }
-
-        curve_start = history[0][0]
-        if benchmark_payload and benchmark_payload["points"]:
-            curve_start = max(curve_start, str(benchmark_payload["points"][0]["date"]))
-            history = [point for point in history if point[0] >= curve_start]
-            benchmark_points = [
-                (str(point["date"]), float(point["raw_value"]))
-                for point in benchmark_payload["points"]
-                if str(point["date"]) >= curve_start
-            ]
-            benchmark_payload["points"] = _normalized_curve(benchmark_points)
+                # 只对齐区间首尾。区间内各市场的休市日不补点，也不删另一条线的观测。
+                index_by_date = dict(benchmark_history)
+                common_dates = [day for day, _ in history if day in index_by_date]
+                if len(common_dates) >= 2:
+                    first, last = common_dates[0], common_dates[-1]
+                    history = [point for point in history if first <= point[0] <= last]
+                    benchmark_points = sorted(
+                        (day, value) for day, value in index_by_date.items() if first <= day <= last
+                    )
+                    benchmark_payload = {
+                        "code": spec.code,
+                        "name": spec.name,
+                        "source": benchmark_source,
+                        "points": _normalized_curve(benchmark_points),
+                    }
+                else:
+                    warnings.append(f"与{spec.name}的共同交易日不足两个，无法比较区间收益")
         return {
             "code": normalized,
             "range": period,
             "source": source,
-            "start_date": curve_start,
+            "nav_basis": nav_basis,
+            "start_date": history[0][0],
             "end_date": history[-1][0],
             "points": _normalized_curve(history),
             "benchmark": benchmark_payload,
@@ -818,8 +821,9 @@ class FundCurveProvider:
         code: str,
         start_date: date,
         end_date: date,
-    ) -> list[tuple[str, float]]:
-        points: list[tuple[str, float]] = []
+    ) -> tuple[list[tuple[str, float]], str, list[str]]:
+        ljjz_points: list[tuple[str, float]] = []
+        dwjz_points: list[tuple[str, float]] = []
         page_index = 1
         while True:
             payload = self._get_json(
@@ -845,16 +849,30 @@ class FundCurveProvider:
                 if not isinstance(row, Mapping):
                     continue
                 point_date = _normalized_date(row.get("FSRQ"))
-                value = _float_or_none(row.get("LJJZ"))
-                if value is None:
-                    value = _float_or_none(row.get("DWJZ"))
-                if point_date and value is not None:
-                    points.append((point_date, value))
+                if not point_date:
+                    continue
+                ljjz = _float_or_none(row.get("LJJZ"))
+                dwjz = _float_or_none(row.get("DWJZ"))
+                if ljjz is not None:
+                    ljjz_points.append((point_date, ljjz))
+                if dwjz is not None:
+                    dwjz_points.append((point_date, dwjz))
             total_count = int(payload.get("TotalCount") or len(rows))
             if not rows or page_index * 20 >= total_count:
                 break
             page_index += 1
-        return sorted(dict(points).items())
+        ordered_ljjz = sorted(dict(ljjz_points).items())
+        ordered_dwjz = sorted(dict(dwjz_points).items())
+        # 严禁在同一条曲线中混拼累计净值与单位净值。
+        if ordered_ljjz and (len(ordered_ljjz) >= 2 or len(ordered_dwjz) < 2):
+            lsjz_warnings: list[str] = []
+            skipped = len(ordered_dwjz) - len(ordered_ljjz)
+            if skipped > 0:
+                lsjz_warnings.append(f"官方净值表中有 {skipped} 个交易日缺少累计净值，已跳过以保持口径一致")
+            return ordered_ljjz, "accumulated_nav", lsjz_warnings
+        if ordered_dwjz:
+            return ordered_dwjz, "unit_nav", ["累计净值缺失，历史走势改用单位净值（未计入分红）"]
+        return [], "accumulated_nav", []
 
     def _fetch_ping_history(
         self,

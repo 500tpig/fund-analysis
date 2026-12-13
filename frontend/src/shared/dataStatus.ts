@@ -339,6 +339,8 @@ export function sourceDisplayName(
   short = false,
 ): string {
   if (!source) return short ? '未记录' : '实时推算'
+  if (source === 'eastmoney_pingzhongdata') return '东方财富 · 累计净值（非复权）'
+  if (source === 'eastmoney_lsjz') return '东方财富 · 累计净值（非复权）'
   if (source === 'eastmoney_lsjz_confirmed_basis') return '官方净值比例更新'
   if (source === 'cfets_parity_quote') return '中国外汇交易中心'
   if (source === 'cfets_yield_curve') return '中国货币网'

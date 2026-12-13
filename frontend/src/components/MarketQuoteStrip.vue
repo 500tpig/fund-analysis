@@ -3,13 +3,17 @@ import { computed } from 'vue'
 import { ChevronRight } from '@lucide/vue'
 
 import type {
-  MarketLinkageStripItem,
-  MarketQuoteItem,
   MarketQuotesResponse,
   PortfolioMarketLinkage,
-  ValueState,
 } from '@/api/types'
-import { formatMonthDay, formatPercent, signedState, valueStateClass } from '@/shared/formatters'
+import {
+  formatBeijingDateTime,
+  formatMonthDay,
+  formatPercent,
+  quoteSnapshotLabel,
+  signedState,
+  valueStateClass,
+} from '@/shared/formatters'
 
 interface Props {
   quotes: MarketQuotesResponse | null | undefined
@@ -23,94 +27,44 @@ const emit = defineEmits<{
   'open-drawer': []
 }>()
 
-interface DisplayStripItem {
-  symbol: string
-  name: string
-  shortName: string
-  decimals: number
-  lastPrice: number | null
-  changePct: number | null
-  tradeDate: string | null
-  status: MarketQuoteItem['status']
-  sessionStatus: MarketQuoteItem['session_status']
-  sessionLabel: string
-  warning: string | null
-  linkedCount: number
-  filterable: boolean
-  isFx: boolean
-}
-
-const stripItems = computed<DisplayStripItem[]>(() => {
-  const fromLinkage = props.linkage?.strip_items
-  if (fromLinkage?.length) {
-    return fromLinkage.map((item: MarketLinkageStripItem) => ({
-      symbol: item.symbol,
-      name: item.name,
-      shortName: item.short_name || item.name,
-      decimals: item.decimals || 2,
-      lastPrice: item.last_price,
-      changePct: item.change_pct,
-      tradeDate: item.trade_date,
-      status: item.status,
-      sessionStatus: item.session_status,
-      sessionLabel: item.session_label,
-      warning: item.warning,
-      linkedCount: item.linked_count,
-      filterable: item.filterable,
-      isFx: item.instrument_type === 'fx',
-    }))
-  }
-  const fallback = (props.quotes?.items ?? []).filter((item) => item.in_intraday_strip !== false).slice(0, 5)
-  return fallback.map((item) => ({
-    symbol: item.symbol,
-    name: item.name,
-    shortName: item.short_name || item.name,
-    decimals: item.decimals || 2,
-    lastPrice: item.last_price,
-    changePct: item.change_pct,
-    tradeDate: item.trade_date,
-    status: item.status,
-    sessionStatus: item.session_status,
-    sessionLabel: item.session_label,
-    warning: item.warning,
-    linkedCount: 0,
-    filterable: false,
-    isFx: item.instrument_type === 'fx',
-  }))
+const stripItems = computed(() => {
+  const linked = props.linkage?.strip_items
+  if (linked?.length) return linked
+  return (props.quotes?.items ?? [])
+    .filter(item => item.in_intraday_strip !== false)
+    .slice(0, 5)
+    .map(item => ({ ...item, linked_count: 0, filterable: false }))
 })
 
-function priceText(item: DisplayStripItem): string {
-  if (item.lastPrice == null) return '—'
-  return item.lastPrice.toLocaleString('zh-CN', {
-    minimumFractionDigits: item.decimals,
-    maximumFractionDigits: item.decimals,
-  })
-}
+type DisplayStripItem = (typeof stripItems.value)[number]
 
-function quoteState(item: DisplayStripItem): ValueState {
-  if (item.status === 'missing') return 'muted'
-  return signedState(item.changePct)
+function priceText(item: DisplayStripItem): string {
+  if (item.last_price == null) return '—'
+  return item.last_price.toLocaleString('zh-CN', {
+    minimumFractionDigits: item.decimals ?? 2,
+    maximumFractionDigits: item.decimals ?? 2,
+  })
 }
 
 function sessionClass(item: DisplayStripItem): string {
   if (item.status === 'failed' || item.status === 'stale' || item.status === 'missing') {
     return 'is-warning'
   }
-  if (item.sessionStatus === 'trading') return 'is-live'
+  if (item.session_status === 'trading') return 'is-live'
   return 'is-muted'
 }
 
-function statusTag(item: DisplayStripItem): string | null {
-  if (item.status === 'stale') return '延迟'
-  if (item.status === 'failed') return '失败'
-  if (item.status === 'missing') return '暂无'
-  return null
+function snapshotText(item: DisplayStripItem): string {
+  const label = quoteSnapshotLabel(item)
+  if (!label || item.snapshot_status === 'missing') return label
+  return `${label} · ${formatBeijingDateTime(item.quoted_at, '时点未知')}`
 }
 
 function itemTitle(item: DisplayStripItem): string {
-  const parts = [item.name, item.sessionLabel]
-  if (item.tradeDate) parts.push(`报价日 ${formatMonthDay(item.tradeDate)}`)
-  if (item.filterable) parts.push(`点击筛选 ${item.linkedCount} 只关联持仓`)
+  const parts = [item.name, item.session_label]
+  if (item.trade_date) parts.push(`交易日 ${formatMonthDay(item.trade_date)}`)
+  if (item.status !== 'fresh') parts.push(snapshotText(item))
+  if (item.filterable) parts.push(`点击筛选 ${item.linked_count} 只关联持仓`)
   else parts.push('点击查看全部市场与持仓关联')
   if (item.warning) parts.push(item.warning)
   return parts.join(' · ')
@@ -151,21 +105,24 @@ function onItemClick(item: DisplayStripItem): void {
             :class="sessionClass(item)"
             aria-hidden="true"
           />
-          <span class="market-quote-item__name">{{ item.shortName }}</span>
-          <span class="market-quote-item__price font-numeric desktop-only">{{ priceText(item) }}</span>
-          <span
-            v-if="item.isFx && item.lastPrice != null"
-            class="market-quote-item__price font-numeric mobile-only"
-          >{{ priceText(item) }}</span>
-          <span
-            v-if="statusTag(item)"
-            class="market-quote-item__warn"
-          >{{ statusTag(item) }}</span>
-          <span
-            v-else
-            class="market-quote-item__pct font-numeric"
-            :class="valueStateClass(quoteState(item))"
-          >{{ formatPercent(item.changePct) }}</span>
+          <span class="market-quote-item__content">
+            <span class="market-quote-item__values">
+              <span class="market-quote-item__name">{{ item.short_name || item.name }}</span>
+              <span
+                v-if="item.last_price != null"
+                class="market-quote-item__price font-numeric"
+                :class="{ 'desktop-only': item.instrument_type !== 'fx' && item.status === 'fresh' }"
+              >{{ priceText(item) }}</span>
+              <span
+                class="market-quote-item__pct font-numeric"
+                :class="valueStateClass(item.status === 'fresh' ? signedState(item.change_pct) : 'muted')"
+              >{{ formatPercent(item.change_pct) }}</span>
+            </span>
+            <span
+              v-if="item.status !== 'fresh'"
+              class="market-quote-item__warn"
+            >{{ snapshotText(item) }}</span>
+          </span>
         </button>
       </div>
     </div>
@@ -265,6 +222,18 @@ function onItemClick(item: DisplayStripItem): void {
   color: var(--text-tertiary);
 }
 
+.market-quote-item__content {
+  display: grid;
+  justify-items: start;
+  line-height: 18px;
+}
+
+.market-quote-item__values {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .market-quote-item__name {
   color: var(--text-secondary);
   font-weight: 500;
@@ -314,10 +283,6 @@ function onItemClick(item: DisplayStripItem): void {
   color: var(--text-primary);
 }
 
-.mobile-only {
-  display: none;
-}
-
 @media (max-width: 768px) {
   .market-quote-compact-strip {
     padding: 0;
@@ -336,10 +301,6 @@ function onItemClick(item: DisplayStripItem): void {
 
   .desktop-only {
     display: none;
-  }
-
-  .mobile-only {
-    display: inline;
   }
 
   .market-quote-item__price,

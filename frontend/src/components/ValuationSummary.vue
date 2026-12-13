@@ -211,10 +211,10 @@ function badgeToneClass(tone: ValuationSummaryView['badgeTone']): string {
       </p>
     </div>
 
-    <!-- 桌面端账户底盘：总资产 + 持有收益 -->
+    <!-- 桌面端账户底盘：持仓合计 + 持有收益 -->
     <div class="valuation-summary__anchor valuation-summary__desktop-col">
       <div class="valuation-summary__label">
-        总资产
+        持仓合计
       </div>
       <div class="valuation-summary__col-value valuation-summary__col-value--neutral font-numeric">
         <span class="currency-symbol">¥</span>{{ formatCompactMoney(view.totalAmount) }}
@@ -236,7 +236,7 @@ function badgeToneClass(tone: ValuationSummaryView['badgeTone']): string {
     <!-- 手机端紧凑单行账户底盘 -->
     <div class="valuation-summary__mobile-anchors font-numeric">
       <span class="valuation-summary__mobile-anchor">
-        <span class="valuation-summary__mobile-anchor-label">总资产</span>
+        <span class="valuation-summary__mobile-anchor-label">持仓合计</span>
         <span class="valuation-summary__mobile-anchor-val valuation-summary__col-value--neutral">¥{{ formatCompactMoney(view.totalAmount) }}</span>
       </span>
       <span class="valuation-summary__mobile-anchor">

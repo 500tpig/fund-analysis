@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping
+from unittest.mock import patch
 
 from fund_analysis.fund_data import (
     EASTMONEY_BASIC_URL,
@@ -530,11 +531,88 @@ class FundDataTest(unittest.TestCase):
         ).fetch_performance("110011", "1m", benchmark="000300")
         self.assertEqual(calls, [EASTMONEY_HISTORY_URL, EASTMONEY_INDEX_KLINE_URL])
         self.assertEqual(payload["source"], "eastmoney_lsjz")
+        self.assertEqual(payload["nav_basis"], "accumulated_nav")
         self.assertEqual(payload["points"][0]["return_pct"], 0.0)
         self.assertEqual(payload["points"][-1]["return_pct"], 10.0)
         self.assertEqual(payload["benchmark"]["code"], "000300")
         self.assertEqual(payload["benchmark"]["name"], "沪深300")
         self.assertEqual(payload["benchmark"]["points"][-1]["return_pct"], 5.0)
+
+    def test_lsjz_fallback_never_mixes_accumulated_and_unit_nav(self) -> None:
+        def text_getter(_url: str, _params: Mapping[str, str]) -> str:
+            raise OSError("page data unavailable")
+
+        # 部分行缺少累计净值 LJJZ 时，不得混入单位净值 DWJZ，只保留口径一致的 LJJZ 点。
+        def mixed_getter(_url: str, _params: Mapping[str, str]) -> Mapping[str, Any]:
+            return {
+                "ErrCode": 0,
+                "Data": {
+                    "LSJZList": [
+                        {"FSRQ": "2026-08-31", "DWJZ": "1.10", "LJJZ": "2.20"},
+                        {"FSRQ": "2026-08-30", "DWJZ": "1.05", "LJJZ": ""},
+                        {"FSRQ": "2026-08-29", "DWJZ": "1.00", "LJJZ": "2.00"},
+                    ]
+                },
+            }
+
+        mixed = FundCurveProvider(
+            json_getter=mixed_getter,
+            text_getter=text_getter,
+            today=TODAY,
+        ).fetch_performance("110011", "1m")
+        self.assertEqual(mixed["nav_basis"], "accumulated_nav")
+        self.assertEqual([p["date"] for p in mixed["points"]], ["2026-08-29", "2026-08-31"])
+        self.assertEqual(mixed["points"][-1]["return_pct"], 10.0)
+        self.assertTrue(any("缺少累计净值" in w for w in mixed["warnings"]))
+
+        # 整段无 LJJZ 时，统一降级为单位净值并明确告警。
+        def unit_only_getter(_url: str, _params: Mapping[str, str]) -> Mapping[str, Any]:
+            return {
+                "ErrCode": 0,
+                "Data": {
+                    "LSJZList": [
+                        {"FSRQ": "2026-08-31", "DWJZ": "1.10", "LJJZ": ""},
+                        {"FSRQ": "2026-08-29", "DWJZ": "1.00", "LJJZ": ""},
+                    ]
+                },
+            }
+
+        unit_only = FundCurveProvider(
+            json_getter=unit_only_getter,
+            text_getter=text_getter,
+            today=TODAY,
+        ).fetch_performance("110011", "1m")
+        self.assertEqual(unit_only["nav_basis"], "unit_nav")
+        self.assertEqual([p["raw_value"] for p in unit_only["points"]], [1.0, 1.1])
+        self.assertTrue(any("单位净值（未计入分红）" in w for w in unit_only["warnings"]))
+
+    def test_performance_uses_shared_endpoints_without_filling_market_holidays(self) -> None:
+        fund = [("2026-08-20", 1), ("2026-08-24", 1.05), ("2026-08-25", 1.08),
+                ("2026-08-27", 1.155), ("2026-08-28", 1.20)]
+        index = [("2026-08-21", 100), ("2026-08-24", 110), ("2026-08-26", 115),
+                 ("2026-08-27", 121), ("2026-08-31", 125)]
+        provider = FundCurveProvider(today=TODAY)
+        with patch.object(provider, "_fetch_ping_history", return_value=fund), \
+                patch.object(provider, "_fetch_index_kline", return_value=index):
+            result = provider.fetch_performance("110011", "1m", "000300")
+        self.assertEqual((result["start_date"], result["end_date"]), ("2026-08-24", "2026-08-27"))
+        for curve, middle in [(result, "2026-08-25"), (result["benchmark"], "2026-08-26")]:
+            points = curve["points"]
+            self.assertEqual([p["date"] for p in points], ["2026-08-24", middle, "2026-08-27"])
+            self.assertEqual((points[0]["return_pct"], points[-1]["return_pct"]), (0, 10))
+
+    def test_performance_keeps_whole_fund_curve_without_two_common_dates(self) -> None:
+        provider = FundCurveProvider(today=TODAY)
+        fund = [("2026-08-20", 1), ("2026-08-21", 1.1)]
+        for start in ("2026-08-21", "2026-08-24"):
+            index = [(start, 100), ("2026-08-25", 105)]
+            with self.subTest(start=start), patch.object(provider, "_fetch_ping_history", return_value=fund), \
+                    patch.object(provider, "_fetch_index_kline", return_value=index):
+                result = provider.fetch_performance("110011", "1m", "000300")
+                self.assertIsNone(result["benchmark"])
+                self.assertEqual([p["date"] for p in result["points"]], [d for d, _ in fund])
+                self.assertEqual(result["points"][-1]["return_pct"], 10)
+                self.assertTrue(any("共同" in warning for warning in result["warnings"]))
 
     def test_curve_provider_fetches_selected_benchmark_index(self) -> None:
         def text_getter(_url: str, _params: Mapping[str, str]) -> str:

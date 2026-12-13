@@ -1,3 +1,5 @@
+import type { HoldingRow, IntradayCurveResponse } from '@/api/types'
+
 /**
  * Trading session utilities for Chinese financial markets (Beijing time / Asia/Shanghai).
  *
@@ -11,6 +13,20 @@
  */
 
 export type TradingSessionType = 'cn-a' | 'continuous' | 'raw'
+
+/** 仅对已知境内权益类的单日分时使用 A 股轴，不能裁掉跨日或时段外的实际报价。 */
+export function intradaySessionType(
+  fund: Pick<HoldingRow, 'valuation_market' | 'market_calendar' | 'fund_type'>,
+  points: IntradayCurveResponse['points'],
+): TradingSessionType {
+  if (fund.valuation_market !== 'CN' || fund.market_calendar !== 'CN_STOCK'
+    || !['domestic_index', 'domestic_equity', 'domestic_hybrid'].includes(fund.fund_type ?? '')) return 'raw'
+  const day = points[0]?.date
+  if (!day) return 'raw'
+  return points.every(point => point.date === day
+    && ['morning', 'afternoon'].includes(toTradingMinute(point.datetime || point.time).session))
+    ? 'cn-a' : 'raw'
+}
 
 export interface TradingMinuteInfo {
   session: 'morning' | 'afternoon' | 'closed' | 'out_of_range'
