@@ -2508,3 +2508,79 @@ export interface DecisionTracking {
   results: Partial<Record<'hold' | 'suggested' | 'actual', { profit: string; return_pct: string; drawdown_pct: string }>>
   gaps: string[]
 }
+
+export type ProfitCalendarCoverageStatus = 'complete' | 'partial' | 'none'
+export type ProfitCalendarDateBasis = 'disclosure_date' | 'nav_date'
+
+export interface ProfitCalendarUnconfirmedHolding {
+  code: string
+  name: string
+  amount: string
+  status: string
+  reason: string
+}
+
+export interface ProfitCalendarAccountCoverage {
+  total_holdings: number
+  verified_holdings: number
+  unconfirmed_count: number
+  verified_amount: string
+  total_amount: string
+  verified_amount_pct: string
+  unconfirmed_holdings: ProfitCalendarUnconfirmedHolding[]
+  account_curve_ready: boolean
+  account_curve_note: string
+}
+
+export interface ProfitCalendarFundItem {
+  code: string
+  name: string
+  daily_profit: string
+  return_pct: string | null
+  nav_date: string
+  previous_nav_date: string | null
+  nav: string | null
+  amount: string | null
+  first_seen_date: string | null
+  is_delayed_disclosure: boolean
+}
+
+export interface ProfitCalendarDay {
+  date: string
+  nav_date: string
+  verified_profit: string
+  verified_count: number
+  total_holdings: number
+  coverage_status: ProfitCalendarCoverageStatus
+  has_delayed_disclosure: boolean
+  items: ProfitCalendarFundItem[]
+}
+
+export interface ProfitCalendarMonthSummary {
+  month: string
+  verified_profit: string | null
+  recorded_days: number
+  positive_days: number
+  negative_days: number
+  flat_days: number
+  min_covered_holdings: number
+  max_covered_holdings: number
+  total_holdings: number
+  coverage_status: ProfitCalendarCoverageStatus
+  return_rate: string | null
+}
+
+export interface ProfitCalendarResponse {
+  as_of_date: string
+  date_basis: ProfitCalendarDateBasis
+  scope: 'fund_holdings_only'
+  month: string
+  year: number
+  unattributed_records: number
+  account_coverage: ProfitCalendarAccountCoverage
+  month_summary: ProfitCalendarMonthSummary
+  days: ProfitCalendarDay[]
+  months: ProfitCalendarMonthSummary[]
+  available_months: string[]
+  available_years: number[]
+}

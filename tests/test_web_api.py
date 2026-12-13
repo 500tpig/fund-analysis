@@ -351,6 +351,7 @@ class WebApiTest(unittest.TestCase):
                 "/api/simulation/orders/{order_id}/cancel",
                 "/api/simulation/runs/{run_id}",
                 "/api/portfolio-analysis/profile",
+                "/api/portfolio-analysis/profit-calendar",
                 "/api/portfolio-analysis/reports",
                 "/api/portfolio-analysis/reports/{report_id}",
                 "/api/portfolio-analysis/daily-brief/reports",
@@ -363,8 +364,9 @@ class WebApiTest(unittest.TestCase):
                 "/api/portfolio-analysis/decision/operations/{operation_id}/tracking",
             },
         )
-        self.assertEqual(sum(len(operations) for operations in paths.values()), 52)
+        self.assertEqual(sum(len(operations) for operations in paths.values()), 53)
         self.assertEqual(set(paths["/api/market-quotes/{symbol}/history"]), {"get"})
+        self.assertEqual(set(paths["/api/portfolio-analysis/profit-calendar"]), {"get"})
         self.assertEqual(set(paths["/api/portfolio-analysis/decision/reports/{report_id}/tracking"]), {"get"})
         self.assertEqual(set(paths["/api/portfolio-analysis/decision/operations/{operation_id}/tracking"]), {"get"})
 

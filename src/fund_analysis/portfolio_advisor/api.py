@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Body, Header, HTTPException, Request
+from fastapi import APIRouter, Body, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .decision_rules import RuleChangeInput
@@ -43,6 +43,19 @@ def _service(request: Request) -> PortfolioAnalysisService:
 @router.get("/profile")
 def get_profile(request: Request):
     return _service(request).get_profile()
+
+
+@router.get("/profit-calendar")
+def get_profit_calendar(
+    request: Request,
+    month: str | None = Query(default=None),
+    year: int | None = Query(default=None),
+    date_basis: str | None = Query(default=None),
+):
+    try:
+        return _service(request).get_profit_calendar(month=month, year=year, date_basis=date_basis)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.put("/profile")

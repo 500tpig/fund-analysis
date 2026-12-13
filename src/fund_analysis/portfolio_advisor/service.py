@@ -19,7 +19,7 @@ from typing import Any, Mapping
 from ..simulation.rules import SHANGHAI
 from ..fund_data import FundDataFetchError
 from ..simulation.store import DEFAULT_SIMULATION_DB_PATH, SIMULATION_DB_ENV
-from ..today_profit import beijing_now
+from ..today_profit import beijing_now, beijing_today
 from ..trading_calendar import CALENDAR_CN_STOCK
 from .cash_ledger import CUTOFF_TIME, safe_is_trading_day
 from .daily_brief import build_daily_brief
@@ -27,8 +27,15 @@ from .decision import evaluate_decision, holding_rows, summarize_allocation, wei
 from .decision_rules import RuleChangeInput, RuleSettings, cooling_off
 from .engine import evaluate_portfolio_plan
 from .models import FundingProfileInput, GenerateReportInput, empty_profile_payload
+from .profit_calendar import build_profit_calendar_payload
 from .public_catalog import DEFAULT_PUBLIC_CATALOG, PublicCatalog, build_public_evidence_bundle
-from .readonly_main_db import read_daily_brief_check, read_main_db_snapshot, read_tracking_nav, read_tracking_records
+from .readonly_main_db import (
+    read_daily_brief_check,
+    read_main_db_snapshot,
+    read_profit_calendar_source,
+    read_tracking_nav,
+    read_tracking_records,
+)
 from .reconciliation import reconcile_funding
 from .tracking import build_tracking
 from .stub_model import (
@@ -323,6 +330,25 @@ class PortfolioAnalysisService:
             return empty_profile_payload()
         with contextlib.closing(conn):
             return self._read_profile(conn, _rule_version(conn, "active"))
+
+    def get_profit_calendar(
+        self,
+        *,
+        month: str | None = None,
+        year: int | None = None,
+        date_basis: str | None = None,
+    ) -> dict[str, Any]:
+        source = read_profit_calendar_source(self.main_db_path)
+        today = beijing_today(beijing_now(self.clock()))
+        return build_profit_calendar_payload(
+            source["holdings"],
+            source["baselines"],
+            source["daily"],
+            month=month,
+            year=year,
+            date_basis=date_basis,
+            today=today,
+        )
 
     @staticmethod
     def _read_profile(conn: sqlite3.Connection, version: dict[str, Any] | None) -> dict[str, Any]:

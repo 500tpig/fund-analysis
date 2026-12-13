@@ -27,6 +27,7 @@ import CashRunwayChart from '@/components/CashRunwayChart.vue'
 import DecisionRulesDrawer from '@/components/DecisionRulesDrawer.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import PortfolioProfileDrawer from '@/components/PortfolioProfileDrawer.vue'
+import ProfitCalendarSection from '@/components/ProfitCalendarSection.vue'
 import TodayDecisionDrawer from '@/components/TodayDecisionDrawer.vue'
 import WorkbenchPageHeader from '@/components/WorkbenchPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
@@ -344,6 +345,8 @@ onMounted(loadInitial)
     <slot />
 
     <div class="min-h-0 flex-1 space-y-4 overflow-y-auto pb-6">
+      <ProfitCalendarSection />
+
       <div
         v-if="error"
         role="alert"

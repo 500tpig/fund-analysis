@@ -15,6 +15,8 @@ import type {
   PortfolioAnalysisReport,
   PortfolioFundingProfile,
   PortfolioReportSummary,
+  ProfitCalendarDateBasis,
+  ProfitCalendarResponse,
   AnalysisReport,
   AnalysisReportSummary,
   AnalysisTopic,
@@ -364,6 +366,19 @@ const portfolioAnalysisPath = '/api/portfolio-analysis'
 
 export function fetchPortfolioProfile(): Promise<PortfolioFundingProfile> {
   return requestJson(`${portfolioAnalysisPath}/profile`)
+}
+
+export function fetchProfitCalendar(params?: {
+  month?: string
+  year?: number
+  date_basis?: ProfitCalendarDateBasis
+}): Promise<ProfitCalendarResponse> {
+  const query = new URLSearchParams()
+  if (params?.month) query.set('month', params.month)
+  if (params?.year !== undefined) query.set('year', String(params.year))
+  if (params?.date_basis) query.set('date_basis', params.date_basis)
+  const qs = query.toString()
+  return requestJson(`${portfolioAnalysisPath}/profit-calendar${qs ? `?${qs}` : ''}`)
 }
 
 export function savePortfolioProfile(

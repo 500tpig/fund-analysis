@@ -390,3 +390,52 @@ def read_main_db_snapshot(
         "nav_updates": nav_updates,
         "decision_nav_history": decision_nav_history,
     }
+
+
+def read_profit_calendar_source(main_db_path: Path) -> dict[str, list[dict[str, Any]]]:
+    """Read active holdings, baselines, and verified daily profits in one read-only transaction."""
+    resolved = main_db_path.resolve()
+    if not resolved.exists():
+        return {"holdings": [], "baselines": [], "daily": []}
+    with _read_transaction(resolved) as conn:
+        tables = _existing_tables(conn)
+        if "holdings" not in tables:
+            return {"holdings": [], "baselines": [], "daily": []}
+        holdings = [
+            dict(row)
+            for row in conn.execute("SELECT id, code, name, amount, asset_type FROM holdings ORDER BY id")
+        ]
+        baselines: list[dict[str, Any]] = []
+        if "holding_nav_baselines" in tables:
+            baselines = [
+                dict(row)
+                for row in conn.execute(
+                    """SELECT id, holding_id, code, amount, nav_date, status, reason, invalidated_at
+                       FROM holding_nav_baselines
+                       WHERE invalidated_at IS NULL
+                       ORDER BY id"""
+                )
+            ]
+        daily: list[dict[str, Any]] = []
+        if {"holding_nav_baselines", "holding_nav_daily"} <= tables:
+            has_updates = "fund_nav_updates" in tables
+            seen_col = "u.first_seen_at" if has_updates else "NULL"
+            join_updates = (
+                "LEFT JOIN fund_nav_updates AS u ON u.code = b.code AND u.nav_date = d.nav_date"
+                if has_updates
+                else ""
+            )
+            daily = [
+                dict(row)
+                for row in conn.execute(
+                    f"""SELECT d.baseline_id, d.nav_date, d.previous_nav_date, d.nav, d.amount,
+                               d.daily_profit, d.return_pct, b.code, h.name, {seen_col} AS first_seen_at
+                        FROM holding_nav_daily AS d
+                        JOIN holding_nav_baselines AS b ON b.id = d.baseline_id
+                        JOIN holdings AS h ON h.id = b.holding_id AND h.code = b.code
+                        {join_updates}
+                        WHERE b.invalidated_at IS NULL AND b.status = 'ready'
+                        ORDER BY d.nav_date ASC, d.baseline_id ASC"""
+                )
+            ]
+    return {"holdings": holdings, "baselines": baselines, "daily": daily}
