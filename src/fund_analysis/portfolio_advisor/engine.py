@@ -1352,24 +1352,31 @@ def evaluate_portfolio_plan(
     )
 
     plain_summary: list[str] = []
+    needs_verification = cash_ledger["capacity_status"] == "needs_verification"
     if cash_ready:
-        verify_tag = "（起点现金或旧流水待核对，以下为参考值）" if cash_ledger["capacity_status"] == "needs_verification" else ""
+        cash_label = "现金与流水待核对，账面起点" if needs_verification else "已核对起点现金"
         plain_summary.append(
-            f"当前核对可用现金 {_format_yuan(starting_cash)}，保留底线 {_format_yuan(cash_floor)}{verify_tag}；"
+            f"{cash_label} {_format_yuan(starting_cash)}，保留底线 {_format_yuan(cash_floor)}。"
             f"真实持仓共 {len(fund_rows)} 只，账面合计 {_format_yuan(total_holdings_amount)}。"
         )
+    elif reconciliation_gaps:
+        plain_summary.append(f"请先核对操作日记与资金底账。{reconciliation_gaps[0]}")
     else:
         plain_summary.append(
             f"真实持仓共 {len(fund_rows)} 只，账面合计 {_format_yuan(total_holdings_amount)}；"
             "请先补齐起点现金与保留底线后再执行资金测算。"
         )
 
-    if paused_recurring_codes:
+    if paused_recurring_codes and cash_ledger["capacity_status"] == "ready":
         plain_summary.append(
             f"先核对并暂停 {'、'.join(paused_recurring_codes)} 的后续定投，减少重复扣款占用现金。"
         )
 
-    if primary_buy:
+    if needs_verification:
+        plain_summary.append("额度仅供参考，先在资金底账核对当天余额和未清流水，再重新计算。")
+    elif reconciliation_gaps:
+        plain_summary.append("成交对账未完成，暂不能确认可用额度。")
+    elif primary_buy:
         b_timing = primary_buy["timing"]
         if primary_buy["status"] == "executable":
             deadline_txt = f"，请在 {b_timing['submit_deadline']} 前提交" if b_timing.get("submit_deadline") else ""
@@ -1399,8 +1406,9 @@ def evaluate_portfolio_plan(
             else str(ledger_earliest.get("reason", "测算期内暂无可动日")).rstrip("。")
         )
         plain_summary.append(
-            f"按五情景压力底账测算：当前最多可投 {_format_yuan(_d(ledger_max['amount']))}（受限于{'、'.join(ledger_max['limiting_factors'])}），"
-            f"本月还能追加 {_format_yuan(_d(ledger_monthly['amount']))}（两者共用现金余量）；{ea_text}。"
+            f"底账一次性上限 {_format_yuan(_d(ledger_max['amount']))}，"
+            f"本月追加上限 {_format_yuan(_d(ledger_monthly['amount']))}，"
+            f"两者共用现金，合计上限 {_format_yuan(_d(cash_ledger['shared_cash_pool']['combined_total_cap']))}。{ea_text}。"
         )
     else:
         plain_summary.append("当前未配置新增买卖候选，请先补齐资金底线后查看可投额度与最早可动日。")
@@ -1444,7 +1452,11 @@ def evaluate_portfolio_plan(
         1 for item in [*evaluated_buy_actions, *evaluated_sell_actions] if item["status"] in {"needs_review", "blocked"}
     )
 
-    if primary_buy and primary_buy["status"] == "executable":
+    if needs_verification:
+        next_step_headline = "先核对当天余额和未清流水"
+    elif reconciliation_gaps:
+        next_step_headline = "先核对操作日记与资金底账"
+    elif primary_buy and primary_buy["status"] == "executable":
         next_step_headline = f"买入 {primary_buy['fund_code']} 首笔 {primary_buy['executable_amount']} 元"
     elif paused_recurring_codes:
         next_step_headline = f"先停 {len(paused_recurring_codes)} 笔定投并核对条件"
@@ -1457,10 +1469,8 @@ def evaluate_portfolio_plan(
         next_step_headline = f"核对 {primary_sell['fund_code']} 可卖份额与费率"
     elif cash_ready and ledger_max:
         max_amt_dec = _d(ledger_max["amount"]) or ZERO
-        if cash_ledger["capacity_status"] == "needs_verification":
-            next_step_headline = f"先核对起点现金（参考可投 {ledger_max['amount']} 元）"
-        elif max_amt_dec > ZERO and ledger_earliest.get("effective_trade_date"):
-            next_step_headline = f"最多可投 {ledger_max['amount']} 元（{ledger_earliest['effective_trade_date']} 15:00 前）"
+        if max_amt_dec > ZERO and ledger_earliest.get("effective_trade_date"):
+            next_step_headline = "按今日决策核对规则与渠道限制"
         elif ledger_earliest.get("status") == "future_cash_window" and ledger_earliest.get("effective_trade_date"):
             next_step_headline = f"今日 0 元，最早 {ledger_earliest['effective_trade_date']} 见现金余量"
         else:

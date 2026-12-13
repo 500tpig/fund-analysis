@@ -24,6 +24,7 @@ import WorkbenchPageHeader from '@/components/WorkbenchPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import { navTrackingReason } from '@/shared/todayProfit'
+import { holdingProfitSource, holdingProfitSummary } from '@/shared/holdingProfit'
 import { inventoryLabel } from '@/shared/dataStatus'
 import {
   formatCompactCurrency,
@@ -125,14 +126,6 @@ const summary = computed(() => holdings.value?.summary)
 // 区分「组合本身为空」与「筛选后无匹配」，前者给出录入入口。
 const hasAnyHolding = computed(() => (holdings.value?.rows.length ?? 0) > 0)
 
-const holdingProfitRate = computed(() => {
-  const rows = (holdings.value?.rows ?? []).filter((row) => !row.is_cash_asset)
-  if (!rows.length || rows.some((row) => row.cost == null || row.holding_profit_amount_source !== 'cost_measurement')) return null
-  const cost = rows.reduce((total, row) => total + (row.cost ?? 0), 0)
-  const profit = rows.reduce((total, row) => total + (row.holding_profit ?? 0), 0)
-  return cost > 0 ? (profit / cost) * 100 : null
-})
-
 const showThemeColumn = computed(() => (
   Boolean(holdings.value?.rows.some((row) => Boolean(row.theme?.trim())))
 ))
@@ -159,7 +152,7 @@ const sortLabel = computed(() => {
     name: '名称',
     amount: '持仓金额',
     weight_pct: '组合占比',
-    holding_profit: '累计收益',
+    holding_profit: '持有收益',
   }
   return `${labels[sortField.value]} · ${sortOrder.value === 'asc' ? '升序' : '降序'}`
 })
@@ -199,11 +192,13 @@ const filteredRows = computed(() => {
 })
 
 const heroItems = computed<HeroMetric[]>(() => {
-  const profit = summary.value?.total_holding_profit ?? 0
+  const { amount: profit, coverage, rate } = holdingProfitSummary(
+    holdings.value?.rows ?? [], summary.value?.total_holding_profit,
+  )
   return [
     {
       key: 'total',
-      label: '总资产',
+      label: '持仓合计',
       prefix: '¥',
       value: formatCompactMoney(summary.value?.total_amount),
       featured: true,
@@ -218,9 +213,9 @@ const heroItems = computed<HeroMetric[]>(() => {
     },
     {
       key: 'cash',
-      label: '现金资产',
+      label: '持仓内现金',
       value: formatCompactCurrency(summary.value?.cash_amount),
-      hint: `${summary.value?.cash_holding_count ?? 0} 笔`,
+      hint: `持仓表登记 ${summary.value?.cash_holding_count ?? 0} 笔`,
       state: 'plain',
       mobileHidden: true,
     },
@@ -228,17 +223,18 @@ const heroItems = computed<HeroMetric[]>(() => {
       key: 'max',
       label: '最大单项占比',
       value: formatPercent(maxWeightPct.value || null, { signed: false }),
-      hint: '相对组合总资产',
+      hint: '占持仓合计',
       state: 'plain',
       mobileHidden: true,
     },
     {
       key: 'holding',
-      label: '累计持有收益',
+      label: coverage && profit != null ? '持有收益小计' : '持有收益',
+      hint: coverage,
       value: signedCompactMoney(profit),
-      delta: holdingProfitRate.value !== null ? formatPercent(holdingProfitRate.value) : undefined,
+      delta: rate !== null ? formatPercent(rate) : undefined,
       deltaToneLevel: 'muted',
-      state: profit > 0 ? 'rise' : profit < 0 ? 'fall' : 'neutral',
+      state: profit == null ? 'plain' : profit > 0 ? 'rise' : profit < 0 ? 'fall' : 'neutral',
     },
   ]
 })
@@ -436,7 +432,7 @@ useHotkeys((event) => {
             @click="toggleSort('holding_profit')"
           >
             <SortableTh
-              label="累计收益"
+              label="持有收益"
               align="right"
               :active="sortField === 'holding_profit'"
               :order="sortOrder"
@@ -521,6 +517,10 @@ useHotkeys((event) => {
             >{{ formatPercent(row.holding_profit_rate) }}</span>
             <span v-else>—</span>
           </span>
+          <span
+            v-if="holdingProfitSource(row)"
+            class="col-span-full mt-1 text-[12px] leading-5 whitespace-pre-line wrap-anywhere text-(--text-secondary)"
+          >{{ holdingProfitSource(row) }}</span>
           <div
             class="holding-mobile-row__menu row-menu"
             :class="actionMenu?.id === row.id ? 'is-open' : ''"
@@ -586,7 +586,7 @@ useHotkeys((event) => {
                 @click="toggleSort('holding_profit')"
               >
                 <SortableTh
-                  label="累计收益"
+                  label="持有收益"
                   align="right"
                   :active="sortField === 'holding_profit'"
                   :order="sortOrder"
@@ -686,6 +686,12 @@ useHotkeys((event) => {
                       :stroke-width="1.75"
                     />
                   </button>
+                </div>
+                <div
+                  v-if="holdingProfitSource(row)"
+                  class="text-[12px] leading-5 whitespace-pre-line wrap-anywhere text-(--text-secondary)"
+                >
+                  {{ holdingProfitSource(row) }}
                 </div>
               </td>
               <td class="text-right">

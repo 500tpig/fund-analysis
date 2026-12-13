@@ -22,6 +22,7 @@ import AllocationHealthChart from '@/components/AllocationHealthChart.vue'
 import Button from '@/components/ui/Button.vue'
 import Drawer from '@/components/ui/Drawer.vue'
 import { beijingDateISO, formatBeijingDateTimeWithYear, formatCompactMoney } from '@/shared/formatters'
+import { useReportExpiry } from '@/shared/reportExpiry'
 import { formatDecimal, newIdempotencyKey } from '@/shared/simulation'
 
 const emit = defineEmits<{
@@ -101,7 +102,8 @@ function headline(item: DecisionCandidate): string {
   return `${actionLabels[item.kind] ?? '今日建议'} · ${item.fund_name ?? item.fund_code}`
 }
 
-const displayStatus = computed(() => report.value?.expired ? 'expired' : report.value?.status)
+const expired = useReportExpiry(report)
+const displayStatus = computed(() => expired.value ? 'expired' : report.value?.status)
 const setupKind = computed(() => displayStatus.value === 'missing_data' ? report.value?.primary.kind : null)
 
 const activeTargets = computed(() => (
@@ -122,7 +124,7 @@ const showFollowUpQuestions = computed(() => (
 
 const cashSafetySummary = computed(() => {
   const cash = report.value?.cash
-  if (report.value?.expired || !cash?.ready || cash.capacity_status !== 'ready') return null
+  if (expired.value || !cash?.ready || cash.capacity_status !== 'ready') return null
   const investable = cash.max_investable_now?.amount
   const stressMin = cash.scenarios?.combined_stress?.min_balance
   const stressBreaches = Boolean(cash.scenarios?.combined_stress?.breaches_floor)
@@ -153,6 +155,15 @@ function syncOnboardingDrafts() {
   }
 }
 
+async function prepareDecision(next: DecisionReport) {
+  // 档案读取失败时保留错误状态，不能把缺失的档案当作首次建档。
+  profileState.value = !next.expired && next.status === 'missing_data' && next.primary.kind === 'cash'
+    ? await fetchPortfolioProfile()
+    : null
+  report.value = next
+  syncOnboardingDrafts()
+}
+
 async function openDecision() {
   if (busy.value) return
   show.value = true
@@ -161,6 +172,7 @@ async function openDecision() {
   setupError.value = ''
   history.value = null
   report.value = null
+  profileState.value = null
   question.value = null
   generationKey ??= newIdempotencyKey()
   try {
@@ -169,12 +181,8 @@ async function openDecision() {
       fetchDecisionRules().catch(() => null),
     ])
     generationKey = null
-    report.value = nextReport
     rulesState.value = nextRules
-    if (nextReport.status === 'missing_data' && nextReport.primary.kind === 'cash') {
-      profileState.value = await fetchPortfolioProfile().catch(() => null)
-    }
-    syncOnboardingDrafts()
+    await prepareDecision(nextReport)
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '生成今日决策失败'
   } finally {
@@ -224,7 +232,8 @@ async function submitQuickRules() {
 }
 
 async function submitQuickCash() {
-  if (savingSetup.value) return
+  const existing = profileState.value
+  if (savingSetup.value || !existing) return
   const cashVal = quickCash.value.trim()
   const floorVal = quickFloor.value.trim()
   const cashNum = Number(cashVal)
@@ -252,8 +261,7 @@ async function submitQuickCash() {
   savingSetup.value = true
   setupError.value = ''
   try {
-    const existing = profileState.value ?? await fetchPortfolioProfile().catch(() => null)
-    const nextEvents = [...(existing?.cash_events ?? [])]
+    const nextEvents = [...existing.cash_events]
     const today = quickVerifiedAt.value.trim() || beijingDateISO()
 
     if (salaryRaw && Number.isFinite(salaryNum) && salaryNum > 0) {
@@ -300,21 +308,21 @@ async function submitQuickCash() {
     await savePortfolioProfile({
       starting_cash: cashNum.toFixed(2),
       cash_verified_at: today,
-      cash_floor: floorVal ? floorNum.toFixed(2) : (existing?.cash_floor ?? '50000.00'),
-      one_time_budget: existing?.one_time_budget ?? null,
-      used_one_time_budget: existing?.used_one_time_budget ?? '0.00',
-      monthly_extra_budget: existing?.monthly_extra_budget ?? null,
-      used_monthly_budget: existing?.used_monthly_budget ?? '0.00',
-      horizon_end_date: existing?.horizon_end_date ?? null,
-      salary_delay_days: existing?.salary_delay_days ?? 2,
-      redemption_delay_days: existing?.redemption_delay_days ?? 2,
-      investment_horizon: existing?.investment_horizon ?? null,
-      risk_preference: existing?.risk_preference ?? null,
+      cash_floor: floorVal ? floorNum.toFixed(2) : (existing.cash_floor ?? '50000.00'),
+      one_time_budget: existing.one_time_budget ?? null,
+      used_one_time_budget: existing.used_one_time_budget ?? '0.00',
+      monthly_extra_budget: existing.monthly_extra_budget ?? null,
+      used_monthly_budget: existing.used_monthly_budget ?? '0.00',
+      horizon_end_date: existing.horizon_end_date ?? null,
+      salary_delay_days: existing.salary_delay_days ?? 2,
+      redemption_delay_days: existing.redemption_delay_days ?? 2,
+      investment_horizon: existing.investment_horizon ?? null,
+      risk_preference: existing.risk_preference ?? null,
       cash_events: nextEvents,
-      recurring_plans: existing?.recurring_plans ?? [],
-      channel_conditions: existing?.channel_conditions ?? [],
-      action_intents: existing?.action_intents ?? [],
-      expected_updated_at: existing?.updated_at ?? null,
+      recurring_plans: existing.recurring_plans,
+      channel_conditions: existing.channel_conditions,
+      action_intents: existing.action_intents,
+      expected_updated_at: existing.updated_at,
     })
     quickSalary.value = ''
     quickLiving.value = ''
@@ -353,7 +361,7 @@ async function showReport(item: DecisionReportSummary) {
   try {
     const next = await fetchDecision(item.id)
     if (seq !== requestSeq) return
-    report.value = next
+    await prepareDecision(next)
     history.value = null
     question.value = null
   } catch (cause) {
@@ -628,7 +636,7 @@ defineExpose({ openDecision })
             @submit.prevent="submitQuickCash"
           >
             <label class="setup-field">
-              <span>当前可用现金（元）</span>
+              <span>{{ report.cash.capacity_status === 'needs_verification' ? '核对当天可用现金（元）' : '当前可用现金（元）' }}</span>
               <input
                 v-model="quickCash"
                 inputmode="decimal"
@@ -659,7 +667,7 @@ defineExpose({ openDecision })
             </div>
 
             <details class="setup-advanced">
-              <summary>补充每月工资与生活费（可选，更准）</summary>
+              <summary>新增每月工资与生活费（可选）</summary>
               <div class="setup-grid">
                 <label>
                   <span>每月工资（元）</span>
@@ -761,7 +769,7 @@ defineExpose({ openDecision })
                 class="h-3.5 w-3.5"
                 :stroke-width="2"
               />
-              {{ report.expired ? '已过期' : statusLabels[report.status] }}
+              {{ expired ? '已过期' : statusLabels[report.status] }}
             </span>
             <span class="action-card__time font-numeric">
               {{ formatBeijingDateTimeWithYear(report.as_of) }}
@@ -769,14 +777,14 @@ defineExpose({ openDecision })
           </div>
 
           <h3 class="action-card__title">
-            {{ report.expired ? '历史决策 · ' : '' }}{{ headline(report.primary) }}
+            {{ expired ? '历史决策 · ' : '' }}{{ headline(report.primary) }}
           </h3>
 
           <p
-            v-if="report.expired"
+            v-if="expired"
             class="action-card__warn"
           >
-            {{ report.expired_reason }}，如需操作请先重新计算。
+            {{ report.expired_reason || '建议已过有效期' }}，如需操作请先重新计算。
           </p>
 
           <p class="action-card__reason">
@@ -834,7 +842,7 @@ defineExpose({ openDecision })
             v-if="report.companion"
             class="action-card__companion font-numeric"
           >
-            {{ report.expired ? '原配套方案' : '可同步配合' }} · 小额买入 {{ report.companion.fund_code }} {{ report.companion.share_class }}，
+            {{ expired ? '原配套方案' : '可同步配合' }} · 小额买入 {{ report.companion.fund_code }} {{ report.companion.share_class }}，
             {{ money(report.companion.amount) }}<template v-if="report.companion.timing?.submit_deadline">
               （{{ report.companion.timing.submit_deadline }}前核对）
             </template>。
@@ -890,13 +898,13 @@ defineExpose({ openDecision })
           class="decision-cash-strip font-numeric"
         >
           <span>
-            安全可投 <strong>{{ money(cashSafetySummary.investable) }}</strong>
+            规则内一次性上限 <strong>{{ money(cashSafetySummary.investable) }}</strong>
           </span>
           <span
             class="inline-flex items-center gap-1.5"
             :class="{ 'is-danger': cashSafetySummary.stressBreaches }"
           >
-            压力最低余钱 <strong>{{ money(cashSafetySummary.stressMin) }}</strong>
+            压力最低余额 <strong>{{ money(cashSafetySummary.stressMin) }}</strong>
             <em
               v-if="cashSafetySummary.stressBreaches"
               class="decision-danger-tag"

@@ -399,6 +399,33 @@ class Stage13CashLedgerTests(unittest.TestCase):
             self.assertEqual(with_arrears["capacity_status"], "needs_verification")
             self.assertEqual(with_arrears["scenarios"]["normal"]["daily"][0]["outflow_total"], "200.00")
 
+    def test_cash_summary_separates_reference_limits_from_verified_shared_budget(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            svc, _, _ = self._make_svc(Path(tmp))
+            profile = dict(
+                starting_cash="12000", cash_floor="10000", cash_verified_at="2026-12-01",
+                one_time_budget="3000", monthly_extra_budget="1000", used_monthly_budget="500",
+            )
+            svc.save_profile(FundingProfileInput(**profile))
+            pending = svc.generate_report("cash-not-verified")
+            self.assertEqual(pending["hero"]["capacity_status"], "needs_verification")
+            self.assertEqual(pending["hero"]["max_investable_now"], "2000.00")
+            self.assertIn("核对", pending["hero"]["next_step_headline"])
+            self.assertNotIn("可投", pending["hero"]["next_step_headline"])
+            self.assertNotIn("当前核对可用现金", "".join(pending["plain_summary"]))
+            self.assertNotIn("最早", "".join(pending["plain_summary"]))
+
+            profile["cash_verified_at"] = "2026-12-02"
+            svc.save_profile(FundingProfileInput(**profile))
+            ready = svc.generate_report("cash-verified")
+            self.assertEqual(ready["hero"]["capacity_status"], "ready")
+            self.assertEqual(ready["hero"]["monthly_additional_capacity"], "500.00")
+            pool = ready["cash_ledger"]["shared_cash_pool"]
+            self.assertEqual(pool["combined_total_cap"], "2000.00")
+            self.assertEqual(pool["monthly_remaining_after_max_one_time"], "0.00")
+            self.assertEqual(pool["one_time_remaining_after_max_monthly"], "1500.00")
+            self.assertIn("合计上限 2,000.00 元", "".join(ready["plain_summary"]))
+
     def test_overdue_unreconciled_and_stale_verified_at(self) -> None:
         """起点过旧标待核对；逾期未核对支出按今日待扣；逾期未核对收入继续列为在途。"""
         with tempfile.TemporaryDirectory() as tmp:
@@ -458,6 +485,8 @@ class Stage13CashLedgerTests(unittest.TestCase):
             self.assertTrue({"cash_verified_stale", "overdue_outflow_unreconciled", "overdue_inflow_pending"}.issubset(gap_codes))
             # 买入意图降级为 needs_review（不直接标可执行）
             self.assertEqual(report["actions"]["buy"][0]["status"], "needs_review")
+            self.assertIn("核对", report["hero"]["next_step_headline"])
+            self.assertNotIn("当前核对可用现金", report["plain_summary"][0])
 
     def test_horizon_end_truncation_defers_shifted_inflow(self) -> None:
         """12-31 工资延后 2 天落入 2027-01-02，不计入 12 月期末余额，留作期末在途。"""

@@ -6,6 +6,7 @@ import {
   removeJournal, saveJournal, searchFunds,
 } from '@/api/client'
 import type { DecisionTracking, JournalEntry, JournalFacts, PortfolioFundingProfile } from '@/api/types'
+import { executionLabel, trackingScenarios } from '@/shared/journalTracking'
 import { DRAWER_HISTORY_MARKER } from '@/shared/drawerHistory'
 import { formatBeijingDateTimeWithYear } from '@/shared/formatters'
 import Button from './ui/Button.vue'
@@ -89,9 +90,8 @@ function showError(msg: string) {
 }
 const reasonRequired = computed(() => form.value.execution === 'partial' || form.value.execution === 'different')
 const executionRequired = computed(() => Boolean(form.value.decision_id?.trim() || form.value.voucher_ref?.trim()))
-const executionLabels = { as_suggested: '按建议', partial: '部分按建议', different: '未按建议' }
 const scenarioLabels = { suggested: '按原建议', actual: '实际做法', hold: '维持现状' }
-const scenarios = ['suggested', 'actual', 'hold'] as const
+const visibleScenarios = computed(() => trackingScenarios(tracking.value))
 const cashEvents = computed(() => (profile.value?.cash_events ?? []).filter(event =>
   event.category === (form.value.side === 'buy' ? 'pending_purchase' : 'pending_redemption')
   && (!event.fund_code || event.fund_code === form.value.code) && event.recurrence !== 'monthly',
@@ -144,12 +144,6 @@ function edit(row: JournalEntry | null) {
     .then((value) => { if (pVersion === profileVersion) profile.value = value })
     .catch((cause) => { if (pVersion === profileVersion && screen.value === 'edit') showError(message(cause)) })
 }
-
-watch(() => form.value.decision_id, (id) => {
-  if (!id?.trim() && (form.value.execution === 'as_suggested' || form.value.execution === 'partial')) {
-    form.value.execution = null
-  }
-})
 
 watch(() => [form.value.side, form.value.code] as const, () => {
   if (form.value.cash_event_id && profile.value && !cashEvents.value.some(ev => ev.id === form.value.cash_event_id)) {
@@ -271,7 +265,7 @@ async function submit() {
       return
     }
     if ((f.execution === 'partial' || f.execution === 'different') && !trimOrNull(f.reason)) {
-      showError('部分按建议或未按建议执行时，请填写执行差异理由')
+      showError(cleanDecisionId ? '请填写与建议不同的执行理由' : '请填写独立操作的理由')
       return
     }
   }
@@ -365,7 +359,7 @@ async function submit() {
         @click="detail(row)"
       >
         <span><strong>{{ row.name }}</strong> · {{ row.code }}</span>
-        <span>{{ direction(row.side) }} · {{ cashText(row) }}</span>
+        <span>{{ direction(row.side) }} · {{ cashText(row) }}<template v-if="row.execution"> · {{ executionLabel(row.execution, row.decision_id) }}</template></span>
         <small>确认日 {{ row.confirmed_on || '待补' }} · {{ row.reason || '未填理由' }}</small>
       </button>
     </div>
@@ -490,11 +484,12 @@ async function submit() {
               :open="advancedOpen"
               @toggle="advancedOpen = ($event.target as HTMLDetailsElement).open"
             >
-              <summary>进阶资金对账与建议关联（可选）</summary>
+              <summary>资金对账与建议关联{{ executionRequired ? '（须确认执行情况）' : '（可选）' }}</summary>
               <div class="journal-form pt-2">
                 <label>关联建议编号<input
                   v-model.trim="form.decision_id"
                   placeholder="可从今日决策进入，自动关联"
+                  @input="form.execution = null"
                 ></label>
                 <label v-if="form.decision_id">关联操作<select v-model="form.decision_action">
                   <option value="primary">首项建议</option>
@@ -513,7 +508,7 @@ async function submit() {
                     v-if="form.decision_id"
                     value="partial"
                   >部分按建议</option>
-                  <option value="different">未按建议</option>
+                  <option value="different">{{ executionLabel('different', form.decision_id) }}</option>
                 </select></label>
                 <label v-if="form.side === 'buy'">申购预算归属<select v-model="form.budget_source">
                   <option :value="null">待核对</option>
@@ -565,7 +560,7 @@ async function submit() {
               v-model="form.reason"
               :required="reasonRequired"
               rows="2"
-              :placeholder="reasonRequired ? '请说明与原建议不同的执行理由' : '选填'"
+              :placeholder="reasonRequired ? (form.decision_id ? '请说明与原建议不同的执行理由' : '请说明本次独立操作的理由') : '选填'"
             /></label>
             <label>标签<input
               v-model="tagText"
@@ -620,6 +615,9 @@ async function submit() {
                 <dt>凭证号</dt><dd>{{ original.voucher_ref || '待核对' }}</dd>
                 <dt>实际费用</dt><dd>{{ money(original.fee) }}</dd>
                 <dt>确认净值</dt><dd>{{ original.confirmed_nav || '待核对' }}</dd>
+              </template>
+              <template v-if="original.execution">
+                <dt>执行情况</dt><dd>{{ executionLabel(original.execution, original.decision_id) }}</dd>
               </template>
               <dt>理由</dt><dd>{{ original.reason || '—' }}</dd>
               <dt>标签</dt><dd>{{ original.tags.join('、') || '—' }}</dd>
@@ -681,12 +679,26 @@ async function submit() {
         </p>
         <section
           v-if="tracking && (screen === 'detail' || screen === 'tracking')"
-          class="space-y-3"
+          class="grid gap-3"
           aria-label="成交对账与跟踪"
         >
-          <h3 class="font-medium">
+          <h3
+            v-if="screen === 'detail'"
+            class="font-medium"
+          >
             成交对账与跟踪
           </h3>
+          <ul
+            v-if="tracking.gaps.length"
+            class="list-disc pl-5 text-(--text-secondary)"
+          >
+            <li
+              v-for="gap in tracking.gaps"
+              :key="gap"
+            >
+              {{ gap }}
+            </li>
+          </ul>
           <dl class="font-numeric">
             <template v-if="tracking.suggestion">
               <dt>原建议时间</dt><dd>{{ tracking.as_of ? formatBeijingDateTimeWithYear(tracking.as_of) : '待核对' }}</dd>
@@ -710,7 +722,7 @@ async function submit() {
             :key="row.id"
             class="entry font-numeric"
           >
-            <h4>{{ row.name }} · {{ direction(row.side) }} · {{ row.execution ? executionLabels[row.execution] : '未登记执行情况' }}</h4>
+            <h4>{{ row.name }} · {{ direction(row.side) }} · {{ executionLabel(row.execution, tracking.report_id) }}</h4>
             <dl>
               <dt>凭证号</dt><dd>{{ row.voucher_ref || '待核对' }}</dd>
               <dt>{{ row.side === 'buy' ? '申请金额' : '赎回毛额' }}</dt><dd>{{ money(row.requested_amount ?? row.redemption_gross) }}</dd>
@@ -730,37 +742,31 @@ async function submit() {
             {{ tracking.scope === 'transaction' ? '本笔成交' : '原建议持仓与现金快照' }} · {{ tracking.from_date }} 至 {{ tracking.through_date }} · {{ tracking.valuation_points }} 个净值观测日
           </p>
           <section
-            v-for="key in scenarios.filter(item => item !== 'suggested' || tracking?.report_id)"
+            v-for="key in visibleScenarios"
             :key="key"
             class="entry font-numeric"
           >
             <h4>{{ scenarioLabels[key] }}</h4>
             <dl>
-              <dt>费用后收益</dt>
-              <dd :class="profitTone(tracking.results[key]?.profit)">
-                {{ signedMoney(tracking.results[key]?.profit) }}
-              </dd>
-              <dt>收益率</dt>
-              <dd :class="profitTone(tracking.results[key]?.return_pct)">
-                {{ signedPct(tracking.results[key]?.return_pct) }}
-              </dd>
-              <dt>同期最大回撤</dt><dd>{{ tracking.results[key] ? `${tracking.results[key].drawdown_pct}%` : '待核对' }}</dd>
+              <template v-if="tracking.valuation_points && tracking.results[key]">
+                <dt>费用后收益</dt>
+                <dd :class="profitTone(tracking.results[key].profit)">
+                  {{ signedMoney(tracking.results[key].profit) }}
+                </dd>
+                <dt>收益率</dt>
+                <dd :class="profitTone(tracking.results[key].return_pct)">
+                  {{ signedPct(tracking.results[key].return_pct) }}
+                </dd>
+                <dt>同期最大回撤</dt><dd>{{ tracking.results[key].drawdown_pct }}%</dd>
+              </template>
+              <template v-else-if="tracking.valuation_points">
+                <dt>费用后收益</dt><dd>待核对</dd>
+              </template>
               <template v-if="tracking.report_id">
                 <dt>正常情景最低现金</dt><dd>{{ money(tracking.cash_minimum[key]) }}</dd>
               </template>
             </dl>
           </section>
-          <ul
-            v-if="tracking.gaps.length"
-            class="list-disc pl-5 text-(--text-secondary)"
-          >
-            <li
-              v-for="gap in tracking.gaps"
-              :key="gap"
-            >
-              {{ gap }}
-            </li>
-          </ul>
         </section>
       </div>
     </Drawer>

@@ -31,6 +31,7 @@ import TodayDecisionDrawer from '@/components/TodayDecisionDrawer.vue'
 import WorkbenchPageHeader from '@/components/WorkbenchPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
 import { formatBeijingDateTime } from '@/shared/formatters'
+import { useReportExpiry } from '@/shared/reportExpiry'
 import { formatBeijing, formatDecimal, newIdempotencyKey } from '@/shared/simulation'
 
 const loading = ref(true)
@@ -164,6 +165,28 @@ const isViewingHistory = computed(() => (
   Boolean(report.value && history.value.length > 0 && report.value.id !== history.value[0].id)
 ))
 
+const expired = useReportExpiry(report)
+const isSnapshot = computed(() => expired.value || isViewingHistory.value)
+const cashStatus = computed(() => report.value?.cash_ledger?.capacity_status ?? report.value?.hero.capacity_status)
+const capacityReady = computed(() => !isSnapshot.value && cashStatus.value === 'ready')
+const cashIssues = computed(() => {
+  const current = report.value
+  if (!current) return []
+  const issues = current.gaps
+    .filter(gap => ['journal_reconciliation', 'starting_cash_missing', 'cash_floor_missing'].includes(gap.code))
+    .map(gap => gap.label)
+  if (current.gaps.some(gap => ['cash_verified_stale', 'cash_verified_at_missing'].includes(gap.code))) {
+    issues.push(`请核对 ${current.horizon.start_date} 的可用余额。`)
+  }
+  for (const item of current.reconciliation_items) {
+    if (item.status === 'overdue_unreconciled' || item.status === 'overdue_pending') {
+      const treatment = item.direction === 'outflow' ? '核对是否已扣，测算已预留' : '核对是否到账，暂未计入'
+      issues.push(`${item.label} ${moneyText(item.amount)}，${treatment}。`)
+    }
+  }
+  return issues
+})
+
 const filteredHoldings = computed(() => {
   const items = report.value?.holdings ?? []
   if (holdingFilter.value === 'all') return items
@@ -290,7 +313,7 @@ onMounted(loadInitial)
           <Button
             variant="ghost"
             size="compact"
-            :disabled="generating"
+            :disabled="generating || loading || !profile"
             @click="drawerOpen = true"
           >
             <template #icon>
@@ -349,7 +372,7 @@ onMounted(loadInitial)
       </p>
 
       <EmptyState
-        v-else-if="!report"
+        v-else-if="!report && !error"
         title="还没有组合分析"
         :description="profile?.exists
           ? '你的资金底账已填好，点击「生成分析」即可看到仓位健康度与未来 30 天现金水位。'
@@ -377,27 +400,27 @@ onMounted(loadInitial)
       </EmptyState>
 
       <article
-        v-else
+        v-else-if="report"
         :key="report.id"
         class="space-y-4"
       >
         <!-- 仅在旧快照或降级时显示克制横幅，不把工程元信息摆在首屏 -->
         <div
-          v-if="report.expired || report.model_status !== 'ok' || isViewingHistory"
+          v-if="isSnapshot || report.model_status !== 'ok'"
           class="pa-notice"
           role="status"
         >
           <span v-if="isViewingHistory">
             正在查看历史快照（{{ formatBeijing(report.as_of) }}）。
           </span>
-          <span v-else-if="report.expired">
-            数据有更新，当前展示 {{ formatBeijing(report.as_of) }} 的旧快照。
+          <span v-else-if="expired">
+            {{ formatBeijing(report.as_of) }} 的报告已过期。
           </span>
           <span v-if="report.model_status !== 'ok'">
             {{ modelStatusLabel[report.model_status] ?? report.model_status }}。
           </span>
           <button
-            v-if="report.expired || isViewingHistory"
+            v-if="isSnapshot"
             type="button"
             class="pa-notice__btn ui-press"
             :disabled="generating"
@@ -412,10 +435,65 @@ onMounted(loadInitial)
           aria-label="核心结论"
           class="space-y-3"
         >
-          <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:gap-3">
+          <details
+            v-if="isSnapshot"
+            class="pa-panel pa-details"
+          >
+            <summary class="pa-summary">
+              原报告摘要 · 持仓 {{ moneyText(report.hero.holdings_total) }}
+            </summary>
+            <p
+              v-for="(line, idx) in report.plain_summary"
+              :key="idx"
+              class="text-[14px]"
+            >
+              {{ line }}
+            </p>
+          </details>
+          <div
+            v-else-if="!capacityReady"
+            class="pa-panel flex flex-col items-start gap-2"
+          >
+            <div class="flex w-full flex-wrap items-center justify-between gap-2">
+              <h2 class="pa-heading">
+                {{ cashStatus === 'needs_verification' ? '现金待核对' : '资金底账待补全' }}
+              </h2>
+              <span class="text-[12px] text-(--text-secondary)">
+                上次核对 {{ report.hero.cash_verified_at || '未记录' }}
+              </span>
+            </div>
+            <p
+              v-for="(issue, index) in cashIssues"
+              :key="index"
+              class="text-[13px] text-(--text-secondary)"
+            >
+              {{ issue }}
+            </p>
+            <p class="text-[13px] font-numeric">
+              起点现金 {{ moneyText(report.hero.starting_cash) }} · 保留线 {{ moneyText(report.hero.cash_floor) }}
+            </p>
+            <p
+              v-if="report.cash_ledger?.shared_cash_pool"
+              class="text-[13px] text-(--text-secondary) font-numeric"
+            >
+              仅供参考 · 一次性上限 {{ moneyText(report.hero.max_investable_now) }}，本月追加上限 {{ moneyText(report.hero.monthly_additional_capacity) }}。两者共用现金，合计不超过 {{ moneyText(report.cash_ledger.shared_cash_pool.combined_total_cap) }}。
+            </p>
+            <Button
+              size="compact"
+              variant="secondary"
+              :disabled="!profile || generating"
+              @click="drawerOpen = true"
+            >
+              核对资金底账
+            </Button>
+          </div>
+          <div
+            v-else
+            class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:gap-3"
+          >
             <div class="pa-metric">
               <span class="pa-metric__label">
-                {{ report.hero.first_amount_fund_code ? '建议首笔金额' : '留足保留线后可投' }}
+                {{ report.hero.first_amount_fund_code ? '方案首笔金额' : '底账一次性上限' }}
               </span>
               <strong class="pa-metric__value font-numeric">
                 <template v-if="report.hero.first_amount_fund_code">
@@ -436,10 +514,10 @@ onMounted(loadInitial)
                   </template>
                 </template>
                 <template v-else-if="report.hero.monthly_additional_capacity !== undefined && report.hero.monthly_additional_capacity !== null">
-                  本月还能追加 {{ moneyText(report.hero.monthly_additional_capacity) }}（共用余钱）
+                  本月追加上限 {{ moneyText(report.hero.monthly_additional_capacity) }}（共用额度）
                 </template>
                 <template v-else>
-                  点击右上角「资金底账」补充后自动计算
+                  核对资金底账后更新分析
                 </template>
               </span>
             </div>
@@ -479,7 +557,7 @@ onMounted(loadInitial)
                 {{ report.hero.next_step_headline }}
               </strong>
               <span class="pa-metric__sub font-numeric">
-                手头现金 {{ moneyText(report.hero.starting_cash) }}
+                起点现金 {{ moneyText(report.hero.starting_cash) }} · 核对于 {{ report.hero.cash_verified_at }}
                 <template v-if="report.hero.executable_action_count > 0">
                   · 可做 {{ report.hero.executable_action_count }} 项
                 </template>
@@ -490,11 +568,13 @@ onMounted(loadInitial)
             </div>
           </div>
 
-          <!-- 大白话结论 -->
-          <div class="pa-panel space-y-2">
+          <div
+            v-if="capacityReady"
+            class="pa-panel space-y-2"
+          >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="pa-heading">
-                一句话看懂
+                资金与方案摘要
               </h2>
               <span class="text-[12px] text-(--text-tertiary) font-numeric">
                 更新于 {{ formatBeijing(report.as_of) }}
@@ -565,38 +645,30 @@ onMounted(loadInitial)
 
         <!-- 第一层可视化 ②：未来 30 天现金安全水位折线图 -->
         <section
-          v-if="report.cash_ledger"
+          v-if="report.cash_ledger?.ready"
           aria-label="未来现金安全水位"
           class="pa-panel space-y-3"
         >
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 class="pa-heading">
-                未来现金安全水位
+                {{ isSnapshot ? '原报告现金测算' : '未来现金安全水位' }}
               </h2>
               <p class="mt-0.5 text-[12px] text-(--text-secondary) font-numeric">
                 {{ report.cash_ledger.horizon_start }} 至 {{ report.cash_ledger.horizon_end }} ·
-                基于当前基准底账（不含本次新买扣款），模拟工资晚到 {{ report.cash_ledger.salary_delay_days }} 天或赎回未到账
+                基于报告生成时的底账（不含本次新买扣款），模拟工资晚到 {{ report.cash_ledger.salary_delay_days }} 天或赎回未到账
               </p>
             </div>
             <span
               class="pa-badge"
-              :class="report.cash_ledger.capacity_status === 'ready'
-                ? 'pa-badge--info'
-                : report.cash_ledger.capacity_status === 'needs_verification'
-                  ? 'pa-badge--warn'
-                  : 'pa-badge--muted'"
+              :class="isSnapshot ? 'pa-badge--muted' : capacityReady ? 'pa-badge--info' : 'pa-badge--warn'"
             >
-              {{ report.cash_ledger.capacity_status === 'ready'
-                ? '底账已核对'
-                : report.cash_ledger.capacity_status === 'needs_verification'
-                  ? '起点待更新'
-                  : '待补资金底账' }}
+              {{ isSnapshot ? '历史快照' : capacityReady ? '底账已核对' : '现金待核对' }}
             </span>
           </div>
 
           <div
-            v-if="report.cash_ledger.verification_warnings.length"
+            v-if="!isSnapshot && report.cash_ledger.verification_warnings.length"
             role="status"
             class="rounded-(--radius-control) bg-(--status-warning-bg) px-3 py-2 text-[12px] text-(--status-warning) space-y-1"
           >
@@ -608,33 +680,18 @@ onMounted(loadInitial)
             </p>
           </div>
 
-          <template v-if="report.cash_ledger.ready">
-            <CashRunwayChart
-              :ledger="report.cash_ledger"
-              :cash-floor="report.hero.cash_floor"
-            />
+          <CashRunwayChart
+            :ledger="report.cash_ledger"
+            :cash-floor="report.hero.cash_floor"
+          />
 
-            <div class="pa-cash-footnotes font-numeric">
-              <span v-if="report.cash_ledger.earliest_action.effective_trade_date">
-                最早可动参考：<strong>{{ report.cash_ledger.earliest_action.effective_trade_date }}</strong>（{{ report.cash_ledger.earliest_action.submit_deadline }}）
-              </span>
-              <span v-if="report.cash_ledger.monthly_runway">
-                长期月投承受力：<strong>{{ moneyText(report.cash_ledger.monthly_runway.max_sustainable_monthly_extra_36m) }}/月</strong>
-              </span>
-            </div>
-          </template>
-          <div
-            v-else
-            class="pa-subcard flex flex-wrap items-center justify-between gap-2 text-[13px] text-(--text-secondary)"
-          >
-            <span>补齐当前可用现金和保留底线后，这里会画出未来 30 天的安全水位曲线。</span>
-            <Button
-              variant="secondary"
-              size="compact"
-              @click="drawerOpen = true"
-            >
-              去填写现金起点
-            </Button>
+          <div class="pa-cash-footnotes font-numeric">
+            <span v-if="capacityReady && report.cash_ledger.earliest_action.effective_trade_date">
+              最早交易日参考 <strong>{{ report.cash_ledger.earliest_action.submit_deadline || report.cash_ledger.earliest_action.effective_trade_date }}</strong>
+            </span>
+            <span v-if="report.cash_ledger.monthly_runway">
+              长期月投承受力：<strong>{{ moneyText(report.cash_ledger.monthly_runway.max_sustainable_monthly_extra_36m) }}/月</strong>
+            </span>
           </div>
         </section>
 
@@ -645,7 +702,7 @@ onMounted(loadInitial)
           class="pa-panel space-y-3"
         >
           <h2 class="pa-heading">
-            本次操作建议
+            {{ isSnapshot ? '历史方案' : capacityReady ? '本次操作建议' : '原方案待核对' }}
           </h2>
 
           <div
@@ -653,10 +710,10 @@ onMounted(loadInitial)
             class="pa-subcard space-y-1 text-[13px]"
           >
             <p class="font-medium text-(--text-primary)">
-              建议先停定投：{{ report.actions.paused_recurring_codes.join('、') }}
+              方案拟暂停定投：{{ report.actions.paused_recurring_codes.join('、') }}
             </p>
             <p class="text-(--text-secondary)">
-              在支付宝确认暂停生效日与近期已受理扣款，避免继续占用现金。
+              暂停生效日与已受理扣款以支付宝记录为准。
             </p>
           </div>
 
@@ -673,12 +730,12 @@ onMounted(loadInitial)
                 class="pa-badge"
                 :class="item.status === 'executable' ? 'pa-badge--info' : item.status === 'blocked' ? 'pa-badge--error' : 'pa-badge--warn'"
               >
-                {{ actionStatusLabel[item.status] ?? item.status }}
+                {{ isSnapshot ? '当时' : '' }}{{ actionStatusLabel[item.status] ?? item.status }}
               </span>
             </div>
             <dl class="pa-kv">
               <div>
-                <dt>首笔可执行</dt>
+                <dt>{{ capacityReady ? '首笔可执行' : '原方案首笔' }}</dt>
                 <dd class="font-numeric font-medium">
                   {{ item.executable_amount !== null ? moneyText(item.executable_amount) : '暂不可下单' }}
                 </dd>
@@ -713,7 +770,10 @@ onMounted(loadInitial)
             <p class="text-[13px] text-(--text-secondary)">
               {{ item.reasons.join('；') }}
             </p>
-            <p class="text-[12px] text-(--text-tertiary)">
+            <p
+              v-if="!isSnapshot"
+              class="text-[12px] text-(--text-tertiary)"
+            >
               下单前核对：{{ item.review_conditions.join('；') }}
             </p>
           </div>
@@ -731,7 +791,7 @@ onMounted(loadInitial)
                 class="pa-badge"
                 :class="item.status === 'executable' ? 'pa-badge--info' : item.status === 'blocked' ? 'pa-badge--error' : 'pa-badge--warn'"
               >
-                {{ actionStatusLabel[item.status] ?? item.status }}
+                {{ isSnapshot ? '当时' : '' }}{{ actionStatusLabel[item.status] ?? item.status }}
               </span>
             </div>
             <dl class="pa-kv">
@@ -761,7 +821,10 @@ onMounted(loadInitial)
             <p class="text-[13px] text-(--text-secondary)">
               {{ item.reasons.join('；') }}
             </p>
-            <p class="text-[12px] text-(--text-tertiary)">
+            <p
+              v-if="!isSnapshot"
+              class="text-[12px] text-(--text-tertiary)"
+            >
               操作前核对：{{ item.review_conditions.join('；') }}
             </p>
           </div>
@@ -769,7 +832,7 @@ onMounted(loadInitial)
 
         <!-- 阻断型缺口提醒（精简展示，一键补充） -->
         <section
-          v-if="blockingGaps.length"
+          v-if="blockingGaps.length && !isSnapshot"
           aria-label="需要补充的信息"
           class="pa-panel space-y-2"
         >
@@ -824,7 +887,7 @@ onMounted(loadInitial)
               >
                 <div class="pa-subcard space-y-1 text-[12px]">
                   <div class="flex items-baseline justify-between gap-2">
-                    <span class="text-(--text-secondary)">一次性最多可投</span>
+                    <span class="text-(--text-secondary)">{{ capacityReady ? '一次性上限' : '一次性参考上限' }}</span>
                     <strong class="font-numeric text-[15px] text-(--text-primary)">
                       {{ moneyText(report.cash_ledger.max_investable_now?.amount) }}
                     </strong>
@@ -832,16 +895,22 @@ onMounted(loadInitial)
                   <p class="text-(--text-secondary)">
                     限制项：{{ report.cash_ledger.max_investable_now?.limiting_factors.join('、') || '无' }}
                   </p>
+                  <p class="text-(--text-secondary)">
+                    用足一次性额度后，月度剩余 {{ moneyText(report.cash_ledger.shared_cash_pool.monthly_remaining_after_max_one_time) }}
+                  </p>
                 </div>
                 <div class="pa-subcard space-y-1 text-[12px]">
                   <div class="flex items-baseline justify-between gap-2">
-                    <span class="text-(--text-secondary)">本月还能追加</span>
+                    <span class="text-(--text-secondary)">{{ capacityReady ? '本月追加上限' : '月度追加参考上限' }}</span>
                     <strong class="font-numeric text-[15px] text-(--text-primary)">
                       {{ moneyText(report.cash_ledger.monthly_additional_capacity?.amount) }}
                     </strong>
                   </div>
                   <p class="text-(--text-secondary)">
                     与一次性共用总上限 {{ moneyText(report.cash_ledger.shared_cash_pool.combined_total_cap) }}
+                  </p>
+                  <p class="text-(--text-secondary)">
+                    用足月度额度后，一次性剩余 {{ moneyText(report.cash_ledger.shared_cash_pool.one_time_remaining_after_max_monthly) }}
                   </p>
                 </div>
               </div>
