@@ -31,6 +31,7 @@ import type {
   HoldingsEntryPreviewResponse,
   HoldingsEntryRecognizeResponse,
   IntradayCurveResponse,
+  MarketHistoryResponse,
   OfficialDailyProfitResponse,
   PortfolioRiskResponse,
   SimulationAccount,
@@ -122,6 +123,18 @@ export function fetchFundPerformance(
   if (benchmark) params.set('benchmark', benchmark)
   return requestJson(
     `/api/funds/${encodeURIComponent(code)}/performance?${params.toString()}`,
+  )
+}
+
+export function fetchMarketHistory(
+  symbol: string,
+  range: MarketHistoryResponse['range'],
+  compare: string = '',
+): Promise<MarketHistoryResponse> {
+  const params = new URLSearchParams({ range })
+  if (compare && compare !== symbol) params.set('compare', compare)
+  return requestJson(
+    `/api/market-quotes/${encodeURIComponent(symbol)}/history?${params.toString()}`,
   )
 }
 

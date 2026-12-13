@@ -119,6 +119,50 @@ export interface MarketQuotesResponse {
   items: MarketQuoteItem[]
 }
 
+export interface MarketHistoryPoint {
+  date: string
+  raw_value: number
+  return_pct: number
+}
+
+export interface MarketHistoryResponse {
+  symbol: string
+  name: string
+  range: '1m' | '3m' | '6m' | '1y' | '3y'
+  source: string
+  start_date: string
+  end_date: string
+  latest_close: number
+  period_return_pct: number | null
+  period_high: number
+  period_low: number
+  max_drawdown_pct: number | null
+  points: MarketHistoryPoint[]
+  compare: {
+    symbol: string
+    name: string
+    source: string
+    latest_close: number
+    period_return_pct: number | null
+    points: MarketHistoryPoint[]
+  } | null
+  warnings: string[]
+}
+
+export const MARKET_TREND_OPTIONS: Array<{ symbol: MarketQuoteSymbol; label: string }> = [
+  { symbol: 'AU9999', label: '黄金 9999' },
+  { symbol: 'NDX', label: '纳指 100' },
+  { symbol: 'SPX', label: '标普 500' },
+  { symbol: 'CSI_HKC_INTERNET', label: '港股互联网' },
+  { symbol: 'HSI', label: '恒生指数' },
+  { symbol: 'CSI_ALL_SHARE', label: '中证全指' },
+  { symbol: 'CSI300', label: '沪深 300' },
+  { symbol: 'CSI_DIGITAL_ECON', label: '数字经济' },
+  { symbol: 'CSI_DIV_LOW_VOL', label: '红利低波' },
+  { symbol: 'CSI_BANKS', label: '中证银行' },
+  { symbol: 'CSI_AGG_BOND', label: '中证综合债' },
+]
+
 export interface MarketLinkageQuoteSummary {
   symbol: MarketQuoteSymbol
   name: string

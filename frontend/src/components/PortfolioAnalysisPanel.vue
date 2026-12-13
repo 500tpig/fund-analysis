@@ -120,7 +120,7 @@ function formatCorr(value: number | null): string {
       aria-haspopup="dialog"
       @click="openDrawer"
     >
-      <span class="portfolio-analysis__title">组合分析</span>
+      <span class="portfolio-analysis__title">持仓结构与相关性</span>
       <span class="portfolio-analysis__meta">
         最大单只 {{ formatPercent(analysis.concentration.max_weight_pct, { signed: false }) }}
         · 前五 {{ formatPercent(analysis.concentration.top5_weight_pct, { signed: false }) }}
@@ -129,14 +129,14 @@ function formatCorr(value: number | null): string {
 
     <Drawer
       v-model:show="drawerOpen"
-      title="组合分析"
+      title="持仓结构与相关性"
       width="clamp(620px, 42vw, 760px)"
       @close="closeDrawer"
     >
       <template #header>
         <div class="min-w-0 pr-4">
           <h2 class="truncate text-[20px] font-medium leading-7">
-            组合分析
+            持仓结构与相关性
           </h2>
           <p class="mt-1 text-[12px] leading-[18px] text-(--text-secondary)">
             最大单只 {{ formatPercent(analysis.concentration.max_weight_pct, { signed: false }) }}

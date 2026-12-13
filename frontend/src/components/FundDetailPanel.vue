@@ -378,11 +378,20 @@ function resetDetail(): void {
   officialProfitLoading.value = false
 }
 
+function defaultCurveTabForRow(row: HoldingRow): 'performance' | 'intraday' {
+  if (row.is_unheld_lookup) return 'performance'
+  // 休市、周末或无盘中分时估值时，直接落到「历史业绩」趋势图；交易时段有实时估值时默认「分时估值」。
+  if (props.marketSessionStatus === 'trading' && row.estimated_status === 'available') {
+    return 'intraday'
+  }
+  return 'performance'
+}
+
 function openDetail(row: HoldingRow): void {
   if (!row.is_fund_asset || !detailTabs.value.includes(detailTab.value)) detailTab.value = '走势概览'
   activeReadout.value = checking.value ? 'official' : 'main'
   selectedBenchmark.value = defaultBenchmarkForRow(row)
-  if (row.is_unheld_lookup) activeCurveTab.value = 'performance'
+  activeCurveTab.value = defaultCurveTabForRow(row)
   resetDetail()
   curveHintVisible.value = false
   if (row.is_fund_asset && window.matchMedia('(max-width: 768px)').matches) {

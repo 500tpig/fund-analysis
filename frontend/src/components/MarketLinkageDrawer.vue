@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { AlertTriangle, Filter } from '@lucide/vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { AlertTriangle, ChevronRight, Filter, TrendingUp } from '@lucide/vue'
 
-import type {
-  MarketLinkageQuoteSummary,
-  MarketQuoteItem,
-  MarketQuotesResponse,
-  PortfolioMarketLinkage,
-  ValueState,
+import { fetchMarketHistory } from '@/api/client'
+import {
+  MARKET_TREND_OPTIONS,
+  type HoldingRow,
+  type MarketHistoryResponse,
+  type MarketLinkageQuoteSummary,
+  type MarketQuoteItem,
+  type MarketQuotesResponse,
+  type PerformanceBenchmarkOption,
+  type PortfolioMarketLinkage,
+  type SelectedBenchmarkCode,
+  type ValueState,
 } from '@/api/types'
+import EmptyState from '@/components/EmptyState.vue'
+import FundCurveChart from '@/components/FundCurveChart.vue'
 import Drawer from '@/components/ui/Drawer.vue'
 import { sourceDisplayName } from '@/shared/dataStatus'
 import {
@@ -21,17 +29,21 @@ import {
   signedState,
   valueStateClass,
 } from '@/shared/formatters'
+import { chartColors } from '@/theme'
 
 const props = defineProps<{
   show: boolean
   quotes: MarketQuotesResponse | null | undefined
   linkage: PortfolioMarketLinkage | null | undefined
   activeSymbol?: string | null
+  initialSymbol?: string | null
+  rows?: HoldingRow[]
 }>()
 
 const emit = defineEmits<{
   'update:show': [value: boolean]
   'select-symbol': [symbol: string]
+  'open-fund': [payload: { code: string; name: string }]
   close: []
 }>()
 
@@ -39,6 +51,188 @@ const visible = computed({
   get: () => props.show,
   set: (value: boolean) => emit('update:show', value),
 })
+
+const trendSymbolSet = new Set<string>(MARKET_TREND_OPTIONS.map((item) => item.symbol))
+
+function resolveTrendSymbol(symbol: string | null | undefined): string | null {
+  const key = (symbol ?? '').trim().toUpperCase()
+  if (!key) return null
+  return trendSymbolSet.has(key) ? key : null
+}
+
+const trendOptions = computed(() => {
+  const linkedOrder = new Map<string, number>()
+  ;(props.linkage?.index_groups ?? []).forEach((group, idx) => {
+    const resolved = resolveTrendSymbol(group.symbol)
+    if (resolved && !linkedOrder.has(resolved)) linkedOrder.set(resolved, idx)
+  })
+  return [...MARKET_TREND_OPTIONS].sort((a, b) => {
+    const aRank = linkedOrder.has(a.symbol) ? linkedOrder.get(a.symbol)! : 100
+    const bRank = linkedOrder.has(b.symbol) ? linkedOrder.get(b.symbol)! : 100
+    if (aRank !== bRank) return aRank - bRank
+    return 0
+  })
+})
+
+const trendRanges: Array<{ value: MarketHistoryResponse['range']; label: string }> = [
+  { value: '1m', label: '近1月' },
+  { value: '3m', label: '近3月' },
+  { value: '6m', label: '近6月' },
+  { value: '1y', label: '近1年' },
+  { value: '3y', label: '近3年' },
+]
+
+const selectedTrendSymbol = ref<string>('AU9999')
+const trendRange = ref<MarketHistoryResponse['range']>('3m')
+const compareSymbol = ref<string>('')
+const trendData = ref<MarketHistoryResponse | null>(null)
+const trendLoading = ref(false)
+const trendError = ref<string | null>(null)
+const trendCache = new Map<string, MarketHistoryResponse>()
+const trendTopRef = ref<HTMLElement | null>(null)
+const trendTabsRef = ref<HTMLElement | null>(null)
+let trendRequestId = 0
+
+function scrollActiveTabIntoView(): void {
+  nextTick(() => {
+    const active = trendTabsRef.value?.querySelector<HTMLElement>('.linkage-trend-tab.is-active')
+    active?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  })
+}
+
+const compareOptions = computed<PerformanceBenchmarkOption[]>(() => [
+  { code: '' as SelectedBenchmarkCode, name: '不叠加对比' },
+  ...trendOptions.value
+    .filter((item) => item.symbol !== selectedTrendSymbol.value)
+    .map((item) => ({
+      code: item.symbol as SelectedBenchmarkCode,
+      name: item.label,
+    })),
+])
+
+const selectedQuote = computed<MarketQuoteItem | null>(() => (
+  quotesBySymbol.value.get(selectedTrendSymbol.value) ?? null
+))
+
+const trendSeries = computed(() => {
+  const payload = trendData.value
+  if (!payload?.points.length) return []
+  const list = [
+    {
+      name: payload.name,
+      color: chartColors.fund,
+      points: payload.points.map((point) => ({
+        x: point.date,
+        y: point.return_pct,
+      })),
+    },
+  ]
+  if (payload.compare?.points.length) {
+    list.push({
+      name: payload.compare.name,
+      color: chartColors.benchmark,
+      points: payload.compare.points.map((point) => ({
+        x: point.date,
+        y: point.return_pct,
+      })),
+    })
+  }
+  return list
+})
+
+const matchedLinkedRows = computed<HoldingRow[]>(() => {
+  const sym = selectedTrendSymbol.value
+  if (!sym || !props.rows?.length) return []
+  const matchSymbols = new Set<string>([sym])
+  if (sym === 'USDCNH') matchSymbols.add('USDCNY_PARITY')
+  if (sym === 'HKDCNH') matchSymbols.add('HKDCNY_PARITY')
+  return props.rows
+    .filter((row) => !row.is_cash_asset && (row.market_linkage?.filter_symbols ?? []).some((s) => matchSymbols.has(s)))
+    .sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0))
+})
+
+async function loadTrend(
+  symbol = selectedTrendSymbol.value,
+  range = trendRange.value,
+  compare = compareSymbol.value,
+): Promise<void> {
+  const normalizedCompare = compare === symbol ? '' : compare
+  const cacheKey = `${symbol}:${range}:${normalizedCompare}`
+  const requestId = ++trendRequestId
+  trendLoading.value = true
+  trendError.value = null
+  try {
+    const payload = trendCache.get(cacheKey) ?? await fetchMarketHistory(symbol, range, normalizedCompare)
+    if (requestId !== trendRequestId) return
+    if (!normalizedCompare || payload.compare) trendCache.set(cacheKey, payload)
+    trendData.value = payload
+    selectedTrendSymbol.value = symbol
+    trendRange.value = range
+    compareSymbol.value = normalizedCompare
+  } catch (caught) {
+    if (requestId !== trendRequestId) return
+    trendError.value = caught instanceof Error ? caught.message : '加载市场历史走势失败'
+  } finally {
+    if (requestId === trendRequestId) trendLoading.value = false
+  }
+}
+
+function selectTrendSymbol(symbol: string, scrollTop = false): void {
+  const resolved = resolveTrendSymbol(symbol)
+  if (!resolved) return
+  const nextCompare = compareSymbol.value === resolved ? '' : compareSymbol.value
+  selectedTrendSymbol.value = resolved
+  compareSymbol.value = nextCompare
+  scrollActiveTabIntoView()
+  void loadTrend(resolved, trendRange.value, nextCompare)
+  if (scrollTop) {
+    trendTopRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+}
+
+function selectTrendRange(range: MarketHistoryResponse['range']): void {
+  if (range === trendRange.value && trendData.value && !trendError.value) return
+  void loadTrend(selectedTrendSymbol.value, range, compareSymbol.value)
+}
+
+function selectCompareSymbol(code: string): void {
+  void loadTrend(selectedTrendSymbol.value, trendRange.value, code)
+}
+
+function defaultDrawerSymbol(): string {
+  const fromInit = resolveTrendSymbol(props.initialSymbol)
+  if (fromInit) return fromInit
+  const fromActive = resolveTrendSymbol(props.activeSymbol)
+  if (fromActive) return fromActive
+  return trendOptions.value[0]?.symbol ?? 'AU9999'
+}
+
+watch(
+  () => [props.show, props.initialSymbol] as const,
+  ([isOpen]) => {
+    if (!isOpen) return
+    const target = defaultDrawerSymbol()
+    if (compareSymbol.value === target) compareSymbol.value = ''
+    selectedTrendSymbol.value = target
+    scrollActiveTabIntoView()
+    void loadTrend(target, trendRange.value, compareSymbol.value)
+  },
+  { immediate: true },
+)
+
+function openHolding(row: HoldingRow): void {
+  emit('open-fund', { code: row.code, name: row.name })
+  emit('update:show', false)
+}
+
+function formatTrendPrice(value: number | null | undefined): string {
+  if (value == null) return '—'
+  const dec = selectedQuote.value?.decimals ?? 2
+  return value.toLocaleString('zh-CN', {
+    minimumFractionDigits: dec,
+    maximumFractionDigits: dec,
+  })
+}
 
 const futuresLinks = [
   { name: '纳指 100 期货 NQ', url: 'https://www.tradingview.com/symbols/CME_MINI-NQ1%21/' },
@@ -150,26 +344,234 @@ function chooseSymbol(symbol: string): void {
 <template>
   <Drawer
     v-model:show="visible"
-    title="市场与持仓关联"
-    width="clamp(600px, 44vw, 760px)"
+    title="市场趋势与持仓关联"
+    width="clamp(600px, 46vw, 780px)"
     @close="emit('close')"
   >
     <template #header>
       <div class="min-w-0 pr-4">
         <h2 class="truncate text-[20px] font-medium leading-7">
-          市场与持仓关联
+          市场趋势与持仓关联
         </h2>
         <p
           v-if="linkage"
           class="mt-1 text-[12px] leading-[18px] text-(--text-secondary) font-numeric"
         >
           可关联盘中行情 {{ linkage.coverage.linked_count }}/{{ linkage.coverage.total_count }} 只（{{ formatPercent(linkage.coverage.linked_weight_pct, { signed: false }) }}）
-          · 其余 {{ linkage.coverage.unlinked_realtime_count }} 只保留未知或仅日终
+          · 点品种看多周期趋势与对应持仓
         </p>
       </div>
     </template>
 
     <div class="linkage-drawer">
+      <!-- 0. 大类与市场多周期趋势（支持黄金/美股/港股/A股与同屏对比） -->
+      <section
+        ref="trendTopRef"
+        class="linkage-card linkage-trend-card"
+        aria-label="市场趋势"
+      >
+        <div
+          ref="trendTabsRef"
+          class="linkage-trend-tabs"
+          role="tablist"
+          aria-label="选择市场趋势品种"
+        >
+          <button
+            v-for="opt in trendOptions"
+            :key="opt.symbol"
+            type="button"
+            role="tab"
+            class="linkage-trend-tab ui-press"
+            :class="{ 'is-active': selectedTrendSymbol === opt.symbol }"
+            :aria-selected="selectedTrendSymbol === opt.symbol"
+            @click="selectTrendSymbol(opt.symbol)"
+          >
+            <span>{{ opt.label }}</span>
+            <span
+              v-if="quotesBySymbol.get(opt.symbol)?.change_pct != null"
+              class="linkage-trend-tab__pct font-numeric"
+              :class="valueStateClass(quoteState(quotesBySymbol.get(opt.symbol)!))"
+            >{{ formatPercent(quotesBySymbol.get(opt.symbol)?.change_pct) }}</span>
+          </button>
+        </div>
+
+        <div class="linkage-trend-head">
+          <div class="linkage-trend-title-group">
+            <div class="linkage-trend-title-row">
+              <span
+                v-if="selectedQuote"
+                class="linkage-dot"
+                :class="sessionDotClass(selectedQuote)"
+              />
+              <h3 class="linkage-trend-name">
+                {{ selectedQuote?.name || trendData?.name || selectedTrendSymbol }}
+              </h3>
+              <span
+                v-if="selectedQuote"
+                class="linkage-trend-session"
+              >{{ selectedQuote.session_label }}</span>
+            </div>
+            <p class="linkage-trend-sub font-numeric">
+              <template v-if="trendData">
+                日线收盘 {{ trendData.start_date }} 至 {{ trendData.end_date }}
+              </template>
+              <template v-if="selectedQuote?.quoted_at">
+                · 最新报价 {{ formatBeijingDateTime(selectedQuote.quoted_at, '—') }}
+              </template>
+            </p>
+          </div>
+          <button
+            v-if="(linkedCountBySymbol.get(selectedTrendSymbol) ?? 0) > 0"
+            type="button"
+            class="linkage-filter-chip ui-press"
+            :class="activeSymbol === selectedTrendSymbol ? 'is-active' : ''"
+            @click="chooseSymbol(selectedTrendSymbol)"
+          >
+            <Filter
+              class="h-3.5 w-3.5 shrink-0"
+              :stroke-width="1.75"
+            />
+            <span>{{ activeSymbol === selectedTrendSymbol ? '取消主表筛选' : `在主表筛 ${linkedCountBySymbol.get(selectedTrendSymbol)} 只` }}</span>
+          </button>
+        </div>
+
+        <div
+          v-if="trendData"
+          class="linkage-trend-metrics font-numeric"
+        >
+          <div class="linkage-trend-metric">
+            <span class="linkage-trend-metric__label">区间涨跌</span>
+            <strong
+              class="linkage-trend-metric__val"
+              :class="valueStateClass(signedState(trendData.period_return_pct))"
+            >{{ formatPercent(trendData.period_return_pct) }}</strong>
+          </div>
+          <div class="linkage-trend-metric">
+            <span class="linkage-trend-metric__label">最新收盘</span>
+            <strong class="linkage-trend-metric__val">{{ formatTrendPrice(trendData.latest_close) }}</strong>
+          </div>
+          <div class="linkage-trend-metric">
+            <span class="linkage-trend-metric__label">区间低 / 高</span>
+            <strong class="linkage-trend-metric__val">{{ formatTrendPrice(trendData.period_low) }} / {{ formatTrendPrice(trendData.period_high) }}</strong>
+          </div>
+          <div class="linkage-trend-metric">
+            <span class="linkage-trend-metric__label">最大回撤</span>
+            <strong
+              class="linkage-trend-metric__val"
+              :class="trendData.max_drawdown_pct != null && trendData.max_drawdown_pct < 0 ? valueStateClass('fall', 'muted') : ''"
+            >{{ trendData.max_drawdown_pct == null ? '—' : `${trendData.max_drawdown_pct.toFixed(2)}%` }}</strong>
+          </div>
+        </div>
+
+        <div
+          v-if="trendLoading && !trendData"
+          class="skeleton skeleton--block loading-state [--skeleton-min-height:13rem]"
+          role="status"
+        >
+          加载历史趋势
+        </div>
+        <div
+          v-else-if="trendError && !trendSeries.length"
+          class="alert-banner alert-banner--error"
+        >
+          {{ trendError }}
+        </div>
+        <FundCurveChart
+          v-else-if="trendSeries.length"
+          :series="trendSeries"
+          x-mode="date"
+          :benchmark-options="compareOptions"
+          :benchmark-code="compareSymbol"
+          :refreshing="trendLoading"
+          @update:benchmark-code="selectCompareSymbol"
+        >
+          <template #toolbar-prefix>
+            <div class="text-filters">
+              <button
+                v-for="item in trendRanges"
+                :key="item.value"
+                type="button"
+                class="text-filter ui-press"
+                :aria-pressed="trendRange === item.value"
+                :class="trendRange === item.value ? 'is-active' : ''"
+                @click="selectTrendRange(item.value)"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+          </template>
+        </FundCurveChart>
+        <EmptyState
+          v-else
+          title="暂无历史走势数据"
+        />
+
+        <p
+          v-if="trendData?.warnings?.length"
+          class="linkage-warn-line"
+        >
+          <AlertTriangle
+            class="h-3.5 w-3.5 shrink-0"
+            :stroke-width="1.75"
+          />
+          <span>{{ trendData.warnings.join('；') }}</span>
+        </p>
+
+        <p
+          v-if="selectedQuote?.warning"
+          class="linkage-warn-line"
+        >
+          <AlertTriangle
+            class="h-3.5 w-3.5 shrink-0"
+            :stroke-width="1.75"
+          />
+          <span>{{ quoteSnapshotLabel(selectedQuote) }} · {{ selectedQuote.warning }}</span>
+        </p>
+
+        <div
+          v-if="matchedLinkedRows.length"
+          class="linkage-trend-holdings"
+        >
+          <div class="linkage-trend-holdings__head">
+            <span>你的关联持仓（{{ matchedLinkedRows.length }} 只）</span>
+            <span class="linkage-trend-holdings__hint">点击查看基金详情与净值</span>
+          </div>
+          <ul class="linkage-trend-holdings__list">
+            <li
+              v-for="row in matchedLinkedRows"
+              :key="row.code"
+            >
+              <button
+                type="button"
+                class="linkage-trend-holding-row ui-press"
+                @click="openHolding(row)"
+              >
+                <span class="linkage-trend-holding-row__left">
+                  <span class="linkage-trend-holding-row__name">{{ row.name }}</span>
+                  <span class="linkage-trend-holding-row__meta font-numeric">
+                    {{ row.code }} · {{ row.amount != null ? `¥${formatMoney(row.amount)}` : '—' }}
+                  </span>
+                </span>
+                <span class="linkage-trend-holding-row__right font-numeric">
+                  <span
+                    v-if="row.daily_return_pct != null"
+                    :class="valueStateClass(signedState(row.daily_return_pct))"
+                  >{{ formatPercent(row.daily_return_pct) }}</span>
+                  <span
+                    v-else
+                    class="text-(--text-tertiary)"
+                  >—</span>
+                  <ChevronRight
+                    class="h-3.5 w-3.5 text-(--text-tertiary)"
+                    :stroke-width="1.75"
+                  />
+                </span>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </section>
+
       <p
         v-if="linkage?.basis_note"
         class="linkage-drawer__note"
@@ -396,14 +798,28 @@ function chooseSymbol(symbol: string): void {
                   >
                     {{ formatQuoteChange(item) }}
                   </div>
-                  <button
-                    v-if="(linkedCountBySymbol.get(item.symbol) ?? 0) > 0"
-                    type="button"
-                    class="linkage-mini-filter ui-press"
-                    @click="chooseSymbol(item.symbol)"
-                  >
-                    看 {{ linkedCountBySymbol.get(item.symbol) }} 只
-                  </button>
+                  <div class="linkage-market-row__actions">
+                    <button
+                      v-if="resolveTrendSymbol(item.symbol)"
+                      type="button"
+                      class="linkage-mini-filter ui-press"
+                      @click="selectTrendSymbol(item.symbol, true)"
+                    >
+                      <TrendingUp
+                        class="h-3.5 w-3.5 shrink-0"
+                        :stroke-width="1.75"
+                      />
+                      <span>趋势</span>
+                    </button>
+                    <button
+                      v-if="(linkedCountBySymbol.get(item.symbol) ?? 0) > 0"
+                      type="button"
+                      class="linkage-mini-filter ui-press"
+                      @click="chooseSymbol(item.symbol)"
+                    >
+                      筛 {{ linkedCountBySymbol.get(item.symbol) }} 只
+                    </button>
+                  </div>
                 </div>
               </li>
             </ul>
@@ -813,6 +1229,9 @@ function chooseSymbol(symbol: string): void {
 
 .linkage-mini-filter {
   margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-height: 44px;
   padding: 0 10px;
   border: 0;
@@ -822,6 +1241,206 @@ function chooseSymbol(symbol: string): void {
   font-size: 12px;
   cursor: pointer;
   touch-action: manipulation;
+}
+
+.linkage-market-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.linkage-trend-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.linkage-trend-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.linkage-trend-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.linkage-trend-tab:hover {
+  background: var(--bg-elevated-hover);
+  color: var(--text-primary);
+}
+
+.linkage-trend-tab.is-active {
+  border-color: var(--brand-accent);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.linkage-trend-tab__pct {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.linkage-trend-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.linkage-trend-title-group {
+  min-width: 0;
+}
+
+.linkage-trend-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.linkage-trend-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.linkage-trend-session {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.linkage-trend-sub {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+.linkage-trend-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.linkage-trend-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.linkage-trend-metric__label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.linkage-trend-metric__val {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.linkage-trend-holdings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.linkage-trend-holdings__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.linkage-trend-holdings__hint {
+  color: var(--text-tertiary);
+}
+
+.linkage-trend-holdings__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.linkage-trend-holding-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.linkage-trend-holding-row:hover {
+  background: var(--bg-elevated-hover);
+}
+
+.linkage-trend-holding-row__left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.linkage-trend-holding-row__name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.linkage-trend-holding-row__meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.linkage-trend-holding-row__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .linkage-mini-filter:hover {
@@ -866,7 +1485,10 @@ function chooseSymbol(symbol: string): void {
 :root:not([data-theme="dark"]) .linkage-index-btn,
 :root:not([data-theme="dark"]) .linkage-fx-item,
 :root:not([data-theme="dark"]) .linkage-market-row,
-:root:not([data-theme="dark"]) .linkage-unknown-item {
+:root:not([data-theme="dark"]) .linkage-unknown-item,
+:root:not([data-theme="dark"]) .linkage-trend-tab,
+:root:not([data-theme="dark"]) .linkage-trend-metric,
+:root:not([data-theme="dark"]) .linkage-trend-holding-row {
   background: var(--bg-surface);
 }
 
@@ -880,6 +1502,10 @@ function chooseSymbol(symbol: string): void {
 @media (max-width: 520px) {
   .linkage-fx-grid {
     grid-template-columns: 1fr;
+  }
+
+  .linkage-trend-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

@@ -109,6 +109,7 @@ const publicSearchError = ref<string | null>(null)
 const statusFilter = ref<ValuationFilter>('all')
 const marketFilterSymbol = ref<string | null>(null)
 const marketDrawerOpen = ref(false)
+const marketDrawerSymbol = ref<string | null>(null)
 const dailyBrief = ref<InstanceType<typeof DailyBriefDrawer> | null>(null)
 const todayDecision = ref<InstanceType<typeof TodayDecisionDrawer> | null>(null)
 const mobileSearchOpen = ref(false)
@@ -304,11 +305,27 @@ const displayRows = computed(() => {
     )
   })
 
-  if (!sortField.value || !sortOrder.value) return rows
+  const viewMap = rowValuationMap.value
+  if (!sortField.value || !sortOrder.value) {
+    // 默认智能排序：有当期收益的基金优先（按收益绝对值降序，突出当日核心拉动与拖累），
+    // 其次按持仓金额降序，停留在前一期（—）的 QDII 与现金自然沉底。
+    return [...rows].sort((a, b) => {
+      if (a.is_cash_asset !== b.is_cash_asset) return a.is_cash_asset ? 1 : -1
+      const amtA = viewMap.get(a.id)?.amount ?? null
+      const amtB = viewMap.get(b.id)?.amount ?? null
+      const hasA = amtA != null
+      const hasB = amtB != null
+      if (hasA !== hasB) return hasA ? -1 : 1
+      if (hasA && hasB) {
+        const diff = Math.abs(amtB) - Math.abs(amtA)
+        if (diff !== 0) return diff
+      }
+      return compareNullableNumbers(a.amount, b.amount, -1)
+    })
+  }
 
   const field = sortField.value
   const orderFactor = sortOrder.value === 'asc' ? 1 : -1
-  const viewMap = rowValuationMap.value
   return [...rows].sort((a, b) => {
     if (field === 'name') {
       return orderFactor * a.name.localeCompare(b.name, 'zh-CN')
@@ -786,6 +803,11 @@ function toggleMarketFilter(symbol: string): void {
   marketFilterSymbol.value = marketFilterSymbol.value === symbol ? null : symbol
 }
 
+function openMarketTrend(symbol?: string | null): void {
+  marketDrawerSymbol.value = symbol ?? null
+  marketDrawerOpen.value = true
+}
+
 function clearMarketFilter(): void {
   marketFilterSymbol.value = null
 }
@@ -967,6 +989,7 @@ function closeSearch(event: KeyboardEvent | MouseEvent) {
     <div class="funds-context-band">
       <DailyContributionBar
         v-if="valuationSummaryView.contributions.length"
+        class="funds-contrib-desktop"
         :items="valuationSummaryView.contributions"
         :date-hint="isLatestOfficialView && sessionDateLabel ? sessionDateLabel : ''"
         :aria-label="isLatestOfficialView && sessionDateLabel ? `${sessionDateLabel} 主要拉动与拖累` : '今日主要拉动与拖累'"
@@ -979,8 +1002,10 @@ function closeSearch(event: KeyboardEvent | MouseEvent) {
         :quotes="funds?.market_quotes"
         :linkage="funds?.market_linkage"
         :active-symbol="marketFilterSymbol"
+        :session-date="displaySession?.date ?? todayDateISO"
         @select-symbol="toggleMarketFilter"
-        @open-drawer="marketDrawerOpen = true"
+        @open-trend="openMarketTrend"
+        @open-drawer="openMarketTrend(null)"
       />
     </div>
 
@@ -1272,7 +1297,7 @@ function closeSearch(event: KeyboardEvent | MouseEvent) {
                 />
               </th>
               <th class="w-[19%] min-w-[156px] text-left">
-                进度与确定性
+                状态
               </th>
               <th
                 class="w-[13%] min-w-[100px] cursor-pointer text-right"
@@ -1519,7 +1544,10 @@ function closeSearch(event: KeyboardEvent | MouseEvent) {
       :quotes="funds?.market_quotes"
       :linkage="funds?.market_linkage"
       :active-symbol="marketFilterSymbol"
+      :initial-symbol="marketDrawerSymbol"
+      :rows="funds?.rows ?? []"
       @select-symbol="toggleMarketFilter"
+      @open-fund="openFundByCode"
     />
 
     <FundDetailDrawer
@@ -1594,12 +1622,11 @@ function closeSearch(event: KeyboardEvent | MouseEvent) {
 }
 
 .funds-status-cell__primary.is-info .funds-status-cell__dot {
-  background: var(--status-info);
+  background: var(--text-tertiary);
 }
 
 .funds-status-cell__primary.is-warning {
   color: var(--status-warning);
-  font-weight: 500;
 }
 
 .funds-status-cell__primary.is-warning .funds-status-cell__dot {
@@ -1659,12 +1686,11 @@ function closeSearch(event: KeyboardEvent | MouseEvent) {
 }
 
 .fund-mobile-row__status.is-info {
-  color: var(--status-info);
+  color: var(--text-secondary);
 }
 
 .fund-mobile-row__status.is-warning {
   color: var(--status-warning);
-  font-weight: 500;
 }
 
 .fund-mobile-row__status.is-error {
@@ -1825,7 +1851,8 @@ function closeSearch(event: KeyboardEvent | MouseEvent) {
     margin-block: 0;
   }
 
-  .valuation-desktop-only {
+  .valuation-desktop-only,
+  .funds-contrib-desktop {
     display: none !important;
   }
 
