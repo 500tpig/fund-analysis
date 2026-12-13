@@ -234,6 +234,47 @@ class FakeCurveProvider:
             "warning": "仅供参考",
         }
 
+    def fetch_market_history(
+        self,
+        symbol: str,
+        period: str,
+        compare: str = "",
+    ) -> dict[str, object]:
+        key = symbol.strip().upper()
+        if key not in {"AU9999", "NDX"}:
+            raise ValueError(f"unsupported market history symbol: {symbol}")
+        if period == "bad":
+            raise ValueError("unsupported market history range: bad")
+        return {
+            "symbol": key,
+            "name": "黄金 9999" if key == "AU9999" else "纳斯达克 100",
+            "range": period,
+            "source": "eastmoney_index_kline",
+            "start_date": "2026-08-01",
+            "end_date": "2026-09-01",
+            "latest_close": 798.0,
+            "period_return_pct": 12.5,
+            "period_high": 805.0,
+            "period_low": 709.0,
+            "max_drawdown_pct": -4.2,
+            "points": [
+                {"date": "2026-08-01", "raw_value": 709.0, "return_pct": 0.0},
+                {"date": "2026-09-01", "raw_value": 798.0, "return_pct": 12.5},
+            ],
+            "compare": None if not compare else {
+                "symbol": compare.upper(),
+                "name": "纳斯达克 100",
+                "source": "eastmoney_index_kline",
+                "latest_close": 22000.0,
+                "period_return_pct": 8.0,
+                "points": [
+                    {"date": "2026-08-01", "raw_value": 20370.0, "return_pct": 0.0},
+                    {"date": "2026-09-01", "raw_value": 22000.0, "return_pct": 8.0},
+                ],
+            },
+            "warnings": [],
+        }
+
 
 # 测试客户端使用假 Host（testserver，异步用例为 test），显式列入可信写来源。
 _WRITE_HOSTS = patch.dict(
@@ -291,6 +332,7 @@ class WebApiTest(unittest.TestCase):
                 "/api/funds/{code}/dossier/refresh",
                 "/api/funds/portfolio-risk",
                 "/api/funds/{code}/performance",
+                "/api/market-quotes/{symbol}/history",
                 "/api/funds/{code}/intraday-curve",
                 "/api/funds/{code}/official-profit",
                 "/api/funds/refresh",
@@ -321,9 +363,23 @@ class WebApiTest(unittest.TestCase):
                 "/api/portfolio-analysis/decision/operations/{operation_id}/tracking",
             },
         )
-        self.assertEqual(sum(len(operations) for operations in paths.values()), 51)
+        self.assertEqual(sum(len(operations) for operations in paths.values()), 52)
+        self.assertEqual(set(paths["/api/market-quotes/{symbol}/history"]), {"get"})
         self.assertEqual(set(paths["/api/portfolio-analysis/decision/reports/{report_id}/tracking"]), {"get"})
         self.assertEqual(set(paths["/api/portfolio-analysis/decision/operations/{operation_id}/tracking"]), {"get"})
+
+    def test_market_quote_history_endpoint(self) -> None:
+        ok = self.client.get("/api/market-quotes/AU9999/history?range=3m&compare=NDX")
+        self.assertEqual(ok.status_code, 200)
+        body = ok.json()
+        self.assertEqual(body["symbol"], "AU9999")
+        self.assertEqual(body["compare"]["symbol"], "NDX")
+        self.assertEqual(body["max_drawdown_pct"], -4.2)
+
+        bad_sym = self.client.get("/api/market-quotes/UNKNOWN/history?range=3m")
+        self.assertEqual(bad_sym.status_code, 400)
+        bad_range = self.client.get("/api/market-quotes/AU9999/history?range=bad")
+        self.assertEqual(bad_range.status_code, 400)
 
     def test_funds_payload_embeds_latest_market_quotes(self) -> None:
         empty = self.client.get("/api/funds").json()["market_quotes"]

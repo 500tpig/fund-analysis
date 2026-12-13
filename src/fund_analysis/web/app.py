@@ -868,6 +868,25 @@ def api_fund_performance(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.get("/api/market-quotes/{symbol}/history", response_class=JSONResponse)
+def api_market_quote_history(
+    request: Request,
+    symbol: str,
+    range_key: str = Query("3m", alias="range"),
+    compare: str = Query(""),
+) -> dict[str, Any]:
+    try:
+        return request.app.state.curve_provider.fetch_market_history(
+            symbol,
+            range_key,
+            compare=compare,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FundDataFetchError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.get("/api/funds/{code}/intraday-curve", response_class=JSONResponse)
 def api_fund_intraday_curve(request: Request, code: str) -> dict[str, Any]:
     try:

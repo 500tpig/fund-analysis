@@ -64,6 +64,11 @@ CHINA_TZ = timezone(timedelta(hours=8))
 SINA_INDEX_KLINE_URL = (
     "https://quotes.sina.cn/cn/api/openapi.php/CN_MarketDataService.getKLineData"
 )
+SGE_DAILY_KLINE_URL = "https://www.sge.com.cn/graph/Dailyhq"
+CSINDEX_DAILY_PERF_URL = "https://www.csindex.com.cn/csindex-home/perf/index-perf"
+TENCENT_CN_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+TENCENT_US_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get"
+TENCENT_HK_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/hkfqkline/get"
 BROWSER_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36"
@@ -94,6 +99,32 @@ PERFORMANCE_BENCHMARKS: dict[str, PerformanceBenchmark] = {
     "AU9999": PerformanceBenchmark("AU9999", "黄金9999", "118.AU9999", ""),
 }
 DEFAULT_PERFORMANCE_BENCHMARK = "000300"
+
+@dataclass(frozen=True)
+class MarketHistorySpec:
+    code: str
+    name: str
+    eastmoney_secid: str = ""
+    sina_symbol: str = ""
+    sge_instid: str = ""
+    csindex_code: str = ""
+    tencent_endpoint: str = ""
+    tencent_symbol: str = ""
+
+
+MARKET_HISTORY_SPECS: dict[str, MarketHistorySpec] = {
+    "AU9999": MarketHistorySpec("AU9999", "黄金 9999", eastmoney_secid="118.AU9999", sge_instid="Au99.99"),
+    "NDX": MarketHistorySpec("NDX", "纳斯达克 100", eastmoney_secid="100.NDX100", tencent_endpoint=TENCENT_US_KLINE_URL, tencent_symbol="us.NDX"),
+    "SPX": MarketHistorySpec("SPX", "标普 500", eastmoney_secid="100.SPX", tencent_endpoint=TENCENT_US_KLINE_URL, tencent_symbol="us.INX"),
+    "CSI_HKC_INTERNET": MarketHistorySpec("CSI_HKC_INTERNET", "港股通互联网", eastmoney_secid="2.931637", csindex_code="931637"),
+    "HSI": MarketHistorySpec("HSI", "恒生指数", eastmoney_secid="100.HSI", tencent_endpoint=TENCENT_HK_KLINE_URL, tencent_symbol="hkHSI"),
+    "CSI_ALL_SHARE": MarketHistorySpec("CSI_ALL_SHARE", "中证全指", eastmoney_secid="1.000985", sina_symbol="sh000985", csindex_code="000985", tencent_endpoint=TENCENT_CN_KLINE_URL, tencent_symbol="sh000985"),
+    "CSI300": MarketHistorySpec("CSI300", "沪深 300", eastmoney_secid="1.000300", sina_symbol="sh000300", csindex_code="000300", tencent_endpoint=TENCENT_CN_KLINE_URL, tencent_symbol="sh000300"),
+    "CSI_DIGITAL_ECON": MarketHistorySpec("CSI_DIGITAL_ECON", "中证数字经济", eastmoney_secid="2.931582", csindex_code="931582"),
+    "CSI_DIV_LOW_VOL": MarketHistorySpec("CSI_DIV_LOW_VOL", "中证红利低波", eastmoney_secid="2.H30269", csindex_code="H30269"),
+    "CSI_BANKS": MarketHistorySpec("CSI_BANKS", "中证银行", eastmoney_secid="0.399986", sina_symbol="sz399986", csindex_code="399986", tencent_endpoint=TENCENT_CN_KLINE_URL, tencent_symbol="sz399986"),
+    "CSI_AGG_BOND": MarketHistorySpec("CSI_AGG_BOND", "中证综合债", csindex_code="H11009"),
+}
 
 JsonGetter = Callable[[str, Mapping[str, str]], Mapping[str, Any]]
 TextGetter = Callable[[str, Mapping[str, str]], str]
@@ -808,6 +839,215 @@ class FundCurveProvider:
             "warnings": warnings,
         }
 
+    def fetch_market_history(
+        self,
+        symbol: str,
+        period: str,
+        compare: str = "",
+    ) -> dict[str, Any]:
+        symbol_key = (symbol or "").strip().upper()
+        spec = MARKET_HISTORY_SPECS.get(symbol_key)
+        if spec is None:
+            raise ValueError(f"unsupported market history symbol: {symbol}")
+        if period not in self._PERIOD_DAYS:
+            raise ValueError(f"unsupported market history range: {period}")
+
+        compare_key = (compare or "").strip().upper()
+        compare_spec = None
+        if compare_key and compare_key != symbol_key:
+            compare_spec = MARKET_HISTORY_SPECS.get(compare_key)
+            if compare_spec is None:
+                raise ValueError(f"unsupported market history compare symbol: {compare}")
+
+        end_date = self._today or date.today()
+        start_date = end_date - timedelta(days=self._PERIOD_DAYS[period])
+        warnings: list[str] = []
+
+        history, source = self._fetch_market_series(spec, start_date, end_date)
+        if not history:
+            raise FundDataFetchError(f"{symbol_key}: missing market history data")
+
+        compare_payload: dict[str, Any] | None = None
+        if compare_spec is not None:
+            try:
+                compare_history, compare_source = self._fetch_market_series(
+                    compare_spec, start_date, end_date
+                )
+            except FundDataFetchError as exc:
+                warnings.append(f"{compare_spec.name}对比曲线暂不可用：{exc}")
+                compare_history = []
+                compare_source = ""
+            if compare_history:
+                compare_by_date = dict(compare_history)
+                common_dates = [day for day, _ in history if day in compare_by_date]
+                if len(common_dates) >= 2:
+                    first, last = common_dates[0], common_dates[-1]
+                    history = [point for point in history if first <= point[0] <= last]
+                    aligned_compare = sorted(
+                        (day, value) for day, value in compare_by_date.items() if first <= day <= last
+                    )
+                    compare_curve = _normalized_curve(aligned_compare)
+                    compare_payload = {
+                        "symbol": compare_spec.code,
+                        "name": compare_spec.name,
+                        "source": compare_source,
+                        "latest_close": aligned_compare[-1][1],
+                        "period_return_pct": compare_curve[-1]["return_pct"] if compare_curve else None,
+                        "points": compare_curve,
+                    }
+                else:
+                    warnings.append(f"与{compare_spec.name}的共同交易日不足两个，无法叠加对比")
+
+        curve = _normalized_curve(history)
+        closes = [value for _, value in history]
+        return {
+            "symbol": spec.code,
+            "name": spec.name,
+            "range": period,
+            "source": source,
+            "start_date": history[0][0],
+            "end_date": history[-1][0],
+            "latest_close": closes[-1],
+            "period_return_pct": curve[-1]["return_pct"] if curve else None,
+            "period_high": max(closes),
+            "period_low": min(closes),
+            "max_drawdown_pct": _max_drawdown_pct(closes),
+            "points": curve,
+            "compare": compare_payload,
+            "warnings": warnings,
+        }
+
+    def _fetch_market_series(
+        self,
+        spec: MarketHistorySpec,
+        start_date: date,
+        end_date: date,
+    ) -> tuple[list[tuple[str, float]], str]:
+        errors: list[str] = []
+        if spec.sge_instid:
+            try:
+                points = self._fetch_sge_daily(spec, start_date, end_date)
+                return sorted(dict(points).items()), "sge_daily_kline"
+            except FundDataFetchError as exc:
+                errors.append(str(exc))
+        if spec.csindex_code:
+            try:
+                points = self._fetch_csindex_daily(spec, start_date, end_date)
+                return sorted(dict(points).items()), "csindex_daily_kline"
+            except FundDataFetchError as exc:
+                errors.append(str(exc))
+        if spec.tencent_endpoint and spec.tencent_symbol:
+            try:
+                points = self._fetch_tencent_daily(spec, start_date, end_date)
+                return sorted(dict(points).items()), "tencent_index_kline"
+            except FundDataFetchError as exc:
+                errors.append(str(exc))
+        if spec.eastmoney_secid:
+            bench = PerformanceBenchmark(spec.code, spec.name, spec.eastmoney_secid, spec.sina_symbol)
+            try:
+                points = self._fetch_index_kline(bench, start_date, end_date)
+                return sorted(dict(points).items()), "eastmoney_index_kline"
+            except FundDataFetchError as exc:
+                errors.append(str(exc))
+        if spec.sina_symbol:
+            bench = PerformanceBenchmark(spec.code, spec.name, spec.eastmoney_secid, spec.sina_symbol)
+            try:
+                points = self._fetch_sina_index(bench, start_date, end_date)
+                return sorted(dict(points).items()), "sina_index_kline"
+            except FundDataFetchError as exc:
+                errors.append(str(exc))
+        raise FundDataFetchError(f"{spec.name}历史走势暂不可用：{'; '.join(errors) or '无可用数据源'}")
+
+    def _fetch_sge_daily(
+        self,
+        spec: MarketHistorySpec,
+        start_date: date,
+        end_date: date,
+    ) -> list[tuple[str, float]]:
+        payload = self._get_json(
+            SGE_DAILY_KLINE_URL,
+            {"instid": spec.sge_instid},
+            "https://www.sge.com.cn/",
+        )
+        rows = payload.get("time")
+        if not isinstance(rows, list) or not rows:
+            raise FundDataFetchError(f"missing SGE {spec.name} history")
+        start_s, end_s = start_date.isoformat(), end_date.isoformat()
+        points: list[tuple[str, float]] = []
+        for row in rows:
+            if not isinstance(row, list) or len(row) < 3:
+                continue
+            point_date = _normalized_date(row[0])
+            close_val = _float_or_none(row[2])
+            if point_date and start_s <= point_date <= end_s and close_val is not None:
+                points.append((point_date, close_val))
+        if not points:
+            raise FundDataFetchError(f"SGE {spec.name} history is outside requested range")
+        return points
+
+    def _fetch_csindex_daily(
+        self,
+        spec: MarketHistorySpec,
+        start_date: date,
+        end_date: date,
+    ) -> list[tuple[str, float]]:
+        payload = self._get_json(
+            CSINDEX_DAILY_PERF_URL,
+            {
+                "indexCode": spec.csindex_code,
+                "startDate": start_date.strftime("%Y%m%d"),
+                "endDate": end_date.strftime("%Y%m%d"),
+            },
+            "https://www.csindex.com.cn/",
+        )
+        rows = payload.get("data")
+        if not isinstance(rows, list) or not rows:
+            raise FundDataFetchError(f"missing CSIndex {spec.name} history")
+        start_s, end_s = start_date.isoformat(), end_date.isoformat()
+        points: list[tuple[str, float]] = []
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            point_date = _normalized_date(row.get("tradeDate"))
+            close_val = _float_or_none(row.get("close"))
+            if point_date and start_s <= point_date <= end_s and close_val is not None:
+                points.append((point_date, close_val))
+        if not points:
+            raise FundDataFetchError(f"CSIndex {spec.name} history is outside requested range")
+        return points
+
+    def _fetch_tencent_daily(
+        self,
+        spec: MarketHistorySpec,
+        start_date: date,
+        end_date: date,
+    ) -> list[tuple[str, float]]:
+        bars = min(max((end_date - start_date).days + 60, 120), 900)
+        payload = self._get_json(
+            spec.tencent_endpoint,
+            {"param": f"{spec.tencent_symbol},day,,,{bars},qfq"},
+            "https://gu.qq.com/",
+        )
+        data = payload.get("data")
+        bucket = data.get(spec.tencent_symbol) if isinstance(data, Mapping) else None
+        rows = None
+        if isinstance(bucket, Mapping):
+            rows = bucket.get("day") or bucket.get("qfqday")
+        if not isinstance(rows, list) or not rows:
+            raise FundDataFetchError(f"missing Tencent {spec.name} history")
+        start_s, end_s = start_date.isoformat(), end_date.isoformat()
+        points: list[tuple[str, float]] = []
+        for row in rows:
+            if not isinstance(row, list) or len(row) < 3:
+                continue
+            point_date = _normalized_date(row[0])
+            close_val = _float_or_none(row[2])
+            if point_date and start_s <= point_date <= end_s and close_val is not None:
+                points.append((point_date, close_val))
+        if not points:
+            raise FundDataFetchError(f"Tencent {spec.name} history is outside requested range")
+        return points
+
     def fetch_intraday(self, code: str) -> dict[str, Any]:
         normalized = code.strip()
         if not normalized:
@@ -1122,6 +1362,21 @@ def _normalized_curve(points: list[tuple[str, float]]) -> list[dict[str, Any]]:
         }
         for point_date, value in points
     ]
+
+
+def _max_drawdown_pct(values: list[float]) -> float | None:
+    if not values:
+        return None
+    peak = values[0]
+    max_dd = 0.0
+    for value in values:
+        if value > peak:
+            peak = value
+        elif peak > 0:
+            dd = (value / peak - 1.0) * 100.0
+            if dd < max_dd:
+                max_dd = dd
+    return round(max_dd, 2)
 
 
 def _parse_js_variable(text: str, name: str) -> Any:

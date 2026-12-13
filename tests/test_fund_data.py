@@ -986,6 +986,62 @@ class FundDataTest(unittest.TestCase):
                 json_getter=lambda _url, _params: {"unexpected": []},
             )
 
+    def test_fetch_market_history_returns_metrics_and_aligned_compare(self) -> None:
+        today = date(2026, 12, 13)
+
+        def getter(url: str, params: Mapping[str, str]) -> Mapping[str, Any]:
+            if params.get("instid") == "Au99.99":
+                return {
+                    "time": [
+                        ["2026-11-10", 700, 700.00, 695, 705],
+                        ["2026-11-20", 700, 800.00, 795, 805],
+                        ["2026-12-01", 800, 760.00, 755, 800],
+                        ["2026-12-11", 760, 798.00, 760, 800],
+                    ]
+                }
+            if str(params.get("param") or "").startswith("us.NDX,"):
+                return {
+                    "data": {
+                        "us.NDX": {
+                            "day": [
+                                ["2026-11-10", "20000", "20000.0", "20100", "19900"],
+                                ["2026-11-20", "20500", "21000.0", "21100", "20400"],
+                                ["2026-12-11", "21500", "22000.0", "22100", "21400"],
+                            ]
+                        }
+                    }
+                }
+            raise AssertionError(f"unexpected call: {url} {params}")
+
+        provider = FundCurveProvider(json_getter=getter, today=today)
+        payload = provider.fetch_market_history("AU9999", "3m", compare="NDX")
+        self.assertEqual(payload["symbol"], "AU9999")
+        self.assertEqual(payload["name"], "黄金 9999")
+        self.assertEqual(payload["source"], "sge_daily_kline")
+        self.assertEqual(payload["start_date"], "2026-11-10")
+        self.assertEqual(payload["end_date"], "2026-12-11")
+        self.assertEqual(payload["latest_close"], 798.0)
+        self.assertEqual(payload["period_high"], 800.0)
+        self.assertEqual(payload["period_low"], 700.0)
+        self.assertEqual(payload["period_return_pct"], 14.0)
+        self.assertEqual(payload["max_drawdown_pct"], -5.0)
+        self.assertEqual(payload["compare"]["symbol"], "NDX")
+        self.assertEqual(payload["compare"]["source"], "tencent_index_kline")
+        self.assertEqual(payload["compare"]["period_return_pct"], 10.0)
+        self.assertEqual(len(payload["points"]), 4)
+        self.assertEqual(len(payload["compare"]["points"]), 3)
+
+    def test_fetch_market_history_rejects_unknown_symbol_or_range(self) -> None:
+        provider = FundCurveProvider(
+            json_getter=lambda _u, _p: {}, today=date(2026, 12, 13)
+        )
+        with self.assertRaises(ValueError):
+            provider.fetch_market_history("UNKNOWN", "3m")
+        with self.assertRaises(ValueError):
+            provider.fetch_market_history("AU9999", "10y")
+        with self.assertRaises(ValueError):
+            provider.fetch_market_history("AU9999", "3m", compare="UNKNOWN")
+
 
 if __name__ == "__main__":
     unittest.main()
