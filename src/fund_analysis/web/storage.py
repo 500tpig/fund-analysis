@@ -38,7 +38,7 @@ from ..today_profit import (
     parse_iso_date,
 )
 from ..trading_calendar import CALENDAR_CN_STOCK, get_previous_trading_day, is_trading_day
-from .holdings_entry import ENTRY_OPTIONAL_FIELDS, entry_differs, validate_profit_snapshot
+from .holdings_entry import ENTRY_OPTIONAL_FIELDS, build_entry_preview, validate_profit_snapshot
 
 CNY_QUANT = Decimal("0.01")
 
@@ -943,10 +943,66 @@ class LocalStorage:
                 self._insert_holding(conn, self._holding_to_data(holding), now)
         return len(holdings)
 
+    def preview_holdings_entry(self, items: Sequence[Mapping[str, Any]], mode: str) -> dict[str, Any]:
+        with contextlib.closing(self._get_conn()) as conn, conn:
+            conn.execute("BEGIN")
+            return self._entry_plan(conn, items, mode)[0]
+
+    def _entry_plan(self, conn: sqlite3.Connection, items: Sequence[Mapping[str, Any]], mode: str):
+        holdings = [dict(row) for row in conn.execute("SELECT * FROM holdings ORDER BY id")]
+        baselines = [dict(row) for row in conn.execute(
+            # 同一历史的定时重采只刷新 last_checked_at，不改变预览。
+            """SELECT id, holding_id, code, amount, nav_date, nav, holding_profit, snapshot_date,
+                      source, status, reason, last_history_json
+               FROM holding_nav_baselines WHERE invalidated_at IS NULL ORDER BY id"""
+        )]
+        existing = {row["code"].strip().casefold(): row for row in holdings}
+        preview = build_entry_preview(
+            items, holdings, mode, baseline_status={b["holding_id"]: b["status"] for b in baselines}
+        )
+        state = [mode, items, holdings, baselines]
+        preview["preview_version"] = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
+        updates = {}
+        for item, row in zip(items, preview["rows"]):
+            if row["action"] == "add":
+                row["changes"] = {key: item[key] for key in ENTRY_OPTIONAL_FIELDS if key in item}
+            if row["action"] != "update":
+                continue
+            code = item["code"].strip().casefold()
+            changes = {"name": item["name"], "amount": item["amount"], "weight_pct": None}
+            if row["invalidates_nav_baseline"]:
+                changes.update(imported_holding_profit=None, profit_snapshot_date=None, holding_profit_rate=None)
+                if existing[code].get("daily_profit") is None and "daily_profit" not in item:
+                    changes["profit_source"] = None
+            changes.update({field: item[field] for field in ENTRY_OPTIONAL_FIELDS if field in item})
+            updates[code] = self._apply_amount_basis_fields(changes, existing=existing[code], incoming=item)
+            row["changes"] = {
+                key: value for key, value in updates[code].items()
+                if key != "amount" and self._preview_field_differs(key, existing[code].get(key), value)
+            }
+        return preview, existing, updates
+
+    @staticmethod
+    def _preview_field_differs(key: str, current: Any, upcoming: Any) -> bool:
+        if current is None and upcoming is None:
+            return False
+        if current is None or upcoming is None:
+            return True
+        if key in {"shares", "cost", "holding_profit_rate", "imported_holding_profit", "daily_profit", "cumulative_profit", "weight_pct"}:
+            try:
+                return Decimal(str(current)) != Decimal(str(upcoming))
+            except InvalidOperation:
+                pass
+        return str(current) != str(upcoming)
+
     def apply_holdings_entry(
         self,
         items: Sequence[Mapping[str, Any]],
         mode: str,
+        *,
+        preview_version: str,
+        confirm_remove: bool = False,
+        remove_codes: Sequence[str] = (),
     ) -> dict[str, int]:
         if mode not in {"merge", "replace"}:
             raise ValueError("mode 只接受 merge 或 replace")
@@ -958,62 +1014,39 @@ class LocalStorage:
                 raise ValueError(f"基金代码 {code} 在确认列表中重复")
             seen_codes.add(normalized)
 
-        counts = {"add_count": 0, "update_count": 0, "keep_count": 0, "remove_count": 0}
         now = datetime.now().astimezone().isoformat()
         with contextlib.closing(self._get_conn()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            existing_rows = [dict(row) for row in conn.execute("SELECT * FROM holdings ORDER BY id")]
-            existing_by_code = {
-                str(row.get("code") or "").strip().casefold(): row for row in existing_rows
-            }
-            for item in items:
-                normalized = str(item["code"]).strip().casefold()
-                existing = existing_by_code.get(normalized)
-                if existing is None:
+            preview, existing_by_code, updates = self._entry_plan(conn, items, mode)
+            if preview_version != preview["preview_version"]:
+                raise HoldingConflictError("持仓、净值基准或候选已变化，请重新预览")
+            removals = {row["code"].casefold() for row in preview["rows"] if row["action"] == "remove"}
+            if removals and not confirm_remove:
+                raise ValueError("替换全部需要确认待删除持仓")
+            if mode == "replace" and removals != {str(code).strip().casefold() for code in remove_codes}:
+                raise HoldingConflictError("待删除持仓与当前数据不一致，请重新预览")
+
+            for item, row in zip(items, preview["rows"]):
+                if row["action"] == "add":
                     self._insert_holding(conn, item, now)
-                    counts["add_count"] += 1
                     continue
-                active = conn.execute("SELECT 1 FROM holding_nav_baselines WHERE holding_id = ? AND invalidated_at IS NULL", (existing["id"],)).fetchone()
+                if row["action"] != "update":
+                    continue
+                normalized = item["code"].strip().casefold()
+                existing = existing_by_code[normalized]
                 self._invalidate_nav_baseline(conn, existing["id"])
-                if not active and not entry_differs(existing, item):
-                    counts["keep_count"] += 1
-                    continue
-                changes: dict[str, Any] = {
-                    "name": item["name"],
-                    "amount": item["amount"],
-                    "weight_pct": None,
-                }
-                changes.update(
-                    {field: item[field] for field in ENTRY_OPTIONAL_FIELDS if field in item}
-                )
-                changes = self._apply_amount_basis_fields(
-                    changes,
-                    existing=existing,
-                    incoming=item,
-                )
+                changes = updates[normalized]
                 assignments = ", ".join(f'"{field}" = :{field}' for field in changes)
                 conn.execute(
                     f"UPDATE holdings SET {assignments}, updated_at = :updated_at WHERE id = :id",
                     {**changes, "updated_at": now, "id": existing["id"]},
                 )
-                counts["update_count"] += 1
 
-            if mode == "replace":
-                remove_ids = [
-                    row["id"]
-                    for row in existing_rows
-                    if str(row.get("code") or "").strip().casefold() not in seen_codes
-                ]
-                if remove_ids:
-                    for holding_id in remove_ids:
-                        self._invalidate_nav_baseline(conn, holding_id)
-                    placeholders = ", ".join("?" for _ in remove_ids)
-                    cursor = conn.execute(
-                        f"DELETE FROM holdings WHERE id IN ({placeholders})",
-                        remove_ids,
-                    )
-                    counts["remove_count"] = cursor.rowcount
-        return counts
+            for code in removals:
+                holding_id = existing_by_code[code]["id"]
+                self._invalidate_nav_baseline(conn, holding_id)
+                conn.execute("DELETE FROM holdings WHERE id = ?", (holding_id,))
+        return {key: preview[key] for key in ("add_count", "update_count", "keep_count", "skip_count", "remove_count")}
 
     @staticmethod
     def _ensure_holding_code_available(

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   AlertCircle,
@@ -36,7 +36,24 @@ const albumInput = ref<HTMLInputElement | null>(null)
 const cameraInput = ref<HTMLInputElement | null>(null)
 const phase = ref<Phase>('idle')
 const selectedImages = ref<File[]>([])
-const candidates = ref<HoldingsEntryCandidate[]>([])
+type Draft = HoldingsEntryCandidate & Pick<HoldingsEntryItem, 'intent'>
+const candidates = ref<Draft[]>([])
+const stepper = ref<HTMLElement | null>(null)
+const fieldLabels: Record<string, string> = {
+  name: '名称', shares: '份额', cost: '成本', weight_pct: '权重', amount_nav_date: '金额净值日',
+  amount_basis_source: '金额依据', imported_holding_profit: '截图持有收益', profit_snapshot_date: '截图日期',
+  profit_source: '收益来源', daily_profit_date: '日收益日期', holding_profit_rate: '持有收益率',
+  daily_profit: '当日收益', cumulative_profit: '累计收益',
+}
+function previewValue(field: string, value: string | number | null | undefined) {
+  if (field === 'amount_basis_source') {
+    if (value === 'official_nav_ratio') return '官方净值推算'
+    if (value === 'confirmed_snapshot') return '已确认截图'
+    if (value === 'manual') return '手动录入'
+  }
+  return value
+}
+
 const warnings = ref<string[]>([])
 const error = ref<string | null>(null)
 const mode = ref<HoldingsEntryMode>('merge')
@@ -81,6 +98,7 @@ const step = computed(() => {
 })
 
 const canPreview = computed(() => candidates.value.length > 0 && candidates.value.every((candidate) => {
+  if (candidate.intent === 'skip') return /^\d{6}$/.test(candidate.code ?? '')
   const hasRequired = /^\d{6}$/.test(candidate.code ?? '')
     && Boolean(candidate.name?.trim())
     && isNonNegativeDecimal(candidate.amount)
@@ -94,6 +112,7 @@ const canConfirm = computed(() => {
 })
 
 function actionLabel(action: HoldingsEntryAction): string {
+  if (action === 'skip') return '跳过'
   if (action === 'add') return '新增'
   if (action === 'update') return '更新'
   if (action === 'keep') return '保留'
@@ -150,6 +169,7 @@ function removeCandidate(index: number) {
 function entryItems(): HoldingsEntryItem[] {
   return candidates.value.map((candidate) => {
     const item: HoldingsEntryItem = {
+      intent: candidate.intent,
       code: candidate.code?.trim() ?? '',
       name: candidate.name?.trim() ?? '',
       amount: candidate.amount?.trim() ?? '',
@@ -186,6 +206,7 @@ async function startRecognition(files: File[]) {
     const response = await recognizeHoldings(images, recognizeController.signal)
     const drafts = response.candidates.map((candidate) => ({
       ...candidate,
+      intent: 'auto' as const,
       issues: [...candidate.issues],
       name_matches: [...candidate.name_matches],
     }))
@@ -243,7 +264,7 @@ function reset() {
   replaceConfirmed.value = false
 }
 
-async function requestPreview(nextMode: HoldingsEntryMode = mode.value) {
+async function requestPreview(nextMode: HoldingsEntryMode = 'merge') {
   if (!canPreview.value) {
     error.value = '请先处理候选项中的必填字段和类别问题'
     return
@@ -260,6 +281,8 @@ async function requestPreview(nextMode: HoldingsEntryMode = mode.value) {
     error.value = caught instanceof Error ? caught.message : '无法预览持仓变更'
     phase.value = 'candidates'
   }
+  await nextTick()
+  stepper.value?.scrollIntoView({ block: 'start' })
 }
 
 async function changeMode(nextMode: HoldingsEntryMode) {
@@ -273,6 +296,7 @@ async function confirmEntry() {
   phase.value = 'writing'
   try {
     result.value = await confirmHoldingsEntry({
+      preview_version: preview.value.preview_version,
       mode: mode.value,
       items: entryItems(),
       confirm_remove: mode.value === 'replace' && replaceConfirmed.value,
@@ -281,8 +305,12 @@ async function confirmEntry() {
     phase.value = 'done'
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : '持仓写入失败'
-    phase.value = 'preview'
+    phase.value = 'candidates'
+    preview.value = null
+    replaceConfirmed.value = false
   }
+  await nextTick()
+  stepper.value?.scrollIntoView({ block: 'start' })
 }
 
 onMounted(() => window.addEventListener('paste', onPaste))
@@ -300,6 +328,7 @@ onUnmounted(() => {
     />
 
     <nav
+      ref="stepper"
       class="import-stepper shrink-0"
       aria-label="录入步骤"
     >
@@ -451,7 +480,7 @@ onUnmounted(() => {
           <header>
             <div class="flex min-w-0 items-center gap-2">
               <span class="entry-candidate-index">{{ index + 1 }}</span>
-              <strong class="truncate">{{ candidate.name || candidate.ocr_name || '未命名候选' }}</strong>
+              <strong class="min-w-0 wrap-anywhere">{{ candidate.name || candidate.ocr_name || '未命名候选' }}</strong>
               <span
                 v-if="candidate.confidence === 'low' || candidate.issues.length"
                 class="entry-review-badge"
@@ -469,6 +498,15 @@ onUnmounted(() => {
               />
             </Button>
           </header>
+
+          <label class="entry-intent">
+            录入方式
+            <select v-model="candidate.intent">
+              <option value="auto">有变化才更新</option>
+              <option value="skip">跳过，不写入</option>
+              <option value="rebuild">明确重录，作废旧基准</option>
+            </select>
+          </label>
 
           <div
             v-if="candidate.issues.length"
@@ -503,31 +541,37 @@ onUnmounted(() => {
               placeholder="6 位代码"
               @update:model-value="updateCode(candidate, $event, index)"
             /></label>
-            <label class="entry-field--wide"><span>基金名称</span><Input
+            <label
+              v-if="candidate.intent !== 'skip'"
+              class="entry-field--wide"
+            ><span>基金名称</span><Input
               :model-value="candidate.name"
               placeholder="基金名称"
               @update:model-value="updateName(candidate, $event)"
             /></label>
-            <label><span>持仓金额</span><Input
+            <label v-if="candidate.intent !== 'skip'"><span>持仓金额</span><Input
               :model-value="candidate.amount"
               inputmode="decimal"
               placeholder="0.00"
               @update:model-value="updateAmount(candidate, $event)"
             /></label>
-            <label><span>持有份额（选填）</span><Input
+            <label v-if="candidate.intent !== 'skip'"><span>持有份额（选填）</span><Input
               :model-value="candidate.shares"
               inputmode="decimal"
               placeholder="留空不反推"
               @update:model-value="updateShares(candidate, $event)"
             /></label>
-            <label><span>持仓成本（选填）</span><Input
+            <label v-if="candidate.intent !== 'skip'"><span>持仓成本（选填）</span><Input
               v-model="candidate.cost"
               inputmode="decimal"
               placeholder="0.00"
             /></label>
           </div>
 
-          <details class="entry-optional-fields">
+          <details
+            v-if="candidate.intent !== 'skip'"
+            class="entry-optional-fields"
+          >
             <summary>其他识别字段</summary>
             <div class="entry-field-grid mt-3">
               <label><span>截图持有收益</span><Input
@@ -590,7 +634,7 @@ onUnmounted(() => {
       class="entry-step"
     >
       <div class="entry-section-heading">
-        <div><h2>确认持仓变更</h2><p>默认合并更新，不删除未出现在截图中的持仓。</p></div>
+        <div><h2>确认持仓变更</h2><p>{{ mode === 'replace' ? '保留跳过的已有持仓，删除未列出的持仓。' : '合并更新，不删除未列出的持仓。' }}</p></div>
         <Button
           variant="ghost"
           size="sm"
@@ -632,6 +676,7 @@ onUnmounted(() => {
       </div>
       <template v-else-if="preview">
         <div class="entry-counts">
+          <span v-if="preview.skip_count">跳过 <strong>{{ preview.skip_count }}</strong></span>
           <span>新增 <strong>{{ preview.add_count }}</strong></span><span>更新 <strong>{{ preview.update_count }}</strong></span><span>保留 <strong>{{ preview.keep_count }}</strong></span><span v-if="mode === 'replace'">删除 <strong>{{ preview.remove_count }}</strong></span>
         </div>
 
@@ -659,26 +704,37 @@ onUnmounted(() => {
             :key="`${row.action}-${row.code}`"
           >
             <div>
-              <strong>{{ row.name }}</strong><code>{{ row.code }}</code>
+              <strong>{{ row.name ?? row.previous?.name ?? '未持有' }}</strong><code>{{ row.code }}</code>
               <div
                 v-if="row.invalidates_nav_baseline"
-                class="text-[12px] text-(--status-warning)"
+                class="text-(--status-warning)"
               >
-                重录将作废自动净值基准，需重新确认
+                旧基准将失效，凭证确认后才能恢复自动更新
               </div>
               <div
-                v-if="row.imported_holding_profit != null"
-                class="text-[12px] text-(--text-secondary)"
+                v-else-if="row.previous"
+                class="text-(--text-secondary)"
               >
-                {{ row.profit_source }} · {{ row.profit_snapshot_date }} · 持有收益 {{ row.imported_holding_profit }}
+                {{ row.baseline_status === 'blocked' ? '原基准仍暂停更新' : row.baseline_status ? '保留原自动净值基准' : '无自动净值基准' }}
               </div>
               <div
-                v-if="row.daily_profit_date"
-                class="text-[12px] text-(--text-secondary)"
+                v-for="(value, field) in row.changes"
+                :key="field"
               >
-                {{ row.daily_profit_date }} 收益 {{ row.daily_profit }}
+                {{ fieldLabels[field] }}
+                <template v-if="row.previous">
+                  {{ previewValue(field, row.previous[field]) ?? '—' }} →
+                </template>
+                {{ previewValue(field, value) ?? '清空' }}
               </div>
-            </div><span class="font-numeric">¥{{ row.amount }}</span><span :class="`entry-action entry-action--${row.action}`">{{ actionLabel(row.action) }}</span>
+            </div>
+            <span class="font-numeric">
+              <template v-if="row.action === 'update'">¥{{ row.previous?.amount }} → </template>
+              {{ row.amount != null ? `¥${row.amount}` : row.previous ? `¥${row.previous.amount}` : '—' }}
+            </span>
+            <span :class="`entry-action entry-action--${row.action}`">
+              {{ row.intent === 'rebuild' && row.action === 'update' ? '重录' : actionLabel(row.action) }}
+            </span>
           </article>
         </div>
 
@@ -697,13 +753,13 @@ onUnmounted(() => {
               v-for="row in removeRows"
               :key="row.code"
             >
-              <span><strong>{{ row.name }}</strong><code>{{ row.code }}</code></span><span class="font-numeric">¥{{ row.amount }}</span>
+              <span><strong>{{ row.name }}</strong><code>{{ row.code }}</code><span v-if="row.invalidates_nav_baseline"> · 基准失效</span></span><span class="font-numeric">¥{{ row.amount }}</span>
             </li>
           </ul>
           <label class="entry-remove-confirm"><input
             v-model="replaceConfirmed"
             type="checkbox"
-          ><span>确认删除以上持仓，并用当前候选替换全部持仓</span></label>
+          ><span>确认删除以上持仓，跳过的已有持仓保持不变</span></label>
         </div>
 
         <div class="entry-sticky-actions">
@@ -713,7 +769,7 @@ onUnmounted(() => {
             :loading="phase === 'writing'"
             @click="confirmEntry"
           >
-            {{ mode === 'replace' && preview.remove_count > 0 ? `确认删除 ${preview.remove_count} 只并替换持仓` : '确认合并' }}
+            {{ mode === 'merge' ? '确认合并' : preview.remove_count ? `确认删除 ${preview.remove_count} 只并替换持仓` : '确认替换' }}
           </Button>
         </div>
       </template>
@@ -774,6 +830,47 @@ onUnmounted(() => {
   gap: var(--space-module);
 }
 
+.entry-candidate-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.entry-intent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.entry-intent select {
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.entry-preview-list article {
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+
+.entry-section-heading > button {
+  flex-shrink: 0;
+}
+
+.import-stepper {
+  scroll-margin-top: 72px;
+}
+
+.entry-sticky-actions button,
+.entry-remove-confirm input,
+.entry-candidate-card :is(input, select, summary, button) {
+  scroll-margin-block: 80px calc(88px + env(safe-area-inset-bottom));
+}
+
 .entry-candidate-card > .entry-field-grid,
 .entry-optional-fields .entry-field-grid {
   margin-top: 12px;
@@ -821,6 +918,16 @@ onUnmounted(() => {
   .entry-preview-list article > .font-numeric {
     font-size: 15px;
     line-height: 22px;
+  }
+
+  .entry-preview-list article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+  }
+
+  .entry-preview-list article > .font-numeric {
+    grid-row: 2;
+    text-align: left;
   }
 
   .entry-field-grid {

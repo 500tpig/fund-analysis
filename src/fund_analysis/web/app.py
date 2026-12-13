@@ -80,7 +80,6 @@ from .holdings_entry import (
     MAX_IMAGE_COUNT,
     HoldingsRecognitionError,
     StructuredHoldingsRecognizer,
-    build_entry_preview,
     compress_image,
     recognize_candidates,
     validate_entry_request,
@@ -1009,8 +1008,7 @@ async def api_preview_holdings_entry(request: Request) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     storage = _get_storage(request)
-    active_codes = {row["code"] for row in storage.get_nav_baselines()}
-    return build_entry_preview(items, storage.get_all_holdings(), mode, active_baseline_codes=active_codes)
+    return storage.preview_holdings_entry(items, mode)
 
 
 @router.post("/api/holdings/entry/confirm", response_class=JSONResponse)
@@ -1021,40 +1019,34 @@ async def api_confirm_holdings_entry(request: Request) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     storage = _get_storage(request)
-    active_codes = {row["code"] for row in storage.get_nav_baselines()}
-    preview = build_entry_preview(items, storage.get_all_holdings(), mode, active_baseline_codes=active_codes)
-    expected_remove_codes = {
-        str(row["code"]).strip().casefold()
-        for row in preview["rows"]
-        if row["action"] == "remove"
-    }
-    if expected_remove_codes and payload.get("confirm_remove") is not True:
-        raise HTTPException(status_code=400, detail="替换全部需要确认待删除持仓")
-    supplied_remove_codes = {
-        str(code).strip().casefold()
-        for code in payload.get("remove_codes", [])
-        if str(code).strip()
-    }
-    if mode == "replace" and supplied_remove_codes != expected_remove_codes:
-        raise HTTPException(status_code=409, detail="待删除持仓与当前数据不一致，请重新预览")
+    remove_codes = payload.get("remove_codes", [])
+    if not isinstance(remove_codes, list):
+        raise HTTPException(status_code=400, detail="待删除代码必须为列表")
     try:
-        counts = storage.apply_holdings_entry(items, mode)
+        counts = storage.apply_holdings_entry(
+            items, mode, preview_version=payload.get("preview_version", ""),
+            confirm_remove=payload.get("confirm_remove") is True, remove_codes=remove_codes,
+        )
+    except HoldingConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="持仓写入失败，已回滚") from exc
-    refreshed = await run_in_threadpool(_refresh_all, request)
-    message = (
-        f"已合并更新 {len(items)} 条持仓"
-        if mode == "merge"
-        else f"已替换 {len(items)} 条持仓"
-    )
+    written = counts["add_count"] + counts["update_count"]
+    changed = bool(written or counts["remove_count"])
+    refreshed = await run_in_threadpool(_refresh_all, request) if changed else {
+        "has_failure": False, "message": "持仓未变更",
+    }
+    message = f"已写入 {written} 条持仓，删除 {counts['remove_count']} 条" if changed else "已保留原持仓"
     return {
-        "schema_version": "holdings_entry_confirm.v1",
+        "schema_version": "holdings_entry_confirm.v2",
         "mode": mode,
-        "holdings_written": len(items),
+        "holdings_written": written,
         **counts,
         "message": message,
         "refresh": {
-            "attempted": True,
+            "attempted": changed,
             "has_failure": refreshed["has_failure"],
             "message": refreshed["message"],
         },

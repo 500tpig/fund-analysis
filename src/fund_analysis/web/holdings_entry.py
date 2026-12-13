@@ -11,7 +11,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import date as date_cls
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, Callable, Collection, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -420,6 +420,12 @@ def validate_entry_request(payload: Mapping[str, Any]) -> tuple[str, list[dict[s
         if normalized in seen:
             raise ValueError(f"基金代码 {code} 在确认列表中重复")
         seen.add(normalized)
+        intent = raw.get("intent", "auto")
+        if intent not in ("auto", "skip", "rebuild"):
+            raise ValueError("候选处理方式无效")
+        if intent == "skip":
+            items.append({"code": code, "intent": "skip"})
+            continue
         name = str(raw.get("name") or "").strip()
         if not name:
             raise ValueError(f"基金代码 {code} 缺少名称")
@@ -428,7 +434,7 @@ def validate_entry_request(payload: Mapping[str, Any]) -> tuple[str, list[dict[s
             raise ValueError(f"基金代码 {code} 缺少有效金额")
         if Decimal(amount) < 0:
             raise ValueError(f"基金代码 {code} 的金额不能为负")
-        item = {"code": code, "name": name, "amount": amount}
+        item = {"code": code, "name": name, "amount": amount, "intent": intent}
         for field in ENTRY_OPTIONAL_FIELDS:
             value = raw.get(field)
             if value in (None, ""):
@@ -460,6 +466,8 @@ def validate_entry_request(payload: Mapping[str, Any]) -> tuple[str, list[dict[s
             item[field] = normalized_value
         validate_profit_snapshot(item)
         items.append(item)
+    if mode == "replace" and all(item["intent"] == "skip" for item in items):
+        raise ValueError("替换全部至少需要一条未跳过的候选")
     return mode, items
 
 
@@ -490,32 +498,40 @@ def build_entry_preview(
     existing_holdings: Sequence[Mapping[str, Any]],
     mode: str,
     *,
-    active_baseline_codes: Collection[str] = (),
+    baseline_status: Mapping[int, str],
 ) -> dict[str, Any]:
     existing = {
         str(row.get("code") or "").strip().casefold(): row for row in existing_holdings
     }
-    active_codes = {str(code).strip().casefold() for code in active_baseline_codes if str(code).strip()}
     rows: list[dict[str, Any]] = []
-    counts = {"add": 0, "update": 0, "keep": 0, "remove": 0}
+    counts = {"add": 0, "update": 0, "keep": 0, "skip": 0, "remove": 0}
     confirmed_codes = {str(item["code"]).casefold() for item in items}
     baseline_affected_codes: list[str] = []
     for item in items:
         code_key = str(item["code"]).casefold()
         current = existing.get(code_key)
-        invalidates_baseline = current is not None and code_key in active_codes
+        if item.get("intent") == "skip":
+            action = "skip"
+        elif current is None:
+            action = "add"
+        elif item.get("intent") == "rebuild" or entry_differs(current, item):
+            action = "update"
+        else:
+            action = "keep"
+        status = baseline_status.get(current["id"]) if current else None
+        invalidates_baseline = action == "update" and status is not None
         if invalidates_baseline:
             baseline_affected_codes.append(str(item["code"]))
-        action = (
-            "add"
-            if current is None
-            else ("update" if (invalidates_baseline or entry_differs(current, item)) else "keep")
-        )
         counts[action] += 1
         rows.append(
             {
                 **{field: item.get(field) for field in ("code", "name", "amount", *ENTRY_OPTIONAL_FIELDS)},
                 "action": action,
+                "intent": item.get("intent", "auto"),
+                "baseline_status": status,
+                "previous": {
+                    field: current.get(field) for field in ("name", "amount", "weight_pct", "amount_basis_source", *ENTRY_OPTIONAL_FIELDS)
+                } if current else None,
                 "invalidates_nav_baseline": invalidates_baseline,
                 "error": None,
             }
@@ -526,6 +542,8 @@ def build_entry_preview(
             code_key = code.casefold()
             if code_key in confirmed_codes:
                 continue
+            if current["id"] in baseline_status:
+                baseline_affected_codes.append(code)
             counts["remove"] += 1
             rows.append(
                 {
@@ -539,7 +557,7 @@ def build_entry_preview(
                     "cumulative_profit": _existing_decimal(current.get("cumulative_profit"), MONEY_QUANT),
                     "amount_nav_date": current.get("amount_nav_date"),
                     "action": "remove",
-                    "invalidates_nav_baseline": code_key in active_codes,
+                    "invalidates_nav_baseline": current["id"] in baseline_status,
                     "error": None,
                 }
             )
@@ -550,7 +568,7 @@ def build_entry_preview(
             f"（{', '.join(baseline_affected_codes)}），原有截图持有收益将一并失效，需重新确认基准后恢复自动更新"
         )
     return {
-        "schema_version": "holdings_entry_preview.v1",
+        "schema_version": "holdings_entry_preview.v2",
         "mode": mode,
         "rows": rows,
         "warnings": warnings,
@@ -559,6 +577,7 @@ def build_entry_preview(
         "add_count": counts["add"],
         "update_count": counts["update"],
         "keep_count": counts["keep"],
+        "skip_count": counts["skip"],
         "remove_count": counts["remove"],
     }
 

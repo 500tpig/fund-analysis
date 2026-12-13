@@ -207,6 +207,7 @@ export function previewHoldingsEntry(
 }
 
 export function confirmHoldingsEntry(payload: {
+  preview_version: string
   mode: HoldingsEntryMode
   items: HoldingsEntryItem[]
   confirm_remove: boolean

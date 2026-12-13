@@ -219,6 +219,41 @@ class HoldingsEntryApiTest(unittest.TestCase):
                 response = client.post("/api/holdings/entry/recognize", files=self._files())
                 self.assertEqual((response.status_code, response.json()["detail"]), (status, detail))
 
+    def _previewed(self, payload):
+        response = self.client.post("/api/holdings/entry/preview", json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        return {**payload, "preview_version": response.json()["preview_version"]}
+
+    def test_stale_or_missing_version_never_overwrites_holdings(self):
+        holding_id = self.storage.add_holding({"code": "110011", "name": "旧", "amount": 100})
+        payload = {"mode": "merge", "items": [{"code": "110011", "name": "新", "amount": "200"}]}
+        request = self._previewed(payload)
+        url = "/api/holdings/entry/confirm"
+        for invalid in (payload, {**request, "mode": "replace"},
+                        {**request, "items": [{**payload["items"][0], "amount": "300"}]}):
+            self.assertEqual(self.client.post(url, json=invalid).status_code, 409)
+        self.storage.update_holding(holding_id, {"amount": 400})
+        self.assertEqual(self.client.post(url, json=request).status_code, 409)
+        self.assertEqual(self.storage.get_holding(holding_id)["amount"], 400)
+
+    def test_replace_skip_protects_existing_and_rechecks_deletion_set(self):
+        self.storage.add_holding({"code": "110011", "name": "原值", "amount": 100})
+        payload = {"mode": "replace", "items": [
+            {"code": "110011", "intent": "skip"},
+            {"code": "000002", "intent": "skip"},
+            {"code": "000003", "name": "新增", "amount": "50"},
+        ]}
+        request = self._previewed(payload)
+        self.storage.add_holding({"code": "000004", "name": "其他设备", "amount": 10})
+        url = "/api/holdings/entry/confirm"
+        self.assertEqual(self.client.post(url, json=request).status_code, 409)
+        self.assertEqual([r["code"] for r in self.storage.get_all_holdings()], ["110011", "000004"])
+        confirmed = self.client.post(url, json={**self._previewed(payload), "confirm_remove": True,
+                                                "remove_codes": ["000004"]})
+        self.assertEqual(confirmed.json()["skip_count"], 2)
+        self.assertEqual([(r["code"], r["amount"]) for r in self.storage.get_all_holdings()],
+                         [("110011", 100), ("000003", 50)])
+
     def test_snapshot_profit_round_trip_preserves_cost_and_does_not_double_count(self) -> None:
         self.storage.add_holding({"code": "110011", "name": "测试基金", "amount": "1000", "cost": "1800"})
         item = {
@@ -227,7 +262,7 @@ class HoldingsEntryApiTest(unittest.TestCase):
             "profit_snapshot_date": "2026-10-23", "profit_source": "支付宝",
             "daily_profit": "-12.34", "daily_profit_date": "2026-10-22",
         }
-        response = self.client.post("/api/holdings/entry/confirm", json={"mode": "merge", "items": [item]})
+        response = self.client.post("/api/holdings/entry/confirm", json=self._previewed({"mode": "merge", "items": [item]}))
         self.assertEqual(response.status_code, 200, response.text)
         raw = self.storage.get_all_holdings()[0]
         self.assertEqual(raw["cost"], 1800)
@@ -269,7 +304,9 @@ class HoldingsEntryApiTest(unittest.TestCase):
     def test_merge_invalidates_snapshot_without_reconfirming_it(self) -> None:
         data = {"code": "110011", "name": "测试基金", "amount": "900", "cost": "1800", "imported_holding_profit": "0", "profit_snapshot_date": "2026-10-23", "profit_source": "支付宝"}
         self.storage.add_holding(data)
-        self.storage.apply_holdings_entry([{"code": "110011", "name": "测试基金", "amount": "901"}], "merge")
+        items = [{"code": "110011", "name": "测试基金", "amount": "901"}]
+        version = self.storage.preview_holdings_entry(items, "merge")["preview_version"]
+        self.storage.apply_holdings_entry(items, "merge", preview_version=version)
         self.assertIsNone(self.storage.get_all_holdings()[0]["imported_holding_profit"])
         self.assertEqual(self.storage.get_all_holdings()[0]["cost"], 1800)
 
@@ -317,7 +354,7 @@ class HoldingsEntryApiTest(unittest.TestCase):
         self.storage.add_holding({"code": "000001", "name": "未出现基金", "amount": 500})
         response = self.client.post(
             "/api/holdings/entry/confirm",
-            json={
+            json=self._previewed({
                 "mode": "merge",
                 "confirm_remove": False,
                 "remove_codes": [],
@@ -325,7 +362,7 @@ class HoldingsEntryApiTest(unittest.TestCase):
                     {"code": "110011", "name": "正式名称", "amount": "1000.00"},
                     {"code": "000002", "name": "新增基金", "amount": "200.00", "shares": "23.4567"},
                 ],
-            },
+            }),
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["add_count"], 1)
@@ -347,6 +384,7 @@ class HoldingsEntryApiTest(unittest.TestCase):
             "remove_codes": ["000001"],
             "items": [{"code": "110011", "name": "保留", "amount": "1000"}],
         }
+        request = self._previewed(request)
         unconfirmed = self.client.post("/api/holdings/entry/confirm", json=request)
         self.assertEqual(unconfirmed.status_code, 400)
         self.assertEqual([row["code"] for row in self.storage.get_all_holdings()], ["000001"])
@@ -379,11 +417,12 @@ class HoldingsEntryStorageTest(unittest.TestCase):
             ]
             with mock.patch.object(storage, "_insert_holding", side_effect=RuntimeError("boom")):
                 with self.assertRaisesRegex(RuntimeError, "boom"):
-                    storage.apply_holdings_entry(items, "merge")
+                    version = storage.preview_holdings_entry(items, "merge")["preview_version"]
+                    storage.apply_holdings_entry(items, "merge", preview_version=version)
             rows = storage.get_all_holdings()
             self.assertEqual([(row["code"], row["name"], row["amount"]) for row in rows], [("110011", "原名称", 100.0)])
 
-    def test_preview_marks_reentry_with_active_baseline_as_update_and_warns(self) -> None:
+    def test_same_amount_preserves_baseline_unless_explicitly_rebuilt_or_fields_change(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             db_path = Path(root) / "test.db"
             storage = LocalStorage(db_path)
@@ -415,6 +454,26 @@ class HoldingsEntryStorageTest(unittest.TestCase):
                 "items": [{"code": "009860", "name": "易方达中证银行ETF联接(LOF)C", "amount": "1000.00"}],
             }
             with TestClient(app) as client:
+                before = storage.get_all_holdings()
+                for intent in ("auto", "skip"):
+                    payload["items"][0]["intent"] = intent
+                    pj = client.post("/api/holdings/entry/preview", json=payload).json()
+                    self.assertEqual(pj["rows"][0]["action"], "keep" if intent == "auto" else "skip")
+                    self.assertFalse(pj["rows"][0]["invalidates_nav_baseline"])
+                    response = client.post("/api/holdings/entry/confirm",
+                                           json={**payload, "preview_version": pj["preview_version"]})
+                    self.assertEqual(response.json()["holdings_written"], 0)
+                    self.assertFalse(response.json()["refresh"]["attempted"])
+                    self.assertEqual(storage.get_all_holdings(), before)
+                    self.assertEqual(len(storage.get_nav_baselines()), 1)
+                changed = {**payload["items"][0], "intent": "auto", "shares": "12"}
+                row = client.post("/api/holdings/entry/preview",
+                                  json={"mode": "merge", "items": [changed]}).json()["rows"][0]
+                self.assertTrue(row["invalidates_nav_baseline"])
+                self.assertEqual(row["changes"]["shares"], "12")
+                self.assertIsNone(row["changes"]["imported_holding_profit"])
+                self.assertIsNone(row["changes"]["profit_source"])
+                payload["items"][0]["intent"] = "rebuild"
                 preview = client.post("/api/holdings/entry/preview", json=payload)
                 self.assertEqual(preview.status_code, 200)
                 pj = preview.json()
@@ -424,12 +483,21 @@ class HoldingsEntryStorageTest(unittest.TestCase):
                 self.assertTrue(pj["rows"][0]["invalidates_nav_baseline"])
                 self.assertTrue(any("自动净值基准" in w and "009860" in w for w in pj["warnings"]))
 
+                payload["preview_version"] = pj["preview_version"]
                 confirmed = client.post("/api/holdings/entry/confirm", json=payload)
                 self.assertEqual(confirmed.status_code, 200)
                 cj = confirmed.json()
                 self.assertEqual(cj["update_count"], 1)
                 self.assertEqual(cj["keep_count"], 0)
                 self.assertEqual(storage.get_nav_baselines(), [])
+
+                # 仅以等价小数格式重传 cost 时，预览变更明细不应误报 cost 发生变化。
+                storage.update_holding(storage.get_all_holdings()[0]["id"], {"cost": 100.0})
+                row_same_cost = client.post(
+                    "/api/holdings/entry/preview",
+                    json={"mode": "merge", "items": [{**changed, "cost": "100.00"}]},
+                ).json()["rows"][0]
+                self.assertNotIn("cost", row_same_cost["changes"])
 
     def test_recognize_and_confirm_refresh_do_not_block_concurrent_requests(self) -> None:
         async def assert_concurrent_read(storage: LocalStorage, action: str, **request_kwargs) -> None:
@@ -464,6 +532,10 @@ class HoldingsEntryStorageTest(unittest.TestCase):
             with self.subTest(action=action):
                 transport = httpx.ASGITransport(app=app)
                 async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                    if action == "confirm":
+                        payload = request_kwargs["json"]
+                        preview = await client.post("/api/holdings/entry/preview", json=payload)
+                        payload["preview_version"] = preview.json()["preview_version"]
                     entry = asyncio.create_task(
                         client.post(f"/api/holdings/entry/{action}", **request_kwargs)
                     )

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from fund_analysis.fund_data import EastmoneyFundDataProvider, FundDataFetchError
 from fund_analysis.holding_nav import calculate_nav_updates, money, number
 from fund_analysis.web.api_payloads import build_holdings_api_payload
-from fund_analysis.web.storage import LocalStorage
+from fund_analysis.web.storage import HoldingConflictError, LocalStorage
 from fund_analysis.web.app import create_app
 from test_web_api import FakeCurveProvider, FakeEstimateProvider, FakeMarketQuoteProvider
 from test_web_storage import market_data
@@ -117,8 +117,28 @@ class HoldingNavTest(unittest.TestCase):
         self.assertEqual(self.storage.get_all_holdings()[0]['amount'], 999)
         self.assertEqual(self.rows(), [])
 
-    def test_reentry_of_same_amount_invalidates(self):
-        self.storage.apply_holdings_entry([{'code': '009860', 'name': '测试C', 'amount': 1000}], 'merge')
+    def test_entry_rechecks_baseline_status_but_ignores_identical_poll(self):
+        items = [{"code": "009860", "name": "测试C", "amount": "1020.00"}]
+        self.assertIsNone(self.apply())
+        version = self.storage.preview_holdings_entry(items, "merge")["preview_version"]
+        self.assertIsNone(self.apply())
+        self.assertEqual(self.storage.preview_holdings_entry(items, "merge")["preview_version"], version)
+        self.storage.record_nav_failure(self.baseline["id"], "数据暂缺")
+        with self.assertRaises(HoldingConflictError):
+            self.storage.apply_holdings_entry(items, "merge", preview_version=version)
+        row = self.storage.preview_holdings_entry(items, "merge")["rows"][0]
+        self.assertEqual((row["action"], row["baseline_status"]), ("keep", "blocked"))
+
+    def test_entry_rejects_nav_advance_even_with_unchanged_amount(self):
+        items = [{"code": "009860", "name": "测试C", "amount": "1000.00", "intent": "rebuild"}]
+        version = self.storage.preview_holdings_entry(items, "merge")["preview_version"]
+        self.assertIsNone(self.apply([FRIDAY, nav("2026-11-02", "2")]))
+        self.assertEqual(self.storage.get_holding(self.id)["amount"], 1000)
+        with self.assertRaises(HoldingConflictError):
+            self.storage.apply_holdings_entry(items, "merge", preview_version=version)
+        self.assertEqual(len(self.storage.get_nav_baselines()), 1)
+        version = self.storage.preview_holdings_entry(items, "merge")["preview_version"]
+        self.storage.apply_holdings_entry(items, "merge", preview_version=version)
         self.assertEqual(self.apply(), 'baseline_invalidated')
 
     def test_transaction_failure_rolls_back_daily_and_current(self):
