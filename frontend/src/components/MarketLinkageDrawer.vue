@@ -40,6 +40,11 @@ const visible = computed({
   set: (value: boolean) => emit('update:show', value),
 })
 
+const futuresLinks = [
+  { name: '纳指 100 期货 NQ', url: 'https://www.tradingview.com/symbols/CME_MINI-NQ1%21/' },
+  { name: '标普 500 期货 ES', url: 'https://www.tradingview.com/symbols/CME_MINI-ES1%21/' },
+]
+
 const quotesBySymbol = computed(() => {
   const map = new Map<string, MarketQuoteItem>()
   for (const item of props.quotes?.items ?? []) {
@@ -402,6 +407,27 @@ function chooseSymbol(symbol: string): void {
                 </div>
               </li>
             </ul>
+            <div
+              v-if="section.key === 'us'"
+              class="mt-3"
+            >
+              <h5 class="linkage-market-group__title">
+                股指期货 · TradingView · 延迟 10 分钟
+              </h5>
+              <div class="linkage-market-list">
+                <a
+                  v-for="link in futuresLinks"
+                  :key="link.url"
+                  :href="link.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="linkage-market-row min-h-[44px] items-center! hover:underline"
+                >
+                  <span class="linkage-market-row__name">{{ link.name }}</span>
+                  <span class="text-[13px] text-(--text-secondary)">查看 ↗</span>
+                </a>
+              </div>
+            </div>
           </div>
         </div>
       </section>
