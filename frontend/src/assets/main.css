@@ -2540,12 +2540,11 @@ tr:focus-within .row-action,
   .fund-mobile-row__subline {
     display: flex;
     align-items: center;
-    gap: 4px;
-    overflow: hidden;
+    flex-wrap: wrap;
+    gap: 0 4px;
     color: var(--text-tertiary);
     font-size: 12px;
     line-height: 18px;
-    white-space: nowrap;
   }
 
   .fund-mobile-row__amount {
@@ -2650,18 +2649,19 @@ tr:focus-within .row-action,
   }
 
   .holding-mobile-row__meta {
-    overflow: hidden;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 6px;
     color: var(--text-tertiary);
     font-size: 13px;
     line-height: 18px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .holding-mobile-row__value {
     align-items: flex-end;
     gap: 4px;
     text-align: right;
+    overflow-wrap: anywhere;
   }
 
   .holding-mobile-row__value > .font-numeric {
@@ -2672,12 +2672,9 @@ tr:focus-within .row-action,
 
   .holding-mobile-row__value > span:last-child {
     max-width: 100%;
-    overflow: hidden;
     color: var(--text-tertiary);
     font-size: 13px;
     line-height: 18px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .holding-mobile-row:active,
@@ -2688,6 +2685,40 @@ tr:focus-within .row-action,
   .holding-mobile-row__menu {
     position: absolute;
     right: 0;
+  }
+
+  @media (max-width: 480px) {
+    .holding-mobile-list__head,
+    .holding-mobile-row {
+      grid-template-columns: minmax(68px, 0.8fr) repeat(2, minmax(0, 1fr));
+      gap: 4px 8px;
+      padding-right: 0;
+    }
+
+    .holding-mobile-row__identity {
+      display: contents;
+    }
+
+    .holding-mobile-row__name {
+      grid-column: 1 / -1;
+      min-height: 29px;
+      padding-right: 44px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .holding-mobile-row__meta {
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .holding-mobile-row__menu {
+      top: 0;
+    }
+
+    .holding-mobile-list__loading .skeleton {
+      max-width: 100%;
+    }
   }
 
   .holding-mobile-row__menu .row-menu__trigger {

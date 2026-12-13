@@ -54,7 +54,7 @@ const editingHolding = ref<HoldingRow | null>(null)
 const deleteTarget = ref<HoldingRow | null>(null)
 const deleting = ref(false)
 const copiedCode = ref<string | null>(null)
-const actionMenu = ref<{ id: number; top: number; right: number } | null>(null)
+const actionMenu = ref<{ id: number; top?: string; bottom?: string; right: string } | null>(null)
 
 const message = useMessage()
 const router = useRouter()
@@ -267,8 +267,10 @@ function toggleActionMenu(row: HoldingRow, event: MouseEvent) {
   }
   actionMenu.value = {
     id: row.id,
-    top: rect.bottom + 4,
-    right: window.innerWidth - rect.right,
+    ...(rect.bottom > window.innerHeight / 2
+      ? { bottom: `${window.innerHeight - rect.top + 4}px` }
+      : { top: `${rect.bottom + 4}px` }),
+    right: `${window.innerWidth - rect.right}px`,
   }
 }
 
@@ -324,7 +326,7 @@ useHotkeys((event) => {
 </script>
 
 <template>
-  <div class="workbench-container flex flex-col gap-5">
+  <div class="workbench-container holdings-page flex min-w-0 flex-col gap-3">
     <WorkbenchPageHeader
       title="持仓管理"
       description="新增、修改或删除基金持仓。"
@@ -364,7 +366,10 @@ useHotkeys((event) => {
       </button>
     </div>
 
-    <HeroMetrics :items="heroItems" />
+    <HeroMetrics
+      class="holdings-summary"
+      :items="heroItems"
+    />
 
     <section class="blotter flex min-h-0 flex-1 flex-col">
       <DataToolbar>
@@ -376,6 +381,7 @@ useHotkeys((event) => {
             size="sm"
             autocomplete="off"
             aria-label="搜索持仓"
+            @keydown.esc="!$event.isComposing && (searchQuery = '')"
           >
             <template #prefix>
               <Search
@@ -481,6 +487,8 @@ useHotkeys((event) => {
           v-else
           :key="`holding-mobile-${row.id}`"
           class="holding-mobile-row ui-press ui-press--row"
+          tabindex="0"
+          @keydown="onRowKeydown($event, row)"
           @click="openEdit(row)"
         >
           <span class="holding-mobile-row__identity">
@@ -489,8 +497,8 @@ useHotkeys((event) => {
               :title="row.name"
             >{{ row.name }}</span>
             <span class="holding-mobile-row__meta">
-              {{ row.is_cash_asset ? '现金' : row.code }}
-              <template v-if="row.weight_pct != null"> · {{ formatPercent(row.weight_pct, { signed: false }) }}</template>
+              <span>{{ row.is_cash_asset ? '现金' : row.code }}</span>
+              <span v-if="row.weight_pct != null">{{ formatPercent(row.weight_pct, { signed: false }) }}</span>
             </span>
           </span>
           <span class="holding-mobile-row__value">
@@ -557,7 +565,7 @@ useHotkeys((event) => {
                 />
               </th>
               <th
-                class="w-[14%] min-w-[110px] cursor-pointer text-right"
+                class="w-[14%] min-w-[140px] cursor-pointer text-right"
                 @click="toggleSort('amount')"
               >
                 <SortableTh
@@ -568,7 +576,7 @@ useHotkeys((event) => {
                 />
               </th>
               <th
-                class="w-[16%] min-w-[140px] cursor-pointer text-right"
+                class="w-[16%] min-w-[116px] cursor-pointer text-right"
                 @click="toggleSort('weight_pct')"
               >
                 <SortableTh
@@ -784,7 +792,7 @@ useHotkeys((event) => {
         v-if="actionMenu && actionMenuRow"
         class="row-menu__panel"
         role="menu"
-        :style="{ top: `${actionMenu.top}px`, right: `${actionMenu.right}px` }"
+        :style="{ top: actionMenu.top, bottom: actionMenu.bottom, right: actionMenu.right }"
       >
         <button
           type="button"
@@ -873,7 +881,69 @@ useHotkeys((event) => {
   height: 44px;
 }
 
+/* 按可用宽度换行，避免侧栏展开时合计与基金资产挤在一起。 */
+.holdings-summary {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.holdings-summary :deep(.metric-strip__item) {
+  flex: 1 0 auto;
+  padding-inline: 12px;
+}
+
+.holdings-summary :deep(.metric-strip__item:first-child) {
+  padding-left: 0;
+}
+
+.holdings-summary :deep(.metric-strip__item--featured .metric-strip__value) {
+  font-size: clamp(24px, 2.5vw, 36px);
+  line-height: 1.2;
+}
+
+@media (max-width: 768px) {
+  .holdings-summary :deep(.metric-strip__item:last-child) {
+    text-align: right;
+  }
+
+  .holdings-summary :deep(.metric-strip__item:last-child .metric-strip__label),
+  .holdings-summary :deep(.metric-strip__item:last-child .metric-strip__value) {
+    justify-content: flex-end;
+  }
+
+  .holdings-page :deep(#holdings-search) {
+    font-size: 16px;
+  }
+
+  .holdings-page :deep(.data-toolbar__meta) {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+}
+
 @media (min-width: 769px) {
+  .holdings-page :deep(.page-header) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .holdings-page :deep(.page-header__tools) {
+    width: auto;
+  }
+
+  .fund-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .weight-bar__track {
+    width: 0;
+    flex: 1;
+    max-width: 88px;
+  }
+
   /* 扩大命中区，保留桌面表格的行高。 */
   .row-action,
   :deep(.row-menu__trigger) {

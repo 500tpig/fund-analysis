@@ -106,13 +106,13 @@ const searchQuery = ref('')
 const publicSearchHits = ref<FundSearchHit[]>([])
 const publicSearching = ref(false)
 const publicSearchError = ref<string | null>(null)
-let publicSearchTimer: ReturnType<typeof setTimeout> | null = null
 const statusFilter = ref<ValuationFilter>('all')
 const marketFilterSymbol = ref<string | null>(null)
 const marketDrawerOpen = ref(false)
 const dailyBrief = ref<InstanceType<typeof DailyBriefDrawer> | null>(null)
 const todayDecision = ref<InstanceType<typeof TodayDecisionDrawer> | null>(null)
 const mobileSearchOpen = ref(false)
+const searchVisible = computed(() => mobileSearchOpen.value || Boolean(searchQuery.value))
 
 const selectedFund = ref<HoldingRow | null>(null)
 const drawerOpen = ref(false)
@@ -527,7 +527,6 @@ onBeforeUnmount(() => {
   initialBackfillPending = false
   stopChecks()
   if (flashTimer) clearTimeout(flashTimer)
-  if (publicSearchTimer) clearTimeout(publicSearchTimer)
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
@@ -586,8 +585,6 @@ const headerStatusParts = computed<StatusPart[]>(() => {
 
 const headerStatusLine = computed(() => headerStatusParts.value.map((part) => part.text).join(' · '))
 
-const hasActiveMobileMeta = computed(() => Boolean(sortField.value || hasActiveFilterOrSort.value))
-
 useHotkeys((event) => {
   if (drawerOpen.value) return
   if (event.isComposing || isEditableTarget(event.target)) return
@@ -598,10 +595,7 @@ useHotkeys((event) => {
   }
   if (event.key === '/') {
     event.preventDefault()
-    mobileSearchOpen.value = true
-    nextTick(() => {
-      document.getElementById('funds-search')?.focus()
-    })
+    openSearch()
   }
 })
 
@@ -640,9 +634,7 @@ const heldCodeSet = computed(() => new Set(
     .map((row) => row.code),
 ))
 
-watch(searchQuery, (raw) => {
-  if (publicSearchTimer) clearTimeout(publicSearchTimer)
-  const key = raw.trim()
+watch(() => searchQuery.value.trim(), (key, _, onCleanup) => {
   publicSearchError.value = null
   if (key.length < 2) {
     publicSearchHits.value = []
@@ -650,19 +642,24 @@ watch(searchQuery, (raw) => {
     return
   }
   publicSearching.value = true
-  publicSearchTimer = setTimeout(async () => {
+  let current = true
+  const timer = setTimeout(async () => {
     try {
       const res = await searchFunds(key, 8)
-      if (searchQuery.value.trim() !== key) return
+      if (!current) return
       publicSearchHits.value = res.items
     } catch (caught) {
-      if (searchQuery.value.trim() !== key) return
+      if (!current) return
       publicSearchError.value = caught instanceof Error ? caught.message : '全市场基金搜索暂不可用'
       publicSearchHits.value = []
     } finally {
-      if (searchQuery.value.trim() === key) publicSearching.value = false
+      if (current) publicSearching.value = false
     }
   }, 260)
+  onCleanup(() => {
+    current = false
+    clearTimeout(timer)
+  })
 })
 
 function buildUnheldLookupRow(code: string, name: string): HoldingRow {
@@ -793,12 +790,12 @@ function clearMarketFilter(): void {
   marketFilterSymbol.value = null
 }
 
-const hasActiveFilterOrSort = computed(() => (
-  Boolean(searchQuery.value.trim())
-  || statusFilter.value !== 'all'
-  || marketFilterSymbol.value !== null
-  || sortField.value !== null
+const hasActiveMobileMeta = computed(() => Boolean(
+  sortField.value || statusFilter.value !== 'all' || marketFilterSymbol.value,
 ))
+const hasActiveFilterOrSort = computed(() => hasActiveMobileMeta.value || Boolean(searchQuery.value.trim()))
+const showHoldingsList = computed(() => loading.value || displayRows.value.length > 0
+  || (!publicSearching.value && !publicSearchHits.value.length))
 
 function resetFiltersAndSort() {
   searchQuery.value = ''
@@ -809,16 +806,22 @@ function resetFiltersAndSort() {
   mobileSearchOpen.value = false
 }
 
-function openMobileSearch() {
+function openSearch() {
   mobileSearchOpen.value = true
   nextTick(() => {
     document.getElementById('funds-search')?.focus()
   })
 }
 
-function closeMobileSearch() {
+function closeSearch(event: KeyboardEvent | MouseEvent) {
+  if (event instanceof KeyboardEvent && event.isComposing) return
   mobileSearchOpen.value = false
   searchQuery.value = ''
+  nextTick(() => {
+    const trigger = document.querySelector<HTMLButtonElement>('.mobile-search-trigger')
+    if (trigger?.offsetWidth) trigger.focus()
+    else document.getElementById('funds-search')?.focus()
+  })
 }
 </script>
 
@@ -990,22 +993,20 @@ function closeMobileSearch() {
     >
       <DataToolbar
         :class="{
-          'is-mobile-search-open': mobileSearchOpen,
+          'is-mobile-search-open': searchVisible,
           'has-mobile-meta': hasActiveMobileMeta,
         }"
       >
         <template #search>
-          <div
-            class="w-full valuation-search-container"
-            :class="mobileSearchOpen ? 'is-open' : ''"
-          >
+          <div class="w-full valuation-search-container">
             <Input
               id="funds-search"
               v-model="searchQuery"
-              placeholder="搜持仓或查全市场基金（代码/名称）"
+              placeholder="搜持仓或全市场代码、名称"
               size="sm"
               autocomplete="off"
               aria-label="搜索基金"
+              @keydown.esc="closeSearch"
             >
               <template #prefix>
                 <Search
@@ -1014,14 +1015,14 @@ function closeMobileSearch() {
                 />
               </template>
               <template
-                v-if="mobileSearchOpen"
+                v-if="searchVisible"
                 #suffix
               >
                 <button
                   type="button"
                   class="min-w-[44px] min-h-[44px] flex items-center justify-center text-(--text-tertiary) hover:text-(--text-primary)"
                   aria-label="关闭搜索"
-                  @click="closeMobileSearch"
+                  @click="closeSearch"
                 >
                   <X
                     class="h-3.5 w-3.5"
@@ -1054,7 +1055,7 @@ function closeMobileSearch() {
           </div>
 
           <div
-            v-if="!mobileSearchOpen"
+            v-if="!searchVisible"
             class="toolbar-mobile-row valuation-mobile-only flex items-center justify-between w-full gap-2"
           >
             <div
@@ -1079,7 +1080,7 @@ function closeMobileSearch() {
               type="button"
               class="mobile-search-trigger ui-press min-w-[44px] min-h-[44px] flex items-center justify-center rounded-(--radius-control) text-(--text-secondary) hover:text-(--text-primary)"
               aria-label="展开搜索"
-              @click="openMobileSearch"
+              @click="openSearch"
             >
               <Search
                 class="h-4 w-4"
@@ -1113,7 +1114,7 @@ function closeMobileSearch() {
           <button
             v-if="hasActiveFilterOrSort"
             type="button"
-            class="cursor-pointer text-[12px] text-(--text-secondary) transition-colors duration-(--dur-micro) ease-(--ease-out) hover:text-(--text-primary) min-h-[36px] flex items-center"
+            class="cursor-pointer text-[12px] text-(--text-secondary) transition-colors duration-(--dur-micro) ease-(--ease-out) hover:text-(--text-primary) min-h-[44px] min-w-[44px] flex items-center justify-center"
             @click="resetFiltersAndSort"
           >
             重置
@@ -1121,55 +1122,11 @@ function closeMobileSearch() {
         </template>
       </DataToolbar>
 
-      <!-- 全市场查基金结果（不新增页面，点击直接在估值页同一详情面板打开） -->
-      <div
-        v-if="searchQuery.trim().length >= 2 && (publicSearching || publicSearchError || publicSearchHits.length)"
-        class="public-fund-lookup"
-        aria-label="全市场查基金结果"
-      >
-        <div class="public-fund-lookup__head">
-          <span class="public-fund-lookup__title">查全市场基金</span>
-          <span class="public-fund-lookup__hint">点击在当前页打开档案、费率与重叠检查</span>
-        </div>
-        <p
-          v-if="publicSearching"
-          class="public-fund-lookup__status"
-        >
-          正在查询公开基金目录…
-        </p>
-        <p
-          v-else-if="publicSearchError"
-          class="public-fund-lookup__status is-warn"
-        >
-          {{ publicSearchError }}
-        </p>
-        <div
-          v-else
-          class="public-fund-lookup__list"
-        >
-          <button
-            v-for="hit in publicSearchHits"
-            :key="`pub-${hit.code}`"
-            type="button"
-            class="public-fund-lookup__item ui-press"
-            @click="openFundByCode(hit)"
-          >
-            <span class="public-fund-lookup__item-main">
-              <span class="public-fund-lookup__name">{{ hit.name }}</span>
-              <span class="public-fund-lookup__code font-numeric">{{ hit.code }}</span>
-            </span>
-            <span
-              class="inline-badge public-fund-lookup__badge"
-              :class="heldCodeSet.has(hit.code) ? '' : 'is-info'"
-            >
-              {{ heldCodeSet.has(hit.code) ? '已持有' : '未持有 · 查档案' }}
-            </span>
-          </button>
-        </div>
-      </div>
-
       <!-- 手机端列表（两列：左名称+金额+状态，右今日变动） -->
-      <div class="fund-mobile-list">
+      <div
+        v-if="showHoldingsList"
+        class="fund-mobile-list"
+      >
         <div class="fund-mobile-list__head">
           <div class="fund-mobile-list__head-left">
             <button
@@ -1261,7 +1218,7 @@ function closeMobileSearch() {
               </span>
               <span class="fund-mobile-row__sub-sep">·</span>
               <span
-                class="fund-mobile-row__status truncate"
+                class="fund-mobile-row__status"
                 :class="statusBadgeToneClass(rowValuationMap.get(row.id)?.statusTone)"
               >{{ rowValuationMap.get(row.id)?.mobileStatusLabel }}</span>
             </span>
@@ -1297,7 +1254,10 @@ function closeMobileSearch() {
       </div>
 
       <!-- 桌面表格随页面滚动，点击基金行打开阅读模式。 -->
-      <div class="funds-table-scroll blotter-scroll">
+      <div
+        v-if="showHoldingsList"
+        class="funds-table-scroll blotter-scroll"
+      >
         <table class="data-dense-table funds-table">
           <thead>
             <tr>
@@ -1497,6 +1457,53 @@ function closeMobileSearch() {
           </tbody>
         </table>
       </div>
+
+      <!-- 全市场查基金结果（不新增页面，点击直接在估值页同一详情面板打开） -->
+      <div
+        v-if="searchQuery.trim().length >= 2 && (publicSearching || publicSearchError || publicSearchHits.length)"
+        class="public-fund-lookup"
+        aria-label="全市场查基金结果"
+      >
+        <div class="public-fund-lookup__head">
+          <span class="public-fund-lookup__title">查全市场基金</span>
+          <span class="public-fund-lookup__hint">点击在当前页打开档案、费率与重叠检查</span>
+        </div>
+        <p
+          v-if="publicSearching"
+          class="public-fund-lookup__status"
+        >
+          正在查询公开基金目录…
+        </p>
+        <p
+          v-else-if="publicSearchError"
+          class="public-fund-lookup__status is-warn"
+        >
+          {{ publicSearchError }}
+        </p>
+        <div
+          v-else
+          class="public-fund-lookup__list"
+        >
+          <button
+            v-for="hit in publicSearchHits"
+            :key="`pub-${hit.code}`"
+            type="button"
+            class="public-fund-lookup__item ui-press"
+            @click="openFundByCode(hit)"
+          >
+            <span class="public-fund-lookup__item-main">
+              <span class="public-fund-lookup__name">{{ hit.name }}</span>
+              <span class="public-fund-lookup__code font-numeric">{{ hit.code }}</span>
+            </span>
+            <span
+              class="inline-badge public-fund-lookup__badge"
+              :class="heldCodeSet.has(hit.code) ? '' : 'is-info'"
+            >
+              {{ heldCodeSet.has(hit.code) ? '已持有' : '未持有 · 查档案' }}
+            </span>
+          </button>
+        </div>
+      </div>
     </section>
 
     <!-- 组合分析 -->
@@ -1693,6 +1700,11 @@ function closeMobileSearch() {
   background: var(--bg-elevated-hover);
 }
 
+.valuation-search-container :deep(input) {
+  min-height: 44px;
+  padding-right: 56px;
+}
+
 .public-fund-lookup {
   display: flex;
   flex-direction: column;
@@ -1830,8 +1842,22 @@ function closeMobileSearch() {
     display: none !important;
   }
 
-  .valuation-search-container:not(.is-open) {
-    display: none !important;
+  .valuation-search-container :deep(input) {
+    font-size: 16px;
+  }
+
+  .public-fund-lookup {
+    padding: 6px 0;
+  }
+
+  .public-fund-lookup__hint {
+    display: none;
+  }
+
+  .public-fund-lookup__name {
+    font-size: 15px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   /* 移动端 meta 为空时不留空行 */
@@ -1893,10 +1919,6 @@ function closeMobileSearch() {
   .valuation-mobile-only,
   .toolbar-mobile-row {
     display: none !important;
-  }
-
-  .valuation-search-container {
-    display: block !important;
   }
 }
 

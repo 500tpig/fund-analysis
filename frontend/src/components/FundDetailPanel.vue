@@ -1430,6 +1430,16 @@ function selectCurveTab(value: string): void {
     margin-block: 2px;
   }
 
+  .metric-band__sub {
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+
+  .detail-tabs {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
   .detail-tabs > button[aria-pressed] {
     font-size: 13px;
     white-space: nowrap;

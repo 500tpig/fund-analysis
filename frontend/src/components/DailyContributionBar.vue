@@ -526,6 +526,7 @@ function onSelect(code: string): void {
   }
 
   .contrib__summary-item {
+    flex: 1 1 0;
     gap: 3px;
   }
 
