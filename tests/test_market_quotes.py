@@ -461,7 +461,7 @@ class MarketQuotePayloadTest(unittest.TestCase):
         self.assertEqual(market_session("NDX", summer_preopen), ("closed", "已收盘"))
 
     def test_unsupported_calendar_year_returns_pending_label(self) -> None:
-        future = datetime(2027, 1, 4, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+        future = datetime(2028, 1, 4, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
         gold_year_end = datetime(2026, 12, 31, 20, 30, tzinfo=ZoneInfo("Asia/Shanghai"))
 
         self.assertEqual(market_session("CSI_ALL_SHARE", future), ("unknown", "日历待更新"))
@@ -1031,7 +1031,7 @@ class Stage12AdditionalQuotesTest(unittest.TestCase):
         )
         self.assertEqual(next(i for i in fresh_friday_night_on_sat["items"] if i["symbol"] == "AU9999")["status"], "fresh")
 
-        future = build_market_quotes_payload([], [], now=datetime(2027, 1, 4, 14, 30, tzinfo=shanghai))
+        future = build_market_quotes_payload([], [], now=datetime(2028, 1, 4, 14, 30, tzinfo=shanghai))
         ndx_future = next(i for i in future["items"] if i["symbol"] == "NDX")
         self.assertEqual((ndx_future["session_status"], ndx_future["session_reason"]), ("unknown", "calendar_unknown"))
 

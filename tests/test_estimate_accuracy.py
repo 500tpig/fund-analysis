@@ -278,8 +278,38 @@ class EstimateCandidatesTest(unittest.TestCase):
             self.save(item, "2026-10-28")
         self.storage.reconcile_accuracy_samples("016665", 2.1166, -0.8, "2026-10-26")
         self.assertEqual(len(self.rows()), 4)
-        self.assertTrue(all(r["target_nav_date"] is None and r["attribution_reason"] == "source_date_unverified" for r in self.rows()))
+        self.assertEqual([r["target_nav_date"] for r in self.rows()], ["2026-10-27"] * 2 + [None, None])
         self.assertTrue(all(r["reconciled_at"] is None for r in self.rows()))
+
+    def test_qdii_close_reconciles_once_against_fund_previous_nav(self):
+        for code, source in (("008401", "eastmoney_fund_core_diy"), ("017731", "sina_fund_estimate")):
+            with self.subTest(code=code):
+                official(self.storage, "2026-12-09", code=code)
+                item = quote(code=code, source=source, estimated_at="2026-12-12 05:00",
+                             fetched_at="2026-12-12T05:10:00+08:00", previous_nav_date="20261209")
+                self.save(item, "2026-12-12", False)
+                self.save(replace(item, fetched_at="2026-12-14T10:00:00+08:00"), "2026-12-14", False)
+                self.storage.reconcile_accuracy_samples(code)
+                self.assertEqual(self.storage.get_accuracy_summary(code, source)["sample_count"], 0)
+                for _ in range(2):
+                    self.storage.reconcile_accuracy_samples(code, 1.209, 0.75, "2026-12-11")
+                summary = self.storage.get_accuracy_summary(code, source)
+                self.assertEqual(summary["sample_count"], 1)
+                self.assertAlmostEqual(summary["recent_samples"][0]["error_pct_points"], 0.0833)
+                self.assertNotIn("mae_pct_points", summary)
+
+    def test_qdii_revision_uses_last_valid_quote_before_disclosure(self):
+        official(self.storage, "2026-12-10", code="016702")
+        with contextlib.closing(sqlite3.connect(self.path)) as conn, conn:
+            conn.execute("INSERT INTO fund_nav_updates VALUES (?, ?, ?)",
+                         ("016702", "2026-12-11", "2026-12-14T16:00:00+08:00"))
+        for hour, rate in ((8, 1), (10, 2), (17, 3)):
+            self.save(quote(code="016702", estimated_at="2026-12-12 05:00",
+                            fetched_at=f"2026-12-14T{hour:02d}:00:00+08:00", previous_nav_date="2026-12-10",
+                            estimated_nav=1.2 * (1 + rate / 100), estimated_return_pct=rate),
+                      "2026-12-14", False)
+        self.storage.reconcile_accuracy_samples("016702", 1.209, 0.75, "2026-12-11")
+        self.assertEqual([r["estimated_return_pct"] for r in self.rows() if r["reconciled_at"]], [2])
 
     def test_holiday_weekend_intraday_and_unverified_sina_do_not_reconcile(self):
         cases = [

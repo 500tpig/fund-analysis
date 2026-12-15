@@ -5,7 +5,7 @@ import type {
   MarketSessionStatus,
   ProfitMeasurement,
   SessionProfit,
-  TodayNavUpdate,
+  DisplayChange,
   TodayProfitKind,
   TodayProfitSummary,
   ValueState,
@@ -202,7 +202,7 @@ export function todayHeroCopy(summary: TodayProfitSummary | null | undefined): T
 
     let baseTitle = ''
     if (isToday) {
-      baseTitle = (ds.estimate_count ?? 0) > 0 ? '今日预估' : '今日收益'
+      baseTitle = '今日变动'
     } else {
       baseTitle = dateMMDD ? `${dateMMDD} 当日收益` : '当日收益'
     }
@@ -267,7 +267,7 @@ export interface EstimateView {
   state: ValueState
   at: string | null
   source: string | null
-  /** 海外最近估值：只展示，不计入今日合计 */
+  /** 海外最近估值，是否计入以 monitoring_profit 为准 */
   overseas: boolean
   basisDate: string | null
   basisNav: number | null
@@ -333,7 +333,7 @@ export function accuracyReason(reason: string | null): string {
   return reason === null ? '已按同基准核对' : labels[reason] ?? '证据待核验'
 }
 
-export type ValuationSummaryMode = 'nav_updates' | 'intraday_estimate' | 'latest_official' | 'empty'
+export type ValuationSummaryMode = 'today' | 'latest_official' | 'empty'
 
 export interface ValuationSummarySecondary {
   kind: 'pending_estimate' | 'disclosure_progress'
@@ -414,25 +414,17 @@ function formatSimplePct(value: number): string {
   return `${sign}${value.toFixed(2)}%`
 }
 
-// 同一基金一天可能收到多个净值。verified_profit 已合计其中已核对的部分，
-// 最新一笔的日期和涨跌幅不能代表多日合计。
-export function dailyContribution(
-  { code, name }: Pick<HoldingRow, 'code' | 'name'>,
-  profit: TodayNavUpdate | ProfitMeasurement | null | undefined,
-  today: string | null,
+export function dailyContributions(
+  change: DisplayChange | undefined,
+  rows: Pick<HoldingRow, 'code' | 'name'>[],
 ): DailyContributionItem[] {
-  if (!profit) return []
-  if ('verified_profit' in profit) {
-    if (profit.verified_profit == null || profit.verified_profit === 0) return []
-    const multi = profit.update_count > 1
-    return [{
-      code, name, amount: profit.verified_profit, isEstimated: false,
-      returnPct: multi ? null : profit.return_pct,
-      dateLabel: multi ? '多日' : profit.nav_date !== today ? parseMMDD(profit.nav_date) : undefined,
-    }]
-  }
-  if (profit.kind !== 'estimate' || profit.amount == null || profit.amount === 0) return []
-  return [{ code, name, amount: profit.amount, returnPct: profit.return_pct, isEstimated: true }]
+  if (!change) return []
+  const names = new Map(rows.map(row => [row.code, row.name]))
+  return change.items.filter(item => item.amount !== 0).map(item => ({
+    code: item.code, name: names.get(item.code) ?? item.code,
+    amount: item.amount, returnPct: item.return_pct, isEstimated: item.status !== 'verified',
+    dateLabel: !item.return_date ? '多日' : item.return_date !== change.date ? parseMMDD(item.return_date) : undefined,
+  }))
 }
 
 function verifiedSessionRecord(row: HoldingRow) {
@@ -447,17 +439,16 @@ export function buildValuationSummaryView(
   options: { marketSessionStatus?: MarketSessionStatus | null } = {},
 ): ValuationSummaryView {
   const today = summary?.today
-  const todayDate = today?.return_date ?? summary?.return_date ?? null
+  const change = today?.change
+  const contributions = dailyContributions(change, rows)
   const updates = today?.nav_updates
   const ds = today?.display_session
-  const est = today?.monitoring?.estimate
   const totalFunds = summary?.fund_holding_count ?? ds?.total ?? today?.fund_count ?? 0
   const totalAmount = summary?.total_amount ?? null
   const holdingProfit = summary?.total_holding_profit ?? null
 
   const received = updates?.received_count ?? 0
   const verified = updates?.count ?? 0
-  const pending = updates?.pending_count ?? 0
   const expected = updates?.expected_count ?? totalFunds
   const awaiting = updates?.awaiting_count ?? Math.max(expected - received, 0)
   const byDate = updates?.by_nav_date ?? []
@@ -468,160 +459,42 @@ export function buildValuationSummaryView(
     ? `今日另补核对 ${retro.length} 笔历史净值（${Array.from(new Set(retro.map((item) => parseMMDD(item.nav_date)).filter(Boolean))).join('、')}），已计入总资产与持有收益，不计入今日新披露收益。`
     : null
 
-  // 1. 今日已有新官方净值：官方结果接管主位
-  if (received > 0) {
-    const amount = updates?.profit ?? null
-    const isZero = amount === 0
-    const crossBuckets = todayDate ? byDate.filter((item) => item.nav_date < todayDate) : []
-    const crossVerified = crossBuckets.reduce((sum, item) => sum + item.verified_count, 0)
-    const crossReceived = crossBuckets.reduce((sum, item) => sum + item.received_count, 0)
-    const crossDates = crossBuckets.map((item) => parseMMDD(item.nav_date)).filter(Boolean)
-    const crossDateText = crossDates.length === 1 ? `只 ${crossDates[0]} 净值` : '笔跨日净值'
-
-    const infoDetails: string[] = [
-      '按北京时间今日首次收到的新官方净值汇总，仅计入持仓基准已确认的核对收益。',
-    ]
-    for (const item of byDate) {
-      const mmdd = parseMMDD(item.nav_date) || item.nav_date
-      const segs: string[] = []
-      if (item.verified_count > 0) {
-        const profitStr = item.profit != null ? `（${formatSimpleMoney(item.profit)}）` : ''
-        segs.push(`已核对 ${item.verified_count} 只${profitStr}`)
-      }
-      if (item.pending_count > 0) {
-        segs.push(`${item.pending_count} 只待核对未计入`)
-      }
-      infoDetails.push(`${mmdd} 净值：${segs.join('，') || `已收到 ${item.received_count} 只`}。`)
-    }
-    if (retroNote) infoDetails.push(retroNote)
-
-    let badge: string | undefined
-    let badgeTone: ValuationSummaryView['badgeTone']
-    let hint = ''
-
-    if (amount == null) {
-      badge = '待核对'
-      badgeTone = 'warning'
-      const coverage = expected > 0 ? `${received}/${expected}` : `${received}`
-      const crossSuffix = crossReceived > 0 ? `（含 ${crossReceived} ${crossDateText}）` : ''
-      hint = `已出净值 ${coverage} 只${crossSuffix} · ${pending} 只待核对，暂无可核对金额`
-    } else {
-      const allVerified = expected > 0 && verified >= expected && pending === 0 && awaiting === 0
-      if (!allVerified) {
-        badge = '部分'
-        badgeTone = 'neutral'
-      }
-      const parts: string[] = []
-      const baseCoverage = allVerified
-        ? `今日 ${expected} 只已全部核对`
-        : (expected > 0 ? `已核对 ${verified}/${expected} 只` : `已核对 ${verified} 只`)
-      const crossSuffix = crossVerified > 0 ? `（含 ${crossVerified} ${crossDateText}）` : ''
-      parts.push(`${baseCoverage}${crossSuffix}`)
-      if (isZero) parts.push('持平')
-      if (pending > 0) parts.push(`${pending} 只待核对`)
-      if (awaiting > 0) parts.push(`${awaiting} 只待披露`)
-      hint = parts.join(' · ')
-    }
-
-    const secondary: ValuationSummarySecondary | null = est && est.count > 0 && est.profit != null
-      ? {
-          kind: 'pending_estimate',
-          label: '未披露预估',
-          amount: est.profit,
-          ratePct: est.rate_pct,
-          hint: `剩余 ${est.count} 只${estimateTag}`,
-        }
-      : null
-
-    return {
-      mode: 'nav_updates',
-      contributions: rows.flatMap(row => dailyContribution(row, row.today_nav_update, todayDate)),
-      title: '今日已核对收益',
-      badge,
-      badgeTone,
-      amount,
-      ratePct: null,
-      valueToneLevel: 'strong',
-      isZero,
-      hint,
-      infoDetails,
-      secondary,
-      totalAmount,
-      holdingProfit,
-    }
-  }
-
-  // 2. 盘中或刚收盘尚无新官方净值，有盘中预估：预估占主位
-  if (ds?.mode === 'today' && est && est.count > 0 && est.profit != null) {
-    const isZero = est.profit === 0
-    const missingCount = Math.max(totalFunds - est.count, 0)
-    const parts = [`覆盖 ${est.count}/${totalFunds} 只`]
-    if (isZero) parts.push('持平')
-    if (missingCount > 0) parts.push(`${missingCount} 只无盘中估值`)
-
+  if (change && ds?.mode === 'today') {
+    const includedVerified = change.items.filter(item => item.status === 'verified').length
+    const measured = ds.official_count - includedVerified
+    const parts = [`覆盖 ${ds.count}/${ds.total} 只`, `已核对 ${includedVerified}`]
+    if (measured > 0) parts.push(`测算 ${measured}`)
+    if (ds.estimate_count) parts.push(`预估 ${ds.estimate_count}`)
+    if (ds.profit === 0) parts.push('持平')
     const infoDetails = [
-      '按当前持仓金额和盘中估值测算，非官方实际结算收益。',
-      missingCount > 0
-        ? `未计入的 ${missingCount} 只主要为海外 QDII 或缺少盘中估值源的基金。`
-        : '全部持仓基金均有今日盘中估值。',
+      `今日已核对收益 ${updates?.profit == null ? '—' : formatSimpleMoney(updates.profit)}（${verified} 只）。`,
+      ...byDate.map(item => `${parseMMDD(item.nav_date)} 净值 · 已核对 ${item.verified_count} 只 ${item.profit == null ? '—' : formatSimpleMoney(item.profit)} · 待核对 ${item.pending_count} 只`),
+      '今日变动按基金逐只汇总。官方测算和预估按持仓金额计算，核对后替换。海外收盘预估按当地交易日标注。',
     ]
     if (retroNote) infoDetails.push(retroNote)
-
-    const secondary: ValuationSummarySecondary | null = expected > 0
-      ? {
-          kind: 'disclosure_progress',
-          label: '今日新净值',
-          progressText: `0/${expected} 只`,
-          hint: '今晚 19:00 后陆续披露',
-        }
-      : null
-
     return {
-      mode: 'intraday_estimate',
-      contributions: rows.flatMap(row => dailyContribution(row, row.monitoring_profit, todayDate)),
-      title: '今日预估',
-      badge: estimateTag,
+      mode: 'today', contributions, title: '今日变动',
+      badge: ds.estimate_count ? estimateTag : measured ? '含测算' : undefined,
       badgeTone: 'info',
-      amount: est.profit,
-      ratePct: est.rate_pct,
-      valueToneLevel: 'muted',
-      isZero,
-      hint: parts.join(' · '),
-      infoDetails,
-      secondary,
-      totalAmount,
-      holdingProfit,
+      amount: change.profit, ratePct: change.rate_pct,
+      valueToneLevel: ds.estimate_count || measured ? 'muted' : 'strong',
+      isZero: change.profit === 0,
+      hint: parts.join(' · '), infoDetails,
+      secondary: expected > 0 ? {
+        kind: 'disclosure_progress', label: '今日新净值',
+        progressText: `${received}/${expected} 只`,
+        hint: awaiting ? `${awaiting} 只待披露` : '已披露',
+      } : null,
+      totalAmount, holdingProfit,
     }
   }
 
-  // display_session 还含金额基准未确认的测算。按分累计，与列表使用同一条核对记录。
-  if (ds?.mode === 'latest_official') {
+  if (change && ds?.mode === 'latest_official') {
     const mmdd = parseMMDD(ds.date)
-    const contributions: DailyContributionItem[] = []
-    let count = 0
-    let profitCents = 0
-    let basisCents = 0
-    let measuredCount = 0
-    let measuredCents = 0
-    for (const row of rows) {
-      const sp = row.session_profit
-      if (row.is_cash_asset || !sp?.in_session || sp.return_date !== ds.date || sp.amount == null) continue
-      const cents = Math.round(sp.amount * 100)
-      const record = verifiedSessionRecord(row)
-      if (!record) {
-        measuredCount++
-        measuredCents += cents
-        continue
-      }
-      count++
-      profitCents += cents
-      // 与后端 confirmed_basis 一致，前一净值日金额 = 本期金额 − 本期收益。
-      basisCents += Math.round(Number(record.amount) * 100) - cents
-      if (cents !== 0) {
-        contributions.push({ code: row.code, name: row.name, amount: sp.amount, returnPct: sp.return_pct, isEstimated: false })
-      }
-    }
-    const amount = count ? profitCents / 100 : null
+    const { count, profit: amount } = change
+    const basisCents = Math.round((change.amount ?? 0) * 100)
+    const measuredCount = ds.count - count
+    const measuredCents = Math.round((ds.profit ?? 0) * 100) - Math.round((amount ?? 0) * 100)
     const isZero = amount === 0
     const parts = [`已核对 ${count}/${ds.total} 只`]
     if (isZero) parts.push('持平')
@@ -642,7 +515,7 @@ export function buildValuationSummaryView(
       badge: count === 0 && measuredCount ? '待核对' : count > 0 && count < ds.total ? '部分' : undefined,
       badgeTone: count === 0 ? 'warning' : 'neutral',
       amount,
-      ratePct: basisCents > 0 ? profitCents * 100 / basisCents : null,
+      ratePct: change.rate_pct,
       valueToneLevel: 'strong',
       isZero,
       hint: parts.join(' · '),
@@ -706,17 +579,17 @@ export function rowValuationView(
   const historyBasisPending = row.nav_tracking?.status === 'blocked'
 
   // 1. 今日收到新官方净值
-  if (receivedToday) {
+  const selected = row.monitoring_profit
+  if (displaySession?.mode !== 'latest_official' && (receivedToday || selected?.kind === 'official_measurement')) {
     const navDate = navUpdate?.nav_date ?? row.updated_nav_date_today ?? row.nav_date
     const mmdd = parseMMDD(navDate)
     const isCrossDay = Boolean(navDate && refToday && navDate < refToday)
-    const isVerified = navUpdate
-      ? navUpdate.verified_profit != null
-      : Boolean(row.nav_tracking?.status === 'ready' && row.nav_tracking.latest?.nav_date === navDate)
+    const isVerified = (navUpdate?.verified_profit != null || selected?.source === 'eastmoney_lsjz_confirmed_basis')
+      && (!selected || selected.amount != null)
     const returnPct = navUpdate?.return_pct ?? row.daily_return_pct ?? row.session_profit?.return_pct ?? null
 
     if (isVerified) {
-      const amount = navUpdate ? navUpdate.verified_profit : (row.session_profit?.amount ?? null)
+      const amount = selected ? selected.amount : navUpdate?.verified_profit ?? null
       const multi = navUpdate && navUpdate.update_count > 1
       const latestPending = navUpdate != null && navUpdate.verification_status !== 'verified'
       const multiLabel = latestPending ? '多日部分已核对' : '多日已核对合计'
@@ -741,7 +614,7 @@ export function rowValuationView(
       }
     }
 
-    const estOfficial = navUpdate ? navUpdate.estimated_official_profit : (row.session_profit?.amount ?? null)
+    const estOfficial = selected ? selected.amount : navUpdate?.estimated_official_profit ?? null
     return {
       bucket: 'updated_pending',
       amount: estOfficial,
@@ -825,12 +698,13 @@ export function rowValuationView(
 
   // 3. 交易日未收到新净值，有今日有效盘中预估
   if (row.monitoring_profit?.kind === 'estimate' && row.monitoring_profit.amount != null) {
-    const isStale = row.estimated_status === 'stale'
+    const overseas = row.overseas_recent && parseMMDD(row.monitoring_profit.return_date)
+    const isStale = !overseas && row.estimated_status === 'stale'
     const isCdbCurve = row.monitoring_profit.source === CDB_CURVE_ESTIMATE_SOURCE
-    const estPrefix = isCdbCurve
+    const estPrefix = overseas ? `海外收盘预估 · ${overseas}` : isCdbCurve
       ? CDB_CURVE_ESTIMATE_LABEL
       : (options.marketSessionStatus === 'closed' ? '收盘预估' : '盘中预估')
-    const mobileLabel = isCdbCurve ? CDB_CURVE_ESTIMATE_LABEL : '预估'
+    const mobileLabel = overseas ? `海外预估 ${overseas}` : isCdbCurve ? CDB_CURVE_ESTIMATE_LABEL : '预估'
     const statusLabel = isStale
       ? '估值延迟'
       : (isAwaitingToday ? `${estPrefix} · 待更新` : estPrefix)
@@ -859,6 +733,17 @@ export function rowValuationView(
   }
 
   // 4. 交易日无今日进展（QDII / 无估值源）：主位严格为 null（渲染为 —），绝不拿旧日冒充今天
+  const recent = row.overseas_recent
+  if (recent?.source === 'sina_fund_estimate' && recent.return_pct != null) {
+    const label = `参考 ${parseMMDD(recent.estimated_at)} ${formatSimplePct(recent.return_pct)}`
+    return {
+      bucket: 'awaiting', amount: null, returnPct: null, isEstimatedAmount: false,
+      amountToneLevel: 'muted', returnPctToneLevel: 'muted',
+      statusLabel: label, statusSubLabel: '新浪估值 · 未计入', mobileStatusLabel: label,
+      statusTone: 'neutral', priorNote, isCrossDay: false, isPendingVerify: historyBasisPending,
+      isAwaitingToday, hasAnomaly: recent.basis_status === 'conflict' || isSourceFailed, isCash: false,
+    }
+  }
   if (isOverdue) {
     return {
       bucket: 'awaiting',

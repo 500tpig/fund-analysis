@@ -80,7 +80,9 @@ export function resolveIntradayStatus(row: HoldingRow): StatusDescriptor {
       detail: [
         basis,
         conflict ? '估值净值与来源涨跌幅不一致' : undefined,
-        '收益归属日未确认，不计入今日预估',
+        row.monitoring_profit?.kind === 'estimate'
+          ? `按 ${formatMonthDay(row.monitoring_profit.return_date)} 收盘预估计入今日变动`
+          : '仅供参考，未计入今日变动',
       ].filter(Boolean).join('；'),
       tone: conflict ? 'warning' : 'neutral',
       exceptional: conflict,

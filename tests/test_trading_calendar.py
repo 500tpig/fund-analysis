@@ -73,13 +73,25 @@ class TestTradingCalendar(unittest.TestCase):
             is_trading_day("UNKNOWN", date(2026, 9, 2))
         with self.assertRaisesRegex(ValueError, "unsupported trading calendar"):
             get_market_close_time("UNKNOWN", date(2026, 9, 2))
-        for calendar in (CALENDAR_CN_STOCK, CALENDAR_HK_STOCK, CALENDAR_US_STOCK):
+        for calendar, last in ((CALENDAR_CN_STOCK, 2026), (CALENDAR_CN_INTERBANK, 2026),
+                               (CALENDAR_HK_STOCK, 2027), (CALENDAR_US_STOCK, 2027)):
             with self.subTest(calendar=calendar):
-                self.assertTrue(is_trading_day(calendar, date(2026, 12, 31)))
-                with self.assertRaisesRegex(ValueError, "year is not covered: 2027"):
-                    get_next_trading_day(calendar, date(2026, 12, 31))
-                with self.assertRaisesRegex(ValueError, "year is not covered: 2027"):
-                    get_market_close_time(calendar, date(2027, 1, 4))
+                self.assertTrue(is_trading_day(calendar, date(last, 12, 31)))
+                with self.assertRaisesRegex(ValueError, f"year is not covered: {last + 1}"):
+                    get_next_trading_day(calendar, date(last, 12, 31))
+                with self.assertRaisesRegex(ValueError, f"year is not covered: {last + 1}"):
+                    get_market_close_time(calendar, date(last + 1, 1, 4))
+
+    def test_2027_market_specific_closures(self):
+        for market in (CALENDAR_US_STOCK, CALENDAR_HK_STOCK):
+            self.assertEqual(get_next_trading_day(market, "2026-12-31"), date(2027, 1, 4))
+            self.assertEqual(get_previous_trading_day(market, "2027-01-04"), date(2026, 12, 31))
+        self.assertEqual(get_next_trading_day(CALENDAR_HK_STOCK, "2027-02-05"), date(2027, 2, 10))
+        self.assertFalse(is_trading_day(CALENDAR_US_STOCK, "2027-06-18"))
+        self.assertFalse(is_trading_day(CALENDAR_US_STOCK, "2027-07-05"))
+        self.assertFalse(is_trading_day(CALENDAR_US_STOCK, "2027-12-24"))
+        self.assertTrue(is_trading_day(CALENDAR_US_STOCK, "2027-12-31"))
+        self.assertFalse(is_trading_day(CALENDAR_HK_STOCK, "2027-12-27"))
 
     def test_verified_half_day_and_early_close_remain_trading_days(self) -> None:
         # HKEX verified half-day sessions (CT/063/24, CT/075/25)
@@ -90,6 +102,9 @@ class TestTradingCalendar(unittest.TestCase):
             date(2026, 2, 16),
             date(2026, 12, 24),
             date(2026, 12, 31),
+            date(2027, 2, 5),
+            date(2027, 12, 24),
+            date(2027, 12, 31),
         ):
             with self.subTest(calendar=CALENDAR_HK_STOCK, date=hk_date):
                 self.assertTrue(is_trading_day(CALENDAR_HK_STOCK, hk_date))
@@ -107,6 +122,7 @@ class TestTradingCalendar(unittest.TestCase):
             date(2025, 12, 24),
             date(2026, 11, 27),
             date(2026, 12, 24),
+            date(2027, 11, 26),
         ):
             with self.subTest(calendar=CALENDAR_US_STOCK, date=us_date):
                 self.assertTrue(is_trading_day(CALENDAR_US_STOCK, us_date))

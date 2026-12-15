@@ -2,6 +2,7 @@
 
 ## 对话分流（节省上下文）
 
+- **生成或更新当天的本地投资日报**：按 [本地日报执行规范](docs/daily-report.md) 操作。本人已授权在此任务中按需执行 `bash deploy/pull-snapshot.sh` 刷新缺失或过旧的快照，无需逐次确认。仅按请求触发，非定时任务。可写本机当日日报文件，生产数据库只读。普通咨询、查看旧报和历史复盘不触发此授权。
 - **个人理财／基金分析／调仓研究对话**：**只读**本机 `data/financial-planning-constraints.md`、最新 `data/decision-log/YYYY-MM.md` 与生产只读快照 `data/prod-snapshot/`（`fund_analysis.db`、`portfolio_analysis.db`、`fund_dossiers.db`；先看 `SNAPSHOT` 的拉取时间，过旧时由本人或经授权执行 `bash deploy/pull-snapshot.sh` 刷新）；无需通读 `README.md`、源码或完整路线图。`data/` 下同名库是本地开发库，不作为真实账户事实来源。
 - **代码维护／部署发布对话**：先读本文件与 [project-roadmap.md](docs/project-roadmap.md)，再按需读取涉及的规范文档与代码；每个对话只完成一个明确交付，不跨阶段顺手开发。
 

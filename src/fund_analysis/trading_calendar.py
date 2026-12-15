@@ -14,7 +14,13 @@ CALENDAR_CN_STOCK: Final[str] = "CN_STOCK"
 CALENDAR_CN_INTERBANK: Final[str] = "CN_INTERBANK"
 CALENDAR_HK_STOCK: Final[str] = "HK_STOCK"
 CALENDAR_US_STOCK: Final[str] = "US_STOCK"
-SUPPORTED_CALENDAR_YEARS: Final[frozenset[int]] = frozenset({2025, 2026})
+# 交易所和银行间市场分别公告，不能因一个市场已确认而放开其他市场。
+CALENDAR_YEARS: Final[Mapping[str, frozenset[int]]] = {
+    CALENDAR_CN_STOCK: frozenset({2025, 2026}),
+    CALENDAR_CN_INTERBANK: frozenset({2025, 2026}),
+    CALENDAR_HK_STOCK: frozenset({2025, 2026, 2027}),
+    CALENDAR_US_STOCK: frozenset({2025, 2026, 2027}),
+}
 
 # Market close-time verification statuses
 CLOSE_STATUS_CLOSED_DAY: Final[str] = "closed_day"
@@ -31,10 +37,9 @@ REGULAR_CLOSE_TIMES: Final[Mapping[str, time]] = {
 }
 
 # Officially verified early-close / half-day local close times (YYYY-MM-DD -> local time).
-# Sources (2025-2026):
-# - HK_STOCK: HKEX CT/063/24 (2025), HKEX CT/075/25 (2026), HKEX Securities Market Trading Hours
+# Sources (2025-2027):
+# - HK_STOCK: HKEX CT/063/24 (2025), HKEX CT/075/25 (2026), CT/077/26 (2027), HKEX Securities Market Trading Hours
 # - US_STOCK: NYSE Group 2025, 2026 and 2027 Holiday and Early Closings Calendar (2024-11-08)
-# 2027 early-close dates are intentionally deferred until 2027 calendar coverage is enabled.
 VERIFIED_EARLY_CLOSES: Final[Mapping[str, Mapping[str, time]]] = {
     CALENDAR_CN_STOCK: {},
     CALENDAR_CN_INTERBANK: {},
@@ -47,6 +52,9 @@ VERIFIED_EARLY_CLOSES: Final[Mapping[str, Mapping[str, time]]] = {
         "2026-02-16": time(12, 0),
         "2026-12-24": time(12, 0),
         "2026-12-31": time(12, 0),
+        "2027-02-05": time(12, 0),
+        "2027-12-24": time(12, 0),
+        "2027-12-31": time(12, 0),
     },
     CALENDAR_US_STOCK: {
         # 2025 (NYSE 2024-11-08 notice, 1:00 p.m. ET)
@@ -56,11 +64,12 @@ VERIFIED_EARLY_CLOSES: Final[Mapping[str, Mapping[str, time]]] = {
         # 2026 (NYSE 2024-11-08 notice, 1:00 p.m. ET)
         "2026-11-27": time(13, 0),
         "2026-12-24": time(13, 0),
+        "2027-11-26": time(13, 0),
     },
 }
 
 # Potential half-day dates lacking official exchange confirmation (candidate local close time).
-# All 2025-2026 HK/US half-day dates are officially verified above; keep empty unless unverified.
+# All 2025-2027 HK/US half-day dates are officially verified above; keep empty unless unverified.
 UNVERIFIED_EARLY_CLOSES: Final[Mapping[str, Mapping[str, time]]] = {
     CALENDAR_CN_STOCK: {},
     CALENDAR_CN_INTERBANK: {},
@@ -88,7 +97,7 @@ class MarketCloseTime:
     def is_unverified(self) -> bool:
         return self.status == CLOSE_STATUS_UNVERIFIED
 
-# Known holiday closures (YYYY-MM-DD) for 2025-2026
+# Known holiday closures (YYYY-MM-DD) within each market’s confirmed years
 CN_STOCK_HOLIDAYS: Final[frozenset[str]] = frozenset({
     # 2025
     "2025-01-01",
@@ -115,6 +124,9 @@ US_STOCK_HOLIDAYS: Final[frozenset[str]] = frozenset({
     # 2026
     "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
     "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+    # https://www.nyse.com/trade/hours-calendars
+    "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+    "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
 })
 
 HK_STOCK_HOLIDAYS: Final[frozenset[str]] = frozenset({
@@ -126,6 +138,10 @@ HK_STOCK_HOLIDAYS: Final[frozenset[str]] = frozenset({
     "2026-01-01", "2026-02-17", "2026-02-18", "2026-02-19",
     "2026-04-03", "2026-04-06", "2026-05-01", "2026-05-25",
     "2026-07-01", "2026-10-01", "2026-10-02", "2026-10-19", "2026-12-25", "2026-12-28",
+    # HKEX CT/077/26
+    "2027-01-01", "2027-02-08", "2027-02-09", "2027-03-26", "2027-03-29",
+    "2027-04-05", "2027-05-13", "2027-06-09", "2027-07-01", "2027-09-16",
+    "2027-10-01", "2027-10-08", "2027-12-27",
 })
 
 
@@ -150,9 +166,9 @@ def is_trading_day(calendar: str, query_date: date | str) -> bool:
     """Check whether query_date is a trading day on the specified calendar."""
     d = _parse_date(query_date)
     cal = str(calendar or "").upper()
-    if cal not in {CALENDAR_CN_STOCK, CALENDAR_CN_INTERBANK, CALENDAR_HK_STOCK, CALENDAR_US_STOCK}:
+    if cal not in CALENDAR_YEARS:
         raise ValueError(f"unsupported trading calendar: {calendar}")
-    if d.year not in SUPPORTED_CALENDAR_YEARS:
+    if d.year not in CALENDAR_YEARS[cal]:
         raise ValueError(f"trading calendar year is not covered: {d.year}")
 
     date_str = d.strftime("%Y-%m-%d")
@@ -210,7 +226,7 @@ def get_latest_trading_day(
 def get_market_close_time(calendar: str, query_date: date | str) -> MarketCloseTime:
     """Return local close time and verification status for calendar on query_date.
 
-    Enforces the same calendar validation and SUPPORTED_CALENDAR_YEARS coverage
+    Enforces the same calendar validation and per-market year coverage
     as is_trading_day(). Half-day / early-close sessions remain trading days.
     """
     d = _parse_date(query_date)

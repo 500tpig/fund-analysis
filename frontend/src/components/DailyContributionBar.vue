@@ -26,14 +26,14 @@ const expanded = ref(false)
 const gainers = computed(() => (
   props.items
     .filter(item => item.amount > 0)
-    .sort((a, b) => b.amount - a.amount)
+    .sort((a, b) => b.amount - a.amount || a.code.localeCompare(b.code))
     .slice(0, 3)
 ))
 
 const losers = computed(() => (
   props.items
     .filter(item => item.amount < 0)
-    .sort((a, b) => a.amount - b.amount)
+    .sort((a, b) => a.amount - b.amount || a.code.localeCompare(b.code))
     .slice(0, 3)
 ))
 

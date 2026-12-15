@@ -401,7 +401,23 @@ export interface TodayNavUpdate {
   return_pct: number | null
 }
 
+export interface DisplayChange extends ProfitBucket {
+  date: string | null
+  mode: DisplaySession['mode']
+  total: number
+  items: {
+    code: string
+    amount: number
+    return_pct: number | null
+    return_date: string | null
+    status: 'verified' | 'measured' | 'estimate'
+    observed_at: string | null
+    source: string | null
+  }[]
+}
+
 export interface TodayProfitSummary {
+  change: DisplayChange
   monitoring: MonitoringSummary
   display_session?: DisplaySession
   nav_updates?: NavUpdatesSummary
@@ -2012,6 +2028,7 @@ export type DailyBriefQuote = MarketQuoteItem & {
 }
 
 export interface DailyBriefReport extends Omit<DailyBriefSummary, 'fund_count'> {
+  change?: DisplayChange
   today: string
   market_strip_symbols: string[]
   market_quotes: DailyBriefQuote[]

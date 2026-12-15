@@ -9,7 +9,7 @@ from typing import Any, Iterator
 from ..fund_metadata import RULE_QDII_NEXT_DAY_NIGHT
 from ..holding_nav import money, number
 from ..nav_status import STATUS_UNKNOWN_RULE, _qdii_nav_day_before, resolve_nav_status
-from ..today_profit import parse_iso_date
+from ..today_profit import build_display_change, parse_iso_date
 from ..trading_calendar import (
     CALENDAR_CN_STOCK,
     get_next_trading_day,
@@ -163,7 +163,7 @@ def build_daily_brief(snapshot: dict[str, Any], codes: list[str] | None, as_of: 
     rows = {row["code"]: row for row in payload["rows"] if row["is_fund_asset"]}
     if codes is not None and not rows.keys() >= set(codes):
         raise ValueError("所选基金包含当前持仓中不存在的代码")
-    selected = sorted((rows[code] for code in codes) if codes is not None else rows.values(),
+    selected = sorted((rows[code] for code in dict.fromkeys(codes)) if codes is not None else rows.values(),
                       key=lambda row: (-(row["amount"] or 0), row["code"]))
     if not selected:
         raise ValueError("当前没有可分析的基金持仓")
@@ -219,6 +219,9 @@ def build_daily_brief(snapshot: dict[str, Any], codes: list[str] | None, as_of: 
         "today": today,
         "scope": "all" if codes is None else "selected",
         "funds": funds,
+        "change": payload["summary"]["today"]["change"] if codes is None else build_display_change(
+            selected, payload["summary"]["today"]["display_session"],
+        ),
         "market_quotes": [
             {**quote, "quality": _quote_quality(quote)}
             for quote in payload["market_quotes"]["items"]

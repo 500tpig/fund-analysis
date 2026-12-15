@@ -7,12 +7,16 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Mapping, Sequence
 
-from .fund_data import SINA_ESTIMATE_SOURCE_NAME
-from .trading_calendar import CALENDAR_CN_STOCK, get_latest_trading_day
+from zoneinfo import ZoneInfo
+
+from .fund_data import EASTMONEY_CORE_SOURCE_NAME, SINA_ESTIMATE_SOURCE_NAME, parse_estimate_datetime
+from .trading_calendar import (
+    CALENDAR_CN_STOCK, CALENDAR_US_STOCK, get_latest_trading_day, get_market_close_time, is_trading_day,
+)
 
 CN_TZ = timezone(timedelta(hours=8))
 CNY_QUANT = Decimal("0.01")
@@ -178,6 +182,44 @@ def is_overseas_estimate(
     if SINA_ESTIMATE_SOURCE_NAME in source or "sina" in source:
         return True
     return False
+
+
+def today_session_open(day: date, as_of: datetime | None) -> bool:
+    try:
+        return is_trading_day(CALENDAR_CN_STOCK, day) and (
+            as_of is None or beijing_now(as_of).time() >= time(9, 30)
+        )
+    except ValueError:
+        return False
+
+
+def overseas_close_date(estimate: Mapping[str, Any], metadata: Mapping[str, Any] | None) -> date | None:
+    """仅识别已知来源的北京时间收盘点，按纽约交易日归属。"""
+    if not metadata or metadata.get("market") not in OVERSEAS_MARKETS:
+        return None
+    if not str(metadata.get("fund_type")).startswith("qdii"):
+        return None
+    if estimate.get("source") not in (EASTMONEY_CORE_SOURCE_NAME, SINA_ESTIMATE_SOURCE_NAME):
+        return None
+    stamp = parse_estimate_datetime(estimate.get("estimated_at"))
+    if stamp is None:
+        return None
+    local = beijing_now(stamp).astimezone(ZoneInfo("America/New_York"))
+    try:
+        close = get_market_close_time(CALENDAR_US_STOCK, local.date())
+    except ValueError:
+        return None
+    if close.is_unverified or local.time() != close.close_time:
+        return None
+    return local.date()
+
+
+def overseas_basis_matches(estimate: Mapping[str, Any], target: date) -> bool:
+    previous = parse_iso_date(estimate.get("previous_nav_date"))
+    if not previous or previous >= target:
+        return False
+    basis = assess_estimate_basis(estimate, today=target)
+    return basis["status"] == "consistent" and "estimate_incomplete" not in basis["reason_codes"]
 
 
 def assess_estimate_basis(
@@ -564,11 +606,33 @@ def _bucket_total(rows: Sequence[Mapping[str, Any]], field: str) -> dict[str, An
 def build_monitoring_profit(
     fields: Mapping[str, Any], *, snapshot: Mapping[str, Any] | None,
     estimate: Mapping[str, Any] | None, today: date,
+    metadata: Mapping[str, Any] | None, amount: float | None,
 ) -> dict[str, Any]:
     """Current-amount indication; independent from verifiable-profit eligibility."""
     selected = None
     if parse_iso_date((snapshot or {}).get("nav_date")) == today:
         selected = fields.get("official_scenario")
+    elif estimate and is_overseas_estimate(metadata, estimate.get("source")):
+        target = overseas_close_date(estimate, metadata)
+        previous = parse_iso_date(estimate.get("previous_nav_date"))
+        try:
+            latest_close = get_latest_trading_day(CALENDAR_US_STOCK, today, include_today=False) if target else None
+        except ValueError:
+            # 历史报价可归属，但尚无今年的美股日历，不能认定它仍为最近收盘。
+            latest_close = None
+        if (target and estimate.get("source") == EASTMONEY_CORE_SOURCE_NAME
+                and estimate.get("status") in ("available", "stale")
+                and target == latest_close
+                and previous == parse_iso_date((snapshot or {}).get("nav_date"))
+                and decimal_or_none(estimate.get("previous_nav")) == decimal_or_none((snapshot or {}).get("latest_nav"))
+                and overseas_basis_matches(estimate, target)):
+            profit = profit_from_rate(amount, estimate.get("estimated_return_pct"))
+            if profit is not None:
+                selected = measured_profit(
+                    amount=profit, kind=KIND_ESTIMATE, return_date=target.isoformat(),
+                    source=estimate["source"], basis_amount=amount, basis_status=BASIS_UNKNOWN,
+                    included=False, reason_codes=[], return_pct=estimate["estimated_return_pct"],
+                )
     elif estimate and parse_iso_date(estimate.get("estimated_at")) == today:
         reasons = set(fields.get("estimate_basis_reason_codes") or [])
         blocked = {
@@ -580,7 +644,7 @@ def build_monitoring_profit(
     if not selected:
         return empty_profit(reason_codes=fields["today_profit"]["reason_codes"])
     return {
-        **selected, "included": False, "return_date": today.isoformat(),
+        **selected, "included": False, "return_date": selected.get("return_date") or today.isoformat(),
         "observed_at": (snapshot or {}).get("fetched_at")
         if selected["kind"] == KIND_OFFICIAL else (estimate or {}).get("estimated_at"),
     }
@@ -814,6 +878,45 @@ def build_display_session(
     }
 
 
+def build_display_change(rows: Sequence[Mapping[str, Any]], session: Mapping[str, Any]) -> dict[str, Any]:
+    """估值页与两份日报共用的主值和逐只贡献。选定基金时只缩小范围，不改展示日。"""
+    current = session["mode"] == MODE_TODAY
+    items = []
+    for row in rows:
+        profit = row.get("monitoring_profit" if current else "session_profit") or {}
+        if profit.get("amount") is None:
+            continue
+        update = row.get("today_nav_update") or {}
+        if current:
+            basis = profit.get("basis_amount")
+            if profit["kind"] == KIND_ESTIMATE:
+                status = "estimate"
+            elif update.get("verified_profit") is not None or profit.get("source") == "eastmoney_lsjz_confirmed_basis":
+                status = "verified"
+            else:
+                status = "measured"
+        else:
+            tracking = row.get("nav_tracking") or {}
+            latest = tracking.get("latest") or {}
+            if (not profit.get("in_session") or tracking.get("status") != "ready"
+                    or latest.get("nav_date") != session["date"]):
+                continue
+            status = "verified"
+            basis = Decimal(str(latest["amount"])) - Decimal(str(profit["amount"]))
+        multi = current and status == "verified" and update.get("update_count", 0) > 1
+        items.append({
+            "code": row["code"], "amount": profit["amount"], "status": status,
+            "basis_amount": cny_money(basis if basis is not None else row.get("amount")),
+            "return_pct": None if multi else profit.get("return_pct"),
+            "return_date": None if multi else profit.get("return_date"),
+            "source": profit.get("source"), "observed_at": profit.get("observed_at"),
+        })
+    return {
+        "mode": session["mode"], "date": session["date"], "total": len(rows), "items": items,
+        **_bucket_total([{"change": item} for item in items], "change"),
+    }
+
+
 def build_today_summary(
     rows: Sequence[Mapping[str, Any]],
     *,
@@ -961,6 +1064,7 @@ def build_today_summary(
     return {
         "monitoring": monitoring,
         "display_session": display_session,
+        "change": build_display_change(fund_rows, display_session),
         "return_date": today.isoformat(),
         "account_status": account_status,
         "account_message": account_message,

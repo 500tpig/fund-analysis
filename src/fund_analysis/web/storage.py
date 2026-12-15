@@ -35,6 +35,8 @@ from ..today_profit import (
     NAV_RATIO_TOLERANCE_PCT,
     assess_estimate_basis,
     is_overseas_estimate,
+    overseas_basis_matches,
+    overseas_close_date,
     parse_iso_date,
 )
 from ..trading_calendar import CALENDAR_CN_STOCK, get_previous_trading_day, is_trading_day
@@ -52,7 +54,7 @@ class HoldingConflictError(RuntimeError):
 
 
 def _beijing_quote_time(value: Any) -> datetime | None:
-    """仅用于已确认北京时间的境内报价，不推断海外报价时区。"""
+    """已知来源的无时区报价按北京时间解析。"""
     stamp = parse_estimate_datetime(value)
     if stamp is None:
         return None
@@ -1324,12 +1326,12 @@ class LocalStorage:
 
     @staticmethod
     def _resolve_target_nav_date(
-        estimate: FundIntradayEstimate, allow_same_day_target: bool,
+        estimate: FundIntradayEstimate, allow_same_day_target: bool, metadata: Mapping[str, Any] | None,
     ) -> tuple[str | None, str]:
-        # 只有已确认的境内规则；海外报价不附加猜测的时区或净值日。
-        if not allow_same_day_target:
+        overseas = overseas_close_date(estimate.to_dict(), metadata)
+        if not allow_same_day_target and not overseas:
             return None, "source_date_unverified"
-        if estimate.source not in DOMESTIC_DATED_ESTIMATE_SOURCES:
+        if not overseas and estimate.source not in DOMESTIC_DATED_ESTIMATE_SOURCES:
             return None, "source_mode_unverified"
         if estimate.payload.get("PTYPE") not in (None, "F"):
             return None, "source_mode_unverified"
@@ -1340,6 +1342,11 @@ class LocalStorage:
         local = (stamp.replace(tzinfo=CHINA_TZ) if stamp.tzinfo is None else stamp).astimezone(CHINA_TZ)
         if local > fetched + timedelta(minutes=5):
             return None, "quote_time_invalid"
+        if overseas:
+            previous = parse_iso_date(estimate.previous_nav_date)
+            if previous is None or previous >= overseas:
+                return None, "baseline_mismatch"
+            return overseas.isoformat(), "official_missing"
         try:
             trading = is_trading_day(CALENDAR_CN_STOCK, local.date())
         except ValueError:
@@ -1360,7 +1367,7 @@ class LocalStorage:
             return
         metadata = self.get_fund_metadata(estimate.code)
         domestic = allow_same_day_target and not is_overseas_estimate(metadata, None)
-        target_nav_date, reason = self._resolve_target_nav_date(estimate, domestic)
+        target_nav_date, reason = self._resolve_target_nav_date(estimate, domestic, metadata)
         stamp = parse_estimate_datetime(estimate.estimated_at)
         if stamp is not None and stamp.tzinfo is None and domestic:
             stamp = stamp.replace(tzinfo=CHINA_TZ)
@@ -1403,7 +1410,10 @@ class LocalStorage:
                 saved = json.loads(existing["evidence_json"])
                 old_fetched = parse_estimate_datetime(saved["last_fetched_at"])
                 new_fetched = parse_estimate_datetime(estimate.fetched_at)
-                recovered = existing["attribution_reason"] == "quote_time_invalid" and target_nav_date is not None
+                recovered = (
+                    existing["attribution_reason"] in ("quote_time_invalid", "source_date_unverified")
+                    and target_nav_date is not None
+                )
                 updated = False
                 if (
                     new_fetched is not None and new_fetched.tzinfo is not None
@@ -1487,16 +1497,37 @@ class LocalStorage:
                     assert stamp is not None
                     return stamp
 
-                latest = max(quote_time(row) for row in candidates)
-                finalists = [row for row in candidates if quote_time(row) == latest]
                 nav_date = date.fromisoformat(target)
-                try:
-                    previous_date = get_previous_trading_day(CALENDAR_CN_STOCK, nav_date).isoformat()
-                except ValueError:
-                    previous_date = None
+                overseas = not json.loads(candidates[0]["evidence_json"]).get("domestic_rule_confirmed")
+                if overseas:
+                    previous_date = max(
+                        (day for day, (value, _) in official.items()
+                         if day < target and (_decimal_or_none(value) or 0) > 0),
+                        default=None,
+                    )
+                    # 同一收盘时间可能在周一修订。仅选官方首次披露前最后采到的有效版本。
+                    disclosure = conn.execute(
+                        "SELECT first_seen_at FROM fund_nav_updates WHERE code = ? AND nav_date = ?",
+                        (code, target),
+                    ).fetchone()
+                    cutoff = _beijing_quote_time(disclosure[0]) if disclosure else None
+                    versions: dict[datetime, list[dict[str, Any]]] = {}
+                    for row in candidates:
+                        evidence = json.loads(row["evidence_json"])
+                        fetched = _beijing_quote_time(evidence.get("first_valid_fetched_at") or evidence["fetched_at"])
+                        if fetched and (not cutoff or fetched < cutoff) and overseas_basis_matches(evidence, nav_date):
+                            versions.setdefault(fetched, []).append(row)
+                    finalists = versions[max(versions)] if versions else []
+                else:
+                    latest = max(quote_time(row) for row in candidates)
+                    finalists = [row for row in candidates if quote_time(row) == latest]
+                    try:
+                        previous_date = get_previous_trading_day(CALENDAR_CN_STOCK, nav_date).isoformat()
+                    except ValueError:
+                        previous_date = None
                 previous = official.get(previous_date) if previous_date else None
                 for row in candidates:
-                    candidate_reason = "superseded" if quote_time(row) < latest else "quote_revision_ambiguous"
+                    candidate_reason = "quote_revision_ambiguous" if row in finalists else "superseded"
                     conn.execute(
                         """UPDATE fund_estimate_daily_accuracy SET attribution_reason = ?, official_nav = NULL,
                             official_return_pct = NULL, official_nav_date = NULL, error_pct_points = NULL,
@@ -1537,26 +1568,20 @@ class LocalStorage:
                         ("official_baseline_rolled", row_id),
                     )
                 finalists = [row for row in finalists if row["id"] not in rolled_ids]
-                remaining = [row for row in revisions[(_source, latest)] if row["id"] not in rolled_ids]
+                remaining = finalists if overseas else [
+                    row for row in revisions[(_source, latest)] if row["id"] not in rolled_ids
+                ]
                 if len(finalists) != 1 or len(remaining) != 1:
                     continue
                 selected = finalists[0]
                 evidence = json.loads(selected["evidence_json"])
-                nav_date = date.fromisoformat(target)
-                previous_date: str | None
-                try:
-                    previous_date = get_previous_trading_day(CALENDAR_CN_STOCK, nav_date).isoformat()
-                except ValueError:
-                    previous_date = None
-                result = official.get(target)
-                previous = official.get(previous_date) if previous_date else None
                 reason = None
                 nav = _decimal_or_none(result[0]) if result else None
                 rate = _decimal_or_none(result[1]) if result else None
                 previous_nav = _decimal_or_none(previous[0]) if previous else None
                 estimate_previous = _decimal_or_none(evidence.get("previous_nav"))
                 if previous_date is None:
-                    reason = "calendar_uncovered"
+                    reason = "baseline_missing" if overseas else "calendar_uncovered"
                 elif nav is None or nav <= 0 or rate is None:
                     reason = "official_missing"
                 elif (
@@ -1568,7 +1593,9 @@ class LocalStorage:
                     str(parse_iso_date(evidence.get("previous_nav_date"))) != previous_date
                     or abs(estimate_previous - previous_nav) > Decimal("0.00005")
                     or abs((nav / previous_nav - 1) * 100 - rate) > NAV_RATIO_TOLERANCE_PCT
-                    or not assess_estimate_basis(evidence, today=nav_date, metadata={"market": "CN"})["usable_for_inclusion"]
+                    or (not overseas and not assess_estimate_basis(
+                        evidence, today=nav_date, metadata={"market": "CN"},
+                    )["usable_for_inclusion"])
                 ):
                     reason = "baseline_mismatch"
                 matched_nav = float(nav) if nav is not None and reason is None else None

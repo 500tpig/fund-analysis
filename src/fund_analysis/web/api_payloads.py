@@ -16,7 +16,10 @@ from ..fund_data import (
 from ..fund_metadata import FundMetadata
 from ..nav_status import resolve_nav_status
 from ..today_profit import (
+    beijing_now,
     beijing_today,
+    empty_profit,
+    today_session_open,
     build_monitoring_profit,
     build_row_profit_fields,
     build_session_profit,
@@ -341,7 +344,7 @@ def _overseas_recent(
     is_current: bool,
     basis_status: str | None,
 ) -> dict[str, Any]:
-    """海外最近一次来源估值；只展示，不参与今日合计。
+    """海外最近一次来源估值；是否计入由 monitoring_profit 决定。
 
     ``previous_nav_date`` 是来源给出的涨跌基准净值日，不代表收益覆盖期间。
     """
@@ -378,7 +381,10 @@ def build_holdings_api_payload(
     snapshot_failures_by_code = dict(snapshot_failures_by_code or {})
     accuracy_by_code = dict(accuracy_by_code or {})
     metadata_by_code = dict(metadata_by_code or {})
-    current_date = today or beijing_today()
+    if today is None and as_of is None:
+        as_of = beijing_now()
+    current_date = today or beijing_today(as_of)
+    session_open = today_session_open(current_date, as_of)
     total_amount = sum(_float_or_none(row.get("amount")) or 0 for row in holdings)
     rows: list[dict[str, Any]] = []
     current_estimate_times: list[str] = []
@@ -452,6 +458,14 @@ def build_holdings_api_payload(
             metadata=metadata,
             cash=cash,
         )
+        monitoring = build_monitoring_profit(
+            profit_fields, snapshot=snapshot, estimate=estimate, today=current_date,
+            metadata=metadata, amount=amount,
+        ) if session_open and not cash else empty_profit()
+        if monitoring["kind"] == "estimate" and monitoring["return_date"] != current_date.isoformat():
+            estimate_is_current = True
+            estimated_return_pct = monitoring["return_pct"]
+            estimated_nav = _float_or_none(estimate.get("estimated_nav"))
         daily_profit = profit_fields["today_profit"]["amount"]
         estimated_daily_profit = (
             profit_fields["estimate_scenario"]["amount"]
@@ -524,9 +538,7 @@ def build_holdings_api_payload(
                 "daily_profit": _cny_money(daily_profit),
                 "daily_profit_state": _value_state(daily_profit),
                 "today_profit": profit_fields["today_profit"],
-                "monitoring_profit": build_monitoring_profit(
-                    profit_fields, snapshot=snapshot, estimate=estimate, today=current_date,
-                ),
+                "monitoring_profit": monitoring,
                 "overseas_recent": (
                     _overseas_recent(
                         estimate,
@@ -599,13 +611,6 @@ def build_holdings_api_payload(
     cash_rows = [row for row in holdings if is_cash_asset(row)]
     display_fund_rows = [row for row in rows if row.get("is_fund_asset")]
 
-    monitoring_count = sum(
-        1 for row in display_fund_rows
-        if (row.get("monitoring_profit") or {}).get("amount") is not None
-    )
-    mode, display_date, is_today = resolve_display_session_target(
-        display_fund_rows, today=current_date, monitoring_count=monitoring_count,
-    )
     fund_codes = {row["code"] for row in display_fund_rows}
     updated = [item for item in nav_updates if item["code"] in fund_codes]
     updated_by_code: dict[str, list[Mapping[str, Any]]] = {}
@@ -668,6 +673,33 @@ def build_holdings_api_payload(
             }
         else:
             row["today_nav_update"] = None
+        update = row["today_nav_update"]
+        tracking = row.get("nav_tracking") or {}
+        if tracking.get("status") == "blocked" and tracking.get("reason") not in (None, "basis_unconfirmed"):
+            row["monitoring_profit"] = empty_profit(reason_codes=[tracking["reason"]])
+        elif session_open and update:
+            verified = update["verified_profit"]
+            multi = verified is not None and update["update_count"] > 1
+            row["monitoring_profit"] = {
+                **empty_profit(reason_codes=[]),
+                "amount": verified if verified is not None else update["estimated_official_profit"],
+                "kind": "official_measurement",
+                "return_pct": None if multi else update["return_pct"],
+                "return_date": update["nav_date"],
+                "observed_at": update["first_seen_at"],
+                "basis_status": "confirmed" if verified is not None else "unknown",
+                "basis_amount": cny_money(Decimal(str(row["amount"])) - Decimal(str(verified)))
+                if verified is not None and row["amount"] is not None else row["amount"],
+            }
+
+    monitoring_count = sum(
+        1 for row in display_fund_rows
+        if (row.get("monitoring_profit") or {}).get("amount") is not None
+    )
+    mode, display_date, _ = resolve_display_session_target(
+        display_fund_rows, today=current_date, monitoring_count=monitoring_count,
+    )
+    for row in rows:
         row["session_profit"] = build_session_profit(
             row,
             mode=mode,

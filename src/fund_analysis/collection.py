@@ -11,6 +11,7 @@ from .trading_calendar import (
     CALENDAR_CN_STOCK,
     CALENDAR_HK_STOCK,
     CALENDAR_US_STOCK,
+    CALENDAR_YEARS,
     get_market_close_time,
     is_trading_day,
 )
@@ -19,6 +20,8 @@ from .trading_calendar import (
 def _in_us_post_close_window(now: datetime) -> bool:
     """美股（含半日市）收盘后 10–20 分钟内补采一次收盘价，避免盘中旧快照延至周末。"""
     ny = now.astimezone(ZoneInfo("America/New_York"))
+    if ny.year not in CALENDAR_YEARS[CALENDAR_US_STOCK]:
+        return False
     close_info = get_market_close_time(CALENDAR_US_STOCK, ny.date())
     if not close_info.is_trading_day or close_info.close_time is None:
         return False
@@ -27,13 +30,19 @@ def _in_us_post_close_window(now: datetime) -> bool:
 
 
 def collection_slot(now: datetime) -> datetime | None:
-    """返回当前采集时间槽起点。未知日历报错，不猜交易日。"""
+    """返回当前采集时间槽起点。各市场仅在已确认年份采集，全部未覆盖时报错。"""
     if now.tzinfo is None:
         raise ValueError("collection time must include timezone")
     local = now.astimezone(ZoneInfo("Asia/Shanghai"))
     clock = local.time()
-    domestic = is_trading_day(CALENDAR_CN_STOCK, local.date())
-    interbank = is_trading_day(CALENDAR_CN_INTERBANK, local.date())
+    if not any(local.year in years for years in CALENDAR_YEARS.values()):
+        raise ValueError(f"trading calendar year is not covered: {local.year}")
+
+    def open_today(market: str) -> bool:
+        return local.year in CALENDAR_YEARS[market] and is_trading_day(market, local.date())
+
+    domestic = open_today(CALENDAR_CN_STOCK)
+    interbank = open_today(CALENDAR_CN_INTERBANK)
     interval = None
     if domestic:
         if time(9, 30) <= clock < time(11, 35) or time(13) <= clock < time(15, 35):
@@ -48,16 +57,16 @@ def collection_slot(now: datetime) -> datetime | None:
     if interval is None and interbank and time(9, 30) <= clock < time(17, 20):
         interval = 15
     # 前一个国内交易日的跨午夜披露补刷，包括周六与长假第一天。
-    if time(0, 10) <= clock < time(0, 15) and is_trading_day(
-        CALENDAR_CN_STOCK, local.date() - timedelta(days=1)
-    ):
+    previous = local.date() - timedelta(days=1)
+    if (time(0, 10) <= clock < time(0, 15) and previous.year in CALENDAR_YEARS[CALENDAR_CN_STOCK]
+            and is_trading_day(CALENDAR_CN_STOCK, previous)):
         interval = 5
     if interval is None and _in_us_post_close_window(now):
         interval = 10
     if interval is None and (
         market_session("NDX", now)[0] == "trading"
         or (
-            is_trading_day(CALENDAR_HK_STOCK, local.date())
+            open_today(CALENDAR_HK_STOCK)
             and (time(9, 30) <= clock < time(12, 5) or time(13) <= clock < time(16, 5))
         )
     ):

@@ -255,7 +255,7 @@ class DailyBriefTest(TestCase):
 
     def test_uncovered_year_and_unverified_close_do_not_inherit_fresh(self):
         _seed_sanitized_main_db(self.main)
-        self.now = datetime.fromisoformat("2027-01-04T14:30:00+08:00")
+        self.now = datetime.fromisoformat("2028-01-04T14:30:00+08:00")
         report = self.generate()
         ndx = next(item for item in report["market_quotes"] if item["symbol"] == "NDX")
         self.assertEqual(ndx["quality"], "calendar_unknown")

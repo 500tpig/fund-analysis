@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Mapping, Sequence
 
-from ..trading_calendar import CALENDAR_CN_STOCK, SUPPORTED_CALENDAR_YEARS, is_trading_day
+from ..trading_calendar import CALENDAR_CN_STOCK, is_trading_day
 
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
@@ -100,8 +100,6 @@ class FlowEntry:
 
 def safe_is_trading_day(cal_name: str, day: date) -> bool | None:
     """Return True/False when calendar covers day.year, or None if uncovered."""
-    if day.year not in SUPPORTED_CALENDAR_YEARS:
-        return None
     try:
         return is_trading_day(cal_name, day)
     except ValueError:

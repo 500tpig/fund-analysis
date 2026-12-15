@@ -48,6 +48,15 @@ def build_parser() -> argparse.ArgumentParser:
     dossiers.add_argument("--dossier-db", default=None, help="公开档案缓存库路径；默认位于主库同目录 fund_dossiers.db")
     dossiers.add_argument("--codes", default=None, help="可选，逗号分隔的 6 位基金代码；默认同步持仓与公开候选目录")
     dossiers.add_argument("--force", action="store_true", help="忽略缓存有效期强制刷新")
+    daily = commands.add_parser("daily-report", help="从本地生产快照生成日报。")
+    actions = daily.add_subparsers(dest="action", required=True)
+    for action in ("facts", "build"):
+        command = actions.add_parser(action)
+        command.add_argument("--date", help="北京时间 YYYY-MM-DD，默认今天")
+        command.add_argument("--snapshot-dir", type=Path, default=Path("data/prod-snapshot"))
+        command.add_argument("--output-dir", type=Path)
+        if action == "build":
+            command.add_argument("--facts-only", action="store_true")
     register_simulation_commands(commands)
     return parser
 
@@ -111,6 +120,10 @@ def _run_collect(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "daily-report":
+        from .daily_report import run
+
+        return run(args)
     if args.command == "web":
         return _run_web(args)
     if args.command == "import":

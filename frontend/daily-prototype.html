@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="light">
+    <meta name="description" content="FundPilot 每日投资分析可视化原型（本地开发预览）">
+    <meta name="theme-color" content="#F5F6F8">
+    <script>
+      try {
+        var t = localStorage.getItem('fundpilot:theme') === 'dark' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
+        var cs = document.querySelector('meta[name="color-scheme"]');
+        if (cs) cs.content = t;
+        var tc = document.querySelector('meta[name="theme-color"]');
+        if (tc) tc.content = t === 'dark' ? '#12151B' : '#F5F6F8';
+      } catch (e) {}
+    </script>
+    <title>每日投资分析原型 — FundPilot</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/prototype/daily/main.ts"></script>
+  </body>
+</html>

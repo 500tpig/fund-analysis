@@ -10,7 +10,7 @@ import type {
   RetroactiveVerification,
 } from '@/api/types'
 import DailyContributionBar from '@/components/DailyContributionBar.vue'
-import { dailyContribution } from '@/shared/todayProfit'
+import { dailyContributions } from '@/shared/todayProfit'
 import { sourceDisplayName } from '@/shared/dataStatus'
 import {
   formatBeijingDateTime,
@@ -58,14 +58,16 @@ const retroByCode = computed(() => {
 })
 
 const received = computed(() => props.report.nav_update_summary)
-const estimated = computed(() => props.report.estimate_summary)
 const pendingCount = computed(() => props.report.funds.filter(fund => fund.nav_period.status === 'pending').length)
 const overdueCount = computed(() => props.report.funds.filter(fund => fund.nav_period.status === 'overdue').length)
 const unknownCount = computed(() => props.report.funds.filter(fund => fund.nav_period.status === 'period_unknown').length)
 
-const briefContributionItems = computed(() => props.report.funds.flatMap(fund =>
-  dailyContribution(fund, received.value.received_count ? fund.nav_update : fund.estimate, props.report.today),
-))
+const change = computed(() => props.report.change)
+const changeTitle = computed(() => change.value?.mode === 'today'
+  ? '今日变动' : `${change.value?.date?.slice(5) ?? '最近'} 已核对收益`)
+const changeByCode = computed(() => new Map(change.value?.items.map(item => [item.code, item])))
+const briefContributionItems = computed(() => dailyContributions(change.value, props.report.funds))
+const statusLabel = { verified: '已核对', measured: '官方测算', estimate: '预估' }
 
 function hasDisclosureAttention(fund: DailyBriefFund): boolean {
   return (
@@ -238,21 +240,24 @@ function estimateFallbackText(fund: DailyBriefFund): string | null {
               >（{{ qualityLabels[quote.quality] }}）</span>
             </template>
           </li>
-          <li class="font-numeric">
-            收益进度：
-            <template v-if="received.verified_profit != null">
-              已核对
-              <span :class="moneyTone(received.verified_profit)">{{ signedMoney(Number(received.verified_profit)) }} 元</span>
-              （{{ received.verified_count }} 只）
+          <li
+            v-if="change"
+            class="font-numeric"
+          >
+            {{ changeTitle }}
+            <span :class="moneyTone(change.profit)">{{ signedMoney(change.profit) }}</span>
+            <template v-if="change.rate_pct != null">
+              （{{ formatPercent(change.rate_pct) }}）
             </template>
-            <template v-else>
-              今日已核对 0 只
-            </template>
-            <template v-if="estimated.profit != null">
-              · 未披露预估
-              <span :class="moneyTone(estimated.profit)">{{ signedMoney(Number(estimated.profit)) }} 元</span>
-              （{{ estimated.count }} 只）
-            </template>
+            · 覆盖 {{ change.count }}/{{ change.total }} 只
+          </li>
+          <li
+            v-if="change?.mode === 'today'"
+            class="brief-meta font-numeric"
+          >
+            已核对 {{ change.items.filter(item => item.status === 'verified').length }} 只 ·
+            官方测算 {{ change.items.filter(item => item.status === 'measured').length }} 只 ·
+            预估 {{ change.items.filter(item => item.status === 'estimate').length }} 只
           </li>
           <li class="brief-meta font-numeric">
             披露进度：今日收到 {{ received.received_count }} 只 · 待披露 {{ pendingCount }} 只
@@ -270,7 +275,7 @@ function estimateFallbackText(fund: DailyBriefFund): string | null {
         v-if="briefContributionItems.length"
         class="brief-contrib-section"
       >
-        <h3>{{ received.received_count ? '今日已核对收益' : '今日预估' }} · 主要拉动与拖累</h3>
+        <h3>{{ changeTitle }} · 主要拉动与拖累</h3>
         <DailyContributionBar
           :items="briefContributionItems"
           mode="panel"
@@ -341,15 +346,6 @@ function estimateFallbackText(fund: DailyBriefFund): string | null {
 
       <section>
         <h3>持仓与行情关联</h3>
-        <p
-          v-if="estimated.profit != null"
-          class="font-numeric"
-        >
-          当日预估小计
-          <span :class="moneyTone(estimated.profit)">{{ signedMoney(Number(estimated.profit)) }} 元</span>
-          · {{ estimated.count }} 只
-          <span v-if="estimated.weight_pct != null"> · 持仓金额覆盖 {{ estimated.weight_pct.toFixed(1) }}%</span>
-        </p>
         <ul class="brief-rows">
           <li
             v-for="fund in report.funds"
@@ -371,16 +367,18 @@ function estimateFallbackText(fund: DailyBriefFund): string | null {
               </template>
             </p>
             <p
-              v-if="fund.estimate"
+              v-if="changeByCode.has(fund.code)"
               class="font-numeric"
             >
-              预估
-              <span :class="moneyTone(fund.estimate.return_pct)">
-                {{ formatPercent(fund.estimate.return_pct, { preserveSmallChanges: true }) }}
+              {{ statusLabel[changeByCode.get(fund.code)!.status] }}
+              · {{ changeByCode.get(fund.code)!.return_date ?? '多日' }}
+              <span :class="moneyTone(changeByCode.get(fund.code)!.amount)">
+                {{ signedMoney(changeByCode.get(fund.code)!.amount) }} 元
               </span>
-              ·
-              <span :class="moneyTone(fund.estimate.amount)">{{ signedMoney(fund.estimate.amount) }} 元</span>
-              · 北京时间 {{ formatBeijingDateTime(fund.estimate.observed_at) }}
+              <template v-if="fund.estimate">
+                · {{ formatPercent(fund.estimate.return_pct, { preserveSmallChanges: true }) }}
+                · 北京时间 {{ formatBeijingDateTime(fund.estimate.observed_at) }}
+              </template>
             </p>
             <p
               v-else-if="estimateFallbackText(fund)"

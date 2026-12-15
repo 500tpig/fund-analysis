@@ -141,10 +141,7 @@ const valuationSummaryView = computed(() => (
   buildValuationSummaryView(funds.value?.summary, funds.value?.rows ?? [], { marketSessionStatus: csiSessionStatus.value })
 ))
 
-// 只有跨日新披露时，监控仍可能回退到上期。此时不能把未更新行的旧收益放在今日列。
-const displaySession = computed(() => (
-  valuationSummaryView.value.mode === 'nav_updates' ? null : funds.value?.summary.today.display_session
-))
+const displaySession = computed(() => funds.value?.summary.today.display_session)
 
 const rowValuationMap = computed(() => {
   const map = new Map<number | string, RowValuationView>()

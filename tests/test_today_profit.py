@@ -681,6 +681,53 @@ class OfficialHistoryQualityTest(unittest.TestCase):
 
 
 class DisplaySessionContractTest(unittest.TestCase):
+    def test_qdii_monday_session_and_official_replacement(self):
+        codes = ["008401", "017731", "016702"]
+        quotes = {code: dict(estimate(1, estimated_at="2026-12-12 05:00", previous_nav=1.2,
+                                    previous_nav_date="2026-12-10"), status="stale") for code in codes}
+        quotes["017731"]["source"] = "sina_fund_estimate"
+        snapshots = {code: snapshot("2026-12-10", 0) for code in codes}
+
+        def view(clock, updates=()):
+            return build_holdings_api_payload(
+                [holding(code, 1000) for code in codes], snapshots, quotes,
+                metadata_by_code=INITIAL_FUND_METADATA, as_of=datetime.fromisoformat(clock),
+                nav_updates=updates,
+            )
+
+        for clock in ("2026-12-12T12:00", "2026-12-13T12:00", "2026-12-14T09:29", "2026-10-01T10:00"):
+            self.assertEqual(view(clock)["summary"]["today"]["display_session"]["mode"], "latest_official")
+        result = view("2026-12-14T09:30")
+        self.assertEqual(result["summary"]["today"]["display_session"]["profit"], 20)
+        self.assertEqual(result["rows"][0]["session_profit"]["return_date"], "2026-12-11")
+        self.assertFalse(result["rows"][1]["session_profit"]["in_session"])
+        self.assertIsNotNone(result["rows"][1]["overseas_recent"])
+        self.assertEqual(view("2026-12-15T10:00")["summary"]["today"]["monitoring"]["count"], 0)
+        snapshots["008401"] = snapshot("2026-12-11", -0.5)
+        self.assertEqual(view("2026-12-14T19:00")["summary"]["today"]["monitoring"]["count"], 1)
+        update = dict(code="008401", nav_date="2026-12-11", profit=None, first_seen_at="2026-12-14T19:00")
+        for verified, total in ((None, 5), (-4.98, 5.02)):
+            result = view("2026-12-14T19:05", [dict(update, profit=verified)])
+            summary = result["summary"]["today"]
+            self.assertEqual(summary["display_session"]["profit"], total)
+            self.assertEqual(summary["nav_updates"]["profit"], verified)
+            self.assertEqual(summary["display_session"]["count"], 2)
+
+    def test_uncovered_us_year_excludes_only_overseas_estimate(self):
+        from fund_analysis.trading_calendar import CALENDAR_CN_STOCK, CALENDAR_YEARS
+
+        with patch.dict(CALENDAR_YEARS, {CALENDAR_CN_STOCK: frozenset({2028})}):
+            result = build_holdings_api_payload(
+                [holding("008401", 1000), holding("A", 1000)],
+                {"008401": snapshot("2027-12-30", 0)},
+                {"008401": estimate(1, estimated_at="2028-01-01 05:00", previous_nav=1.2,
+                                    previous_nav_date="2027-12-30"),
+                 "A": estimate(1, estimated_at="2028-01-03 10:00", previous_nav=1.2,
+                               previous_nav_date="2027-12-31")},
+                metadata_by_code=INITIAL_FUND_METADATA, as_of=datetime(2028, 1, 3, 10),
+            )
+        self.assertEqual([item["code"] for item in result["summary"]["today"]["change"]["items"]], ["A"])
+
     def test_intraday_trading_day_with_today_estimates(self) -> None:
         """1. 交易日盘中（有当日估值）：mode=today，数值与 monitoring 一致。"""
         holdings = [holding("A", 10000), holding("B", 20000)]

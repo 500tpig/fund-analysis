@@ -85,8 +85,12 @@ class CollectionTest(unittest.TestCase):
                 slot = collection_slot(moment)
                 self.assertEqual(slot.isoformat() if slot else None, expected)
                 self.assertEqual(collection_slot(moment.astimezone(timezone.utc)), slot)
-        for stamp in ("2027-01-01T00:10:00+08:00", "2027-01-04T10:00:00+08:00"):
-            with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "not covered: 2027"):
+        for stamp in ("2027-01-01T00:10:00+08:00", "2027-01-04T10:00:00+08:00",
+                      "2027-11-27T02:10:00+08:00"):
+            self.assertEqual(collection_slot(datetime.fromisoformat(stamp)).isoformat(), stamp)
+        self.assertIsNone(collection_slot(datetime.fromisoformat("2027-02-08T10:00:00+08:00")))
+        for stamp in ("2028-01-01T00:10:00+08:00", "2028-01-04T10:00:00+08:00"):
+            with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "not covered: 2028"):
                 collection_slot(datetime.fromisoformat(stamp))
         with self.assertRaisesRegex(ValueError, "timezone"):
             collection_slot(datetime(2026, 9, 30))
