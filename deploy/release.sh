@@ -91,5 +91,12 @@ if ! ssh "$host" "bash /opt/fund-analysis/releases/$release_id/deploy/verify-rel
     die "发布后核对失败（新版本仍在运行）"
 fi
 
+say "保留当前版、上一版和本次发布前的一组数据库备份"
+[[ "$previous" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || die "上一版本号无效，停止清理"
+prune="/opt/fund-analysis/releases/$release_id/deploy/prune_release.py"
+ssh "$host" "sudo -n -u fund-analysis python3 $prune backups $release_id $previous && python3 $prune releases $release_id $previous" \
+    || die "新版本已通过核对，清理未完成，检查后再打标签"
+
 git tag -a "prod/$release_id" -m "production release $release_id (previous: $previous, sha256: $sha)" "$commit"
+rm -f -- "$archive"
 say "完成：$previous -> $release_id，已打 tag prod/$release_id"

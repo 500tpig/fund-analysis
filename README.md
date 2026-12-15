@@ -499,7 +499,7 @@ bash deploy/release.sh 20261211-stage16-1             # 正式发布
 4. 预检服务器：版本号未占用、当前版本 `/api/funds` 健康。
 5. 上传后解出**新包自带的** `install-release.sh` 执行，删除 `/tmp` 中的包。
 6. 运行新版本的 `deploy/verify-release.sh`：`current` 版本、三个 systemd 单元、8 个只读接口（含组合分析、今日决策、日报与 SPA 回退）、四个库 `integrity_check`、持仓与操作日记行数是否与发布前备份一致；持仓指纹变化只提示（发布后跑过净值采集属正常）。
-7. 全部通过后在本地打 `prod/<版本号>` tag，下次即可用 `git diff prod/<上次版本>..main` 查看待发布内容。
+7. 全部通过后只保留服务器当前版、上一版和本次发布前的一组数据库备份，删除更早发布的程序和配套数据库备份。清理前复核两个版本链接和本次各库备份，核对失败不清理。随后在本地打 `prod/<版本号>` tag，下次即可用 `git diff prod/<上次版本>..main` 查看待发布内容。
 
 终端只输出步骤与核对结果，命令完整输出写入 `$TMPDIR/fund-analysis-release/<版本号>.log`，失败时打印日志末尾。
 版本号按 `YYYYMMDD-内容-序号` 命名，同一版本号只允许发布一次。
@@ -536,7 +536,7 @@ sudo -u fund-analysis python3 /opt/fund-analysis/current/deploy/backup.py \
 ```
 
 备份脚本独占创建目标、通过 SQLite backup 包含 WAL 已提交数据，再做 `integrity_check`；
-目标已存在时拒绝覆盖。当前提供手动和更新前备份，未配置自动备份、异机副本或自动清理。
+目标已存在时拒绝覆盖。发布清理只处理发布脚本生成的备份，不清理手动命名的独立文件。未配置定时备份或异机副本。
 
 以下代码回滚命令仅适用于已验证 schema 兼容的历史版本。QDII 候选
 `20261028-qdii-evidence-1` **不适用**：旧代码会误计旧误差并批量覆盖新候选，迁移后必须恢复
