@@ -800,6 +800,7 @@ export interface IntradayCurveResponse {
   date: string
   source: string
   availability: 'available' | 'no_minute_data'
+  time_ranges?: [string, string][]
   points: Array<{
     time: string
     datetime?: string

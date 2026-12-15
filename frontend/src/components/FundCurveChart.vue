@@ -6,12 +6,19 @@ import { chartColors } from '@/theme'
 import BenchmarkSelect from '@/components/BenchmarkSelect.vue'
 import { formatMonthDay, signedMoney } from '@/shared/formatters'
 import {
+  type AxisTick,
+  type TimeRangeTuple,
   type TradingSessionType,
-  toTradingMinute,
+  buildDateXTicks,
+  buildSessionXTicks,
+  computeNiceYAxis,
+  computeSessionAxisLayout,
   computeTradingAxisLayout,
-  mapTradingMinuteToX,
-  splitTradingSessions,
   getLatestValidPoint,
+  locatePointInSession,
+  mapSessionTimeToX,
+  resolveSessionSegments,
+  splitPointsBySegments,
 } from '@/shared/tradingSession'
 
 export interface CurvePoint {
@@ -31,6 +38,7 @@ interface Props {
   series: CurveSeries[]
   xMode: 'date' | 'time'
   sessionType?: TradingSessionType
+  timeRanges?: TimeRangeTuple[]
   valueKind?: 'percent' | 'money' | 'nav'
   benchmarkOptions?: PerformanceBenchmarkOption[]
   benchmarkCode?: string
@@ -40,6 +48,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   sessionType: 'raw',
+  timeRanges: undefined,
   valueKind: 'percent',
   benchmarkOptions: () => [],
   benchmarkCode: '',
@@ -51,6 +60,8 @@ const emit = defineEmits<{
   'update:benchmarkCode': [code: string]
   inspect: []
 }>()
+
+const areaGradientId = `curve-area-${Math.random().toString(36).slice(2, 9)}`
 
 const height = ref(290)
 const plot = reactive({ left: 68, right: 16, top: 16, bottom: 30 })
@@ -82,19 +93,12 @@ onBeforeUnmount(() => {
 })
 
 const width = computed(() => measuredWidth.value)
-const plotWidth = computed(() => width.value - plot.left - plot.right)
+const plotWidth = computed(() => Math.max(width.value - plot.left - plot.right, 100))
+const isCompact = computed(() => plot.left <= 56 || width.value <= 480)
 
 // undefined 展示最新值，null 表示当前读点处没有可用数据。
 const activeXKey = ref<string | null>()
 let selectionInput = 'mouse'
-
-const isCnATradingSession = computed(() => (
-  props.xMode === 'time' && props.sessionType === 'cn-a'
-))
-
-const cnALayout = computed(() => (
-  computeTradingAxisLayout(width.value, plot.left, plot.right, 36)
-))
 
 function xValue(value: string): number {
   if (props.xMode === 'date') return new Date(`${value}T00:00:00`).getTime()
@@ -105,33 +109,77 @@ function xValue(value: string): number {
   return hours * 3600 + minutes * 60 + seconds
 }
 
+function buildAreaPath(coords: Array<[number, number]>, baselineY: number): string {
+  if (coords.length < 2) return ''
+  const path = coords.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x},${y}`).join(' ')
+  const firstX = coords[0][0]
+  const lastX = coords[coords.length - 1][0]
+  return `${path} L${lastX},${baselineY} L${firstX},${baselineY} Z`
+}
+
+const resolvedSessionSegments = computed(() => {
+  if (props.xMode !== 'time') return null
+  const allPoints = props.series.flatMap((item) => item.points)
+  if (!allPoints.length) return null
+  return resolveSessionSegments(allPoints, props.sessionType, props.timeRanges)
+})
+
+const isSessionAxis = computed(() => Boolean(resolvedSessionSegments.value?.length))
+
+const sessionLayout = computed(() => {
+  const segments = resolvedSessionSegments.value
+  if (!segments?.length) return null
+  const baseLayout = computeSessionAxisLayout(segments, width.value, plot.left, plot.right, 36)
+  // 兼容标准两段等长 A 股轴像素计算
+  if (segments.length === 2 && segments[0].durationMin === segments[1].durationMin) {
+    const cnA = computeTradingAxisLayout(width.value, plot.left, plot.right, 36)
+    return {
+      ...baseLayout,
+      morningStartX: cnA.morningStartX,
+      morningEndX: cnA.morningEndX,
+      afternoonStartX: cnA.afternoonStartX,
+      afternoonEndX: cnA.afternoonEndX,
+      breakCenterX: cnA.breakCenterX,
+    }
+  }
+  return baseLayout
+})
+
 const chart = computed(() => {
   const populated = props.series.filter((item) => item.points.length > 0)
   const allPoints = populated.flatMap((item) => item.points)
   if (!allPoints.length) return null
 
   const ys = allPoints.map((point) => point.y)
-  const rawMinY = Math.min(...ys)
-  const rawMaxY = Math.max(...ys)
-  const padding = Math.max((rawMaxY - rawMinY) * 0.12, props.valueKind === 'nav' ? rawMaxY * 0.005 : 0.2)
-  const minY = rawMinY - padding
-  const maxY = rawMaxY + padding
+  const includeZero = props.xMode === 'time' && props.valueKind === 'percent'
+  const yAxis = computeNiceYAxis(ys, {
+    includeZero,
+    valueKind: props.valueKind,
+  })
+  const { minY, maxY, ticks: yTicks, decimals: yDecimals } = yAxis
+  const ySpan = Math.max(maxY - minY, 1e-9)
 
   const scaleY = (value: number) => (
-    plot.top + ((maxY - value) / (props.valueKind === 'nav' ? maxY - minY : Math.max(maxY - minY, 1))) * plotHeight.value
+    plot.top + ((maxY - value) / ySpan) * plotHeight.value
   )
+  const plotBottomY = height.value - plot.bottom
+  const zeroY = minY <= 0 && maxY >= 0 ? scaleY(0) : null
 
-  if (isCnATradingSession.value) {
-    const layout = cnALayout.value
-    const scaleX = (value: string) => {
-      const info = toTradingMinute(value)
-      return mapTradingMinuteToX(info, layout)
-    }
+  if (isSessionAxis.value && resolvedSessionSegments.value && sessionLayout.value) {
+    const segments = resolvedSessionSegments.value
+    const layout = sessionLayout.value
+    const scaleX = (value: string) => mapSessionTimeToX(value, layout)
 
     const lines = populated.map((item) => {
-      const { morning, afternoon } = splitTradingSessions(item.points)
-      const morningPolyline = morning.map((p) => `${scaleX(p.x)},${scaleY(p.y)}`).join(' ')
-      const afternoonPolyline = afternoon.map((p) => `${scaleX(p.x)},${scaleY(p.y)}`).join(' ')
+      const buckets = splitPointsBySegments(item.points, segments)
+      const segmentPolylines = buckets.map((bucket) => (
+        bucket.map((p) => `${scaleX(p.x)},${scaleY(p.y)}`).join(' ')
+      ))
+      const segmentAreaPaths = buckets.map((bucket) => (
+        buildAreaPath(bucket.map((p) => [scaleX(p.x), scaleY(p.y)]), plotBottomY)
+      ))
+      const morningPolyline = segmentPolylines[0] ?? ''
+      const afternoonPolyline = segmentPolylines[1] ?? ''
       const lastPoint = getLatestValidPoint(item.points) || item.points[item.points.length - 1]
       const lastX = scaleX(lastPoint.x)
       const lastY = scaleY(lastPoint.y)
@@ -139,27 +187,37 @@ const chart = computed(() => {
       return {
         ...item,
         polyline: '',
+        areaPath: '',
         morningPolyline,
         afternoonPolyline,
+        segmentPolylines,
+        segmentAreaPaths,
         last: lastPoint,
         lastX,
         lastY,
       }
     })
 
+    const xTicks = buildSessionXTicks(layout, isCompact.value)
+
     return {
       minY,
       maxY,
+      yTicks,
+      yDecimals,
       scaleX,
       scaleY,
-      zeroY: minY <= 0 && maxY >= 0 ? scaleY(0) : null,
+      zeroY,
       lines,
-      isCnA: true,
+      isSession: true,
+      isCnA: segments.length === 2,
       layout,
+      xTicks,
+      xLabels: null as [string, string] | null,
     }
   }
 
-  // General continuous date / time mode
+  // General continuous date / raw time mode
   const xs = allPoints.map((point) => xValue(point.x))
   const minX = Math.min(...xs)
   const maxX = Math.max(...xs)
@@ -168,7 +226,9 @@ const chart = computed(() => {
   )
 
   const lines = populated.map((item) => {
-    const polyline = item.points.map((point) => `${scaleX(point.x)},${scaleY(point.y)}`).join(' ')
+    const coords = item.points.map((point): [number, number] => [scaleX(point.x), scaleY(point.y)])
+    const polyline = coords.map(([x, y]) => `${x},${y}`).join(' ')
+    const areaPath = buildAreaPath(coords, plotBottomY)
     const lastPoint = getLatestValidPoint(item.points) || item.points[item.points.length - 1]
     const lastX = scaleX(lastPoint.x)
     const lastY = scaleY(lastPoint.y)
@@ -176,44 +236,155 @@ const chart = computed(() => {
     return {
       ...item,
       polyline,
+      areaPath,
       morningPolyline: '',
       afternoonPolyline: '',
+      segmentPolylines: [] as string[],
+      segmentAreaPaths: [] as string[],
       last: lastPoint,
       lastX,
       lastY,
     }
   })
 
+  const uniqueOrderedX = [...new Set(allPoints.map((p) => p.x))].sort((a, b) => xValue(a) - xValue(b))
+  const firstXLabel = uniqueOrderedX[0]
+  const lastXLabel = uniqueOrderedX[uniqueOrderedX.length - 1]
+
+  let xTicks: AxisTick[]
+  if (props.xMode === 'date') {
+    xTicks = buildDateXTicks(uniqueOrderedX, scaleX, plot.left, plotWidth.value, isCompact.value)
+  } else {
+    xTicks = buildRawTimeXTicks(uniqueOrderedX, scaleX, plot.left, plotWidth.value, isCompact.value)
+  }
+
   return {
     minY,
     maxY,
+    yTicks,
+    yDecimals,
     scaleX,
     scaleY,
-    zeroY: minY <= 0 && maxY >= 0 ? scaleY(0) : null,
+    zeroY,
     lines,
+    isSession: false,
     isCnA: false,
-    xLabels: [
-      allPoints.reduce((a, b) => xValue(a.x) < xValue(b.x) ? a : b).x,
-      allPoints.reduce((a, b) => xValue(a.x) > xValue(b.x) ? a : b).x,
-    ],
+    layout: null,
+    xTicks,
+    xLabels: [firstXLabel, lastXLabel] as [string, string],
   }
 })
+
+function buildRawTimeXTicks(
+  sortedKeys: string[],
+  scaleX: (x: string) => number,
+  left: number,
+  pWidth: number,
+  compact: boolean,
+): AxisTick[] {
+  if (!sortedKeys.length) return []
+  const first = sortedKeys[0]
+  const last = sortedKeys[sortedKeys.length - 1]
+  if (sortedKeys.length === 1 || first === last) {
+    return [{ label: formatX(first), position: left, align: 'start', kind: 'edge' }]
+  }
+  const endX = left + pWidth
+  const ticks: AxisTick[] = [
+    { label: formatX(first), position: left, align: 'start', kind: 'edge' },
+  ]
+  const minSpacing = compact ? 84 : 96
+  const maxInterior = compact ? 1 : pWidth >= 520 ? 3 : 2
+  const interiorCount = Math.min(maxInterior, Math.max(0, Math.floor(pWidth / minSpacing) - 1))
+  if (interiorCount > 0 && sortedKeys.length > 2) {
+    let prevX = left
+    const used = new Set<string>([first, last])
+    for (let slot = 1; slot <= interiorCount; slot++) {
+      const targetX = left + (slot / (interiorCount + 1)) * pWidth
+      let bestKey: string | null = null
+      let bestDist = Infinity
+      let bestX = targetX
+      for (const key of sortedKeys) {
+        if (used.has(key)) continue
+        const px = scaleX(key)
+        const dist = Math.abs(px - targetX)
+        if (dist < bestDist) {
+          bestDist = dist
+          bestKey = key
+          bestX = px
+        }
+      }
+      if (bestKey && bestX - prevX >= minSpacing && endX - bestX >= minSpacing) {
+        used.add(bestKey)
+        ticks.push({ label: formatX(bestKey), position: bestX, align: 'center', kind: 'mid' })
+        prevX = bestX
+      }
+    }
+  }
+  ticks.push({ label: formatX(last), position: endX, align: 'end', kind: 'edge' })
+  return ticks
+}
 
 const uniqueXList = computed(() => {
   const primary = props.series.find((s) => s.points.length > 0)
   const points = primary?.points ?? []
-  const valid = isCnATradingSession.value
-    ? points.filter((p) => ['morning', 'afternoon'].includes(toTradingMinute(p.x).session))
+  const valid = isSessionAxis.value && resolvedSessionSegments.value
+    ? points.filter((p) => locatePointInSession(p.x, resolvedSessionSegments.value!) !== null)
     : points
   return [...new Set(valid.map((p) => p.x))].sort((a, b) => xValue(a) - xValue(b))
 })
 
-// 分时缺口不延用邻点；以实际最小采样间隔的一半作为最近点的吸附范围。
-const selectionRadius = computed(() => {
-  if (props.xMode !== 'time' || !chart.value) return Infinity
-  const positions = uniqueXList.value.map(chart.value.scaleX)
-  const steps = positions.slice(1).map((x, i) => x - positions[i]).filter((step) => step > 0)
-  return Math.min(...steps) / 2
+function timeDeltaSeconds(a: string, b: string): number {
+  const va = xValue(a)
+  const vb = xValue(b)
+  // Date-containing strings return ms from Date.getTime(); pure HH:mm strings return seconds.
+  const isMs = a.includes('-') || a.includes('T') || a.includes(' ')
+  return Math.abs(vb - va) / (isMs ? 1000 : 1)
+}
+
+interface TimePointMeta {
+  key: string
+  px: number
+  segmentIndex: number
+}
+
+const timeSnapMetrics = computed(() => {
+  if (props.xMode !== 'time' || !chart.value || uniqueXList.value.length < 2) return null
+  const segments = resolvedSessionSegments.value
+  const metas: TimePointMeta[] = uniqueXList.value.map((key) => ({
+    key,
+    px: chart.value!.scaleX(key),
+    segmentIndex: segments ? (locatePointInSession(key, segments)?.segmentIndex ?? -1) : 0,
+  }))
+
+  const sameSegSecSteps: number[] = []
+  const sameSegPxSteps: number[] = []
+  for (let i = 1; i < metas.length; i++) {
+    if (metas[i].segmentIndex !== metas[i - 1].segmentIndex) continue
+    const dt = timeDeltaSeconds(metas[i - 1].key, metas[i].key)
+    const dp = metas[i].px - metas[i - 1].px
+    if (dt > 0) sameSegSecSteps.push(dt)
+    if (dp > 0) sameSegPxSteps.push(dp)
+  }
+
+  sameSegSecSteps.sort((a, b) => a - b)
+  sameSegPxSteps.sort((a, b) => a - b)
+
+  const midSec = sameSegSecSteps.length
+    ? sameSegSecSteps[Math.floor((sameSegSecSteps.length - 1) / 2)]
+    : 60
+  const minPx = sameSegPxSteps.length ? sameSegPxSteps[0] : 8
+  const midPx = sameSegPxSteps.length
+    ? sameSegPxSteps[Math.floor((sameSegPxSteps.length - 1) / 2)]
+    : 8
+
+  // 明显缺失数据的间隔阈值：高频（≤1分钟）采样 ≥5分钟视为断档，常规采样 > 2.5 倍中位间隔且 ≥7分钟视为断档。
+  const missingGapSec = midSec <= 65
+    ? Math.max(midSec * 3, 240)
+    : Math.max(midSec * 2.5, 420)
+  // 在数据边界外（含未来未开盘区）及明显缺口内的贴点吸附半径，避免产生虚假读数。
+  const edgeSnapPx = Math.min(Math.max(minPx * 0.5, 3), Math.min(midPx * 0.5, 10))
+
+  return { metas, missingGapSec, edgeSnapPx }
 })
 
 interface HoverItem {
@@ -227,6 +398,8 @@ interface HoverItem {
 const activeHover = computed<{
   xKey: string
   xPos: number
+  primaryYPos: number
+  primaryValue: number
   items: HoverItem[]
 } | null>(() => {
   if (!activeXKey.value || !chart.value || uniqueXList.value.length < 2) return null
@@ -255,6 +428,8 @@ const activeHover = computed<{
   return {
     xKey,
     xPos,
+    primaryYPos: items[0].yPos,
+    primaryValue: items[0].value,
     items,
   }
 })
@@ -273,12 +448,23 @@ function formatValue(value: number): string {
 }
 
 function formatAxisValue(value: number): string {
-  if (props.valueKind !== 'money' || plot.left !== 48 || Math.abs(value) < 100) return formatValue(value)
-  // 手机金额轴缩写，顶部读数仍保留完整金额。
-  return value.toLocaleString('en', {
-    notation: 'compact', signDisplay: 'exceptZero',
-    maximumSignificantDigits: Math.abs(value) < 1000 ? 4 : 3,
-  })
+  if (props.valueKind === 'money') {
+    if (plot.left <= 56 && Math.abs(value) >= 100) {
+      // 手机金额轴缩写，顶部读数仍保留完整金额。
+      return value.toLocaleString('en', {
+        notation: 'compact', signDisplay: 'exceptZero',
+        maximumSignificantDigits: Math.abs(value) < 1000 ? 4 : 3,
+      })
+    }
+    if (value === 0) return '0.00'
+    return signedMoney(value)
+  }
+  const decimals = chart.value?.yDecimals ?? (props.valueKind === 'nav' ? 4 : 2)
+  if (props.valueKind === 'nav') {
+    return value.toFixed(decimals)
+  }
+  if (Math.abs(value) < 1e-9) return `${(0).toFixed(decimals)}%`
+  return `${value > 0 ? '+' : ''}${value.toFixed(decimals)}%`
 }
 
 function formatX(value: string): string {
@@ -311,6 +497,57 @@ function seriesDisplayLabel(item: { name: string; sourceLabel?: string }, timeSt
   return item.name
 }
 
+function resolveHoveredTimeKey(relSvgX: number): string | null {
+  const metrics = timeSnapMetrics.value
+  if (!metrics) return null
+  const { metas, missingGapSec, edgeSnapPx } = metrics
+
+  // 光标落在任意休市带内，不产生读数。
+  if (chart.value?.layout?.breaks.length) {
+    for (const brk of chart.value.layout.breaks) {
+      if (relSvgX > brk.startX && relSvgX < brk.endX) return null
+    }
+  }
+
+  // 光标落在首点之前或末点之后（含未来未开盘区），仅紧贴端点时吸附，绝不外推。
+  const first = metas[0]
+  const last = metas[metas.length - 1]
+  if (relSvgX < first.px) {
+    return first.px - relSvgX <= edgeSnapPx ? first.key : null
+  }
+  if (relSvgX > last.px) {
+    return relSvgX - last.px <= edgeSnapPx ? last.key : null
+  }
+
+  // 找到包裹光标位置的左右相邻观测点。
+  let leftIndex = 0
+  for (let i = 0; i < metas.length - 1; i++) {
+    if (relSvgX >= metas[i].px && relSvgX <= metas[i + 1].px) {
+      leftIndex = i
+      break
+    }
+  }
+  const leftMeta = metas[leftIndex]
+  const rightMeta = metas[leftIndex + 1]
+  const distLeft = Math.abs(relSvgX - leftMeta.px)
+  const distRight = Math.abs(rightMeta.px - relSvgX)
+  const nearest = distLeft <= distRight ? leftMeta : rightMeta
+  const nearestDist = Math.min(distLeft, distRight)
+
+  // 跨交易段（如上午末点与下午首点之间），仅紧贴段端点吸附。
+  if (leftMeta.segmentIndex !== rightMeta.segmentIndex) {
+    return nearestDist <= edgeSnapPx ? nearest.key : null
+  }
+
+  // 明显缺失数据的间隔区间内，仅紧贴真实端点吸附，不在缺口中产生误导性读数。
+  const gapSec = timeDeltaSeconds(leftMeta.key, rightMeta.key)
+  if (gapSec >= missingGapSec) {
+    return nearestDist <= edgeSnapPx ? nearest.key : null
+  }
+
+  return nearest.key
+}
+
 function readPointer(e: PointerEvent): boolean {
   selectionInput = e.pointerType
   if (!chart.value || !containerRef.value) return false
@@ -327,9 +564,9 @@ function readPointer(e: PointerEvent): boolean {
     return false
   }
   emit('inspect')
-  if (isCnATradingSession.value
-    && relSvgX > cnALayout.value.morningEndX && relSvgX < cnALayout.value.afternoonStartX) {
-    activeXKey.value = null
+
+  if (props.xMode === 'time') {
+    activeXKey.value = resolveHoveredTimeKey(relSvgX)
     return true
   }
 
@@ -343,7 +580,7 @@ function readPointer(e: PointerEvent): boolean {
       bestKey = k
     }
   }
-  activeXKey.value = bestDist <= selectionRadius.value ? bestKey : null
+  activeXKey.value = bestKey
   return true
 }
 
@@ -498,20 +735,39 @@ const benchmarkLine = computed(() => {
         preserveAspectRatio="none"
         aria-hidden="true"
       >
-        <!-- Horizontal grid lines -->
+        <defs>
+          <linearGradient
+            :id="areaGradientId"
+            x1="0"
+            y1="0"
+            x2="0"
+            y2="1"
+          >
+            <stop
+              offset="0%"
+              stop-color="var(--chart-area-top)"
+            />
+            <stop
+              offset="100%"
+              stop-color="var(--chart-area-bottom)"
+            />
+          </linearGradient>
+        </defs>
+
+        <!-- Horizontal grid lines aligned 1:1 with Y ticks -->
         <line
-          v-for="index in 5"
-          :key="index"
+          v-for="tick in chart.yTicks"
+          :key="`grid-${tick}`"
           :x1="plot.left"
           :x2="width - plot.right"
-          :y1="plot.top + ((index - 1) / 4) * plotHeight"
-          :y2="plot.top + ((index - 1) / 4) * plotHeight"
-          class="curve-chart__grid"
+          :y1="chart.scaleY(tick)"
+          :y2="chart.scaleY(tick)"
+          :class="tick === 0 ? 'curve-chart__zero' : 'curve-chart__grid'"
         />
 
-        <!-- Zero line -->
+        <!-- Zero line fallback when 0 is inside range but not on a tick -->
         <line
-          v-if="chart.zeroY !== null"
+          v-if="chart.zeroY !== null && !chart.yTicks.includes(0)"
           :x1="plot.left"
           :x2="width - plot.right"
           :y1="chart.zeroY"
@@ -519,62 +775,79 @@ const benchmarkLine = computed(() => {
           class="curve-chart__zero"
         />
 
-        <!-- A-share Trading Session Axis: Lunch break visual zone -->
+        <!-- Trading Session Axis: break visual zones (e.g. lunch break) -->
         <g
-          v-if="chart.isCnA && chart.layout"
+          v-if="chart.isSession && chart.layout?.breaks.length"
           class="curve-chart__break-group"
         >
-          <rect
-            :x="chart.layout.morningEndX"
-            :y="plot.top"
-            :width="chart.layout.breakGap"
-            :height="plotHeight"
-            class="curve-chart__break-zone"
-          />
-          <line
-            :x1="chart.layout.morningEndX"
-            :x2="chart.layout.morningEndX"
-            :y1="plot.top"
-            :y2="height - plot.bottom"
-            class="curve-chart__break-border"
-          />
-          <line
-            :x1="chart.layout.afternoonStartX"
-            :x2="chart.layout.afternoonStartX"
-            :y1="plot.top"
-            :y2="height - plot.bottom"
-            class="curve-chart__break-border"
-          />
-          <text
-            :x="chart.layout.breakCenterX"
-            :y="plot.top + plotHeight / 2"
-            text-anchor="middle"
-            dominant-baseline="central"
-            class="curve-chart__break-text"
-          >休市</text>
+          <template
+            v-for="(brk, brkIndex) in chart.layout.breaks"
+            :key="`break-${brkIndex}`"
+          >
+            <rect
+              :x="brk.startX"
+              :y="plot.top"
+              :width="brk.width"
+              :height="plotHeight"
+              class="curve-chart__break-zone"
+            />
+            <line
+              :x1="brk.startX"
+              :x2="brk.startX"
+              :y1="plot.top"
+              :y2="height - plot.bottom"
+              class="curve-chart__break-border"
+            />
+            <line
+              :x1="brk.endX"
+              :x2="brk.endX"
+              :y1="plot.top"
+              :y2="height - plot.bottom"
+              class="curve-chart__break-border"
+            />
+            <text
+              :x="brk.centerX"
+              :y="plot.top + plotHeight / 2"
+              text-anchor="middle"
+              dominant-baseline="central"
+              class="curve-chart__break-text"
+            >休市</text>
+          </template>
         </g>
 
-        <!-- Polylines: if CnA session, morning and afternoon are drawn as distinct paths -->
-        <template v-if="chart.isCnA">
+        <!-- Area fill (primary curve only, linear segments, no smoothing) + Polylines -->
+        <template v-if="chart.isSession">
           <g
             v-for="(item, index) in chart.lines"
             :key="item.name"
           >
+            <template v-if="index === 0">
+              <path
+                v-for="(area, segIdx) in item.segmentAreaPaths"
+                v-show="area"
+                :key="`area-${segIdx}`"
+                :d="area"
+                :fill="`url(#${areaGradientId})`"
+                class="curve-chart__area"
+              />
+            </template>
             <polyline
-              v-if="item.morningPolyline"
-              :points="item.morningPolyline"
-              :stroke="item.color"
-              :class="['curve-chart__line', index > 0 ? 'is-benchmark' : '']"
-            />
-            <polyline
-              v-if="item.afternoonPolyline"
-              :points="item.afternoonPolyline"
+              v-for="(segLine, segIdx) in item.segmentPolylines"
+              v-show="segLine"
+              :key="`seg-${segIdx}`"
+              :points="segLine"
               :stroke="item.color"
               :class="['curve-chart__line', index > 0 ? 'is-benchmark' : '']"
             />
           </g>
         </template>
         <template v-else>
+          <path
+            v-if="chart.lines[0]?.areaPath"
+            :d="chart.lines[0].areaPath"
+            :fill="`url(#${areaGradientId})`"
+            class="curve-chart__area"
+          />
           <polyline
             v-for="(item, index) in chart.lines"
             :key="item.name"
@@ -584,7 +857,7 @@ const benchmarkLine = computed(() => {
           />
         </template>
 
-        <!-- Last point circle -->
+        <!-- Static last point circle (no pulse/breathing animation) -->
         <circle
           v-for="item in chart.lines"
           :key="`${item.name}-last`"
@@ -595,7 +868,7 @@ const benchmarkLine = computed(() => {
           class="curve-chart__last-point"
         />
 
-        <!-- Hover crosshair and hover circle -->
+        <!-- Hover crosshair (vertical + horizontal) and hover circle -->
         <g
           v-if="activeHover"
           class="curve-chart__hover-group"
@@ -606,6 +879,13 @@ const benchmarkLine = computed(() => {
             :y1="plot.top"
             :y2="height - plot.bottom"
             class="curve-chart__crosshair"
+          />
+          <line
+            :x1="plot.left"
+            :x2="width - plot.right"
+            :y1="activeHover.primaryYPos"
+            :y2="activeHover.primaryYPos"
+            class="curve-chart__crosshair curve-chart__crosshair--h"
           />
           <circle
             v-for="pt in activeHover.items"
@@ -624,24 +904,24 @@ const benchmarkLine = computed(() => {
         :scale-x="chart.scaleX"
         :scale-y="chart.scaleY"
       />
-      <!-- Y axis labels (HTML, fixed font size) -->
+
+      <!-- Y axis labels (HTML, fixed font size, 1:1 aligned with horizontal grid lines) -->
       <div
         class="curve-chart__y-labels"
         aria-hidden="true"
       >
         <span
+          v-for="tick in chart.yTicks"
+          :key="`y-label-${tick}`"
           class="curve-chart__axis-label curve-chart__axis-label--y"
-          :style="{ top: `${plot.top}px`, width: `${plot.left - 8}px` }"
-        >{{ formatAxisValue(chart.maxY) }}</span>
+          :class="{ 'is-zero': tick === 0 }"
+          :style="{ top: `${chart.scaleY(tick)}px`, width: `${plot.left - 8}px` }"
+        >{{ formatAxisValue(tick) }}</span>
         <span
-          v-if="chart.zeroY !== null && Math.abs(chart.zeroY - plot.top) > 16 && Math.abs(chart.zeroY - (height - plot.bottom)) > 16"
-          class="curve-chart__axis-label curve-chart__axis-label--y is-zero"
-          :style="{ top: `${chart.zeroY}px`, width: `${plot.left - 8}px` }"
-        >{{ formatAxisValue(0) }}</span>
-        <span
-          class="curve-chart__axis-label curve-chart__axis-label--y"
-          :style="{ top: `${height - plot.bottom}px`, width: `${plot.left - 8}px` }"
-        >{{ formatAxisValue(chart.minY) }}</span>
+          v-if="activeHover"
+          class="curve-chart__y-badge font-numeric"
+          :style="{ top: `${activeHover.primaryYPos}px`, left: `${plot.left - 6}px` }"
+        >{{ formatAxisValue(activeHover.primaryValue) }}</span>
       </div>
 
       <!-- X axis labels (HTML, fixed font size) -->
@@ -649,38 +929,18 @@ const benchmarkLine = computed(() => {
         class="curve-chart__x-labels"
         aria-hidden="true"
       >
-        <template v-if="chart.isCnA && chart.layout">
-          <span
-            class="curve-chart__axis-label"
-            :style="{ left: `${chart.layout.morningStartX}px` }"
-          >09:30</span>
-          <span
-            class="curve-chart__axis-label curve-chart__axis-label--end curve-chart__axis-label--session-edge"
-            :style="{ left: `${chart.layout.morningEndX}px` }"
-          >11:30</span>
-          <span
-            class="curve-chart__axis-label curve-chart__axis-label--session-edge"
-            :style="{ left: `${chart.layout.afternoonStartX}px` }"
-          >13:00</span>
-          <span
-            class="curve-chart__axis-label curve-chart__axis-label--session-mid"
-            :style="{ left: `${chart.layout.breakCenterX}px` }"
-          >11:30·13:00</span>
-          <span
-            class="curve-chart__axis-label curve-chart__axis-label--end"
-            :style="{ left: `${chart.layout.afternoonEndX}px` }"
-          >15:00</span>
-        </template>
-        <template v-else-if="chart.xLabels">
-          <span
-            class="curve-chart__axis-label"
-            :style="{ left: `${plot.left}px` }"
-          >{{ formatX(chart.xLabels[0]) }}</span>
-          <span
-            class="curve-chart__axis-label curve-chart__axis-label--end"
-            :style="{ left: `${width - plot.right}px` }"
-          >{{ formatX(chart.xLabels[1]) }}</span>
-        </template>
+        <span
+          v-for="(tick, idx) in chart.xTicks"
+          :key="`x-tick-${idx}-${tick.label}`"
+          class="curve-chart__axis-label"
+          :class="{
+            'curve-chart__axis-label--end': tick.align === 'end',
+            'curve-chart__axis-label--center': tick.align === 'center',
+            'curve-chart__axis-label--session-edge': tick.kind === 'session-edge',
+            'curve-chart__axis-label--session-mid': tick.kind === 'session-mid',
+          }"
+          :style="{ left: `${tick.position}px` }"
+        >{{ tick.label }}</span>
       </div>
 
       <!-- Hover Tooltip -->
@@ -808,7 +1068,11 @@ const benchmarkLine = computed(() => {
   background: transparent;
 }
 
-/* 层次：午休底色 < 网格 < 零线 < 基准线 < 主曲线，取值见 main.css 的 --chart-* token。 */
+/* 层次：午休底色 < 面积渐变 < 网格 < 零线 < 基准线 < 主曲线，取值见 main.css 的 --chart-* token。 */
+.curve-chart__area {
+  pointer-events: none;
+}
+
 .curve-chart__grid {
   stroke: var(--chart-grid);
   stroke-width: var(--chart-stroke-grid);
@@ -870,6 +1134,10 @@ const benchmarkLine = computed(() => {
   pointer-events: none;
 }
 
+.curve-chart__crosshair--h {
+  opacity: 0.65;
+}
+
 .curve-chart__hover-point {
   stroke: var(--chart-surface);
   stroke-width: 2;
@@ -900,7 +1168,22 @@ const benchmarkLine = computed(() => {
 }
 
 .curve-chart__axis-label--y.is-zero {
-  opacity: 0.75;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.curve-chart__y-badge {
+  position: absolute;
+  transform: translate(-100%, -50%);
+  padding: 1px 6px;
+  border-radius: var(--radius-control);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 16px;
+  box-shadow: var(--shadow-overlay);
+  white-space: nowrap;
+  z-index: 5;
 }
 
 .curve-chart__x-labels .curve-chart__axis-label {
@@ -909,6 +1192,10 @@ const benchmarkLine = computed(() => {
 
 .curve-chart__axis-label--end {
   transform: translateX(-100%);
+}
+
+.curve-chart__axis-label--center {
+  transform: translateX(-50%);
 }
 
 .curve-chart__tooltip {
@@ -976,13 +1263,13 @@ const benchmarkLine = computed(() => {
 
 @media (max-width: 768px) {
   .curve-chart__plot-wrapper {
-    --curve-plot-left: 48;
+    --curve-plot-left: 56;
     height: 240px;
   }
 
-  .curve-chart__grid:not(:nth-child(3)),
   .curve-chart__axis-label--session-edge,
   .curve-chart__series-label,
+  .curve-chart__y-badge,
   .curve-chart.is-unreadable .curve-chart__readout-date,
   .curve-chart.is-unreadable .curve-chart__readout-nav,
   .curve-chart.is-unreadable .curve-chart__legend-item strong,

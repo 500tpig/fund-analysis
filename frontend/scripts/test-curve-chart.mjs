@@ -139,6 +139,41 @@ const cnA = mount([
 cnA.handlePointerDown(cnA.event('12:00', { clientX: cnA.chart.value.layout.breakCenterX }))
 assert.equal(cnA.activeHover.value, null)
 
+// 黄金联接开盘初期（带 timeRanges）：补齐完整全天轴，未来空白区与午休区不得产生虚假读数。
+const goldMorning = mount([
+  { x: '2026-12-15 09:30:00', y: -0.78, nav: 1.7042 },
+  { x: '2026-12-15 09:36:00', y: -0.81, nav: 1.7036 },
+  { x: '2026-12-15 09:39:00', y: -0.89, nav: 1.7024 },
+  { x: '2026-12-15 10:09:00', y: 0.0, nav: 1.7176 },
+], {
+  sessionType: 'raw',
+  timeRanges: [['09:30', '11:30'], ['13:00', '15:00']],
+})
+assert.equal(goldMorning.chart.value.isSession, true)
+assert.ok(goldMorning.chart.value.scaleX('2026-12-15 10:09:00') < goldMorning.chart.value.layout.morningEndX)
+goldMorning.handlePointerMove(goldMorning.event('2026-12-15 09:36:00', {
+  pointerType: 'mouse',
+  clientX: goldMorning.chart.value.scaleX('2026-12-15 14:00:00'),
+}))
+assert.equal(goldMorning.activeHover.value, null, '未来未开盘区间不得产生虚假读数')
+
+// 美股跨午夜连续区间：不画虚假休市带，未来区不产生读数。
+const usNight = mount([
+  { x: '2026-09-25 21:30:00', y: -0.25 },
+  { x: '2026-09-25 23:30:00', y: 0.12 },
+  { x: '2026-09-26 00:30:00', y: 0.35 },
+], {
+  sessionType: 'raw',
+  timeRanges: [['21:30', '00:30'], ['00:30', '04:00']],
+})
+assert.equal(usNight.chart.value.isSession, true)
+assert.equal(usNight.chart.value.layout.breaks.length, 0)
+usNight.handlePointerMove(usNight.event('2026-09-25 21:30:00', {
+  pointerType: 'mouse',
+  clientX: usNight.chart.value.scaleX('2026-09-26 03:30:00'),
+}))
+assert.equal(usNight.activeHover.value, null, '跨午夜未来区不得产生虚假读数')
+
 // 027138 周日回放周五数据，交易轴取决于持仓市场及实际点位，不取请求日。
 const cnFund = { valuation_market: 'CN', market_calendar: 'CN_STOCK', fund_type: 'domestic_index' }
 const replay = ['09:30', '11:28', '13:02', '15:00'].map(time => ({ date: '2026-12-11', time }))

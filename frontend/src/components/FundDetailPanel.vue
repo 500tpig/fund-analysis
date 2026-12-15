@@ -710,6 +710,7 @@ function selectCurveTab(value: string): void {
             :series="intradaySeries"
             x-mode="time"
             :session-type="intradaySessionType(fund, intradayCurve.points)"
+            :time-ranges="intradayCurve.time_ranges"
             :readout-target="mainReadoutTarget"
             @inspect="activeReadout = 'main'"
           />

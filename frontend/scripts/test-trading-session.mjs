@@ -6,6 +6,12 @@ import {
   mapTradingMinuteToX,
   splitTradingSessions,
   getLatestValidPoint,
+  normalizeSessionRanges,
+  computeSessionAxisLayout,
+  resolveSessionSegments,
+  buildSessionXTicks,
+  buildDateXTicks,
+  computeNiceYAxis,
 } from '../src/shared/tradingSession.ts'
 
 console.log('--- Testing tradingSession.ts pure functions ---')
@@ -115,5 +121,56 @@ assert.equal(split.afternoon[1].x, '13:48')
 assert.equal(getLatestValidPoint(testPoints)?.x, '13:48')
 assert.equal(getLatestValidPoint(testPoints)?.y, -0.18)
 assert.equal(getLatestValidPoint([]), null)
+
+// 6. Generic session ranges: continuous, asymmetric break, cross-midnight
+const usMerged = normalizeSessionRanges([['21:30', '00:30'], ['00:30', '04:00']])
+assert.equal(usMerged.length, 1)
+assert.equal(usMerged[0].startLabel, '21:30')
+assert.equal(usMerged[0].endLabel, '04:00')
+assert.equal(usMerged[0].durationMin, 390)
+assert.equal(usMerged[0].wrapsMidnight, true)
+
+const hkSegs = normalizeSessionRanges([['09:30', '11:30'], ['13:00', '16:00']])
+assert.equal(hkSegs.length, 2)
+const hkLayout = computeSessionAxisLayout(hkSegs, 720, 68, 16, 36)
+assert.equal(hkLayout.breaks.length, 1)
+assert.ok(Math.abs((hkLayout.segments[0].width / hkLayout.segments[1].width) - (120 / 180)) < 1e-6)
+const hkDesktopTicks = buildSessionXTicks(hkLayout, false)
+assert.equal(hkDesktopTicks[0].label, '09:30')
+assert.equal(hkDesktopTicks[hkDesktopTicks.length - 1].label, '16:00')
+assert.ok(hkDesktopTicks.some((t) => t.label === '10:30'))
+
+const multiDayFallback = resolveSessionSegments(
+  [{ x: '2026-12-14 14:50:00' }, { x: '2026-12-15 09:30:00' }],
+  'raw',
+  [['09:30', '11:30'], ['13:00', '15:00']],
+)
+assert.equal(multiDayFallback, null)
+
+// 7. Adaptive equal-interval nice Y axis (low-vol bond & asymmetric intraday)
+const bondY = computeNiceYAxis([0, 0.008, 0.019], { includeZero: true, valueKind: 'percent' })
+assert.equal(bondY.minY, 0)
+assert.ok(bondY.maxY <= 0.04, `low-vol bond should not inflate to ±0.50%, got maxY=${bondY.maxY}`)
+assert.ok(bondY.ticks.includes(0))
+
+const goldY = computeNiceYAxis([-0.89, -0.52, 0], { includeZero: true, valueKind: 'percent' })
+assert.equal(goldY.maxY, 0, 'all-negative intraday should not force positive symmetric headroom')
+assert.ok(goldY.minY <= -0.89 && goldY.minY >= -1.25)
+for (let i = 2; i < goldY.ticks.length; i++) {
+  const d1 = goldY.ticks[i] - goldY.ticks[i - 1]
+  const d0 = goldY.ticks[i - 1] - goldY.ticks[i - 2]
+  assert.ok(Math.abs(d1 - d0) < 1e-6, 'Y ticks must be equal interval')
+}
+
+// 8. Date X ticks preserve observed dates
+const obsDates = [
+  '2025-11-03', '2025-11-17', '2025-12-01', '2025-12-15',
+  '2026-01-05', '2026-01-19', '2026-02-02', '2026-02-16',
+]
+const dateScaleX = (d) => 68 + (obsDates.indexOf(d) / (obsDates.length - 1)) * 600
+const dateTicks = buildDateXTicks(obsDates, dateScaleX, 68, 600, false)
+assert.ok(dateTicks.length >= 4)
+assert.equal(dateTicks[0].label, '25-11-03')
+assert.equal(dateTicks[dateTicks.length - 1].label, '26-02-16')
 
 console.log('✓ All tradingSession tests passed successfully!')

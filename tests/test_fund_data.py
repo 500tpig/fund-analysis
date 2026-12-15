@@ -774,6 +774,7 @@ class FundDataTest(unittest.TestCase):
         )
         empty = empty_provider.fetch_intraday("027138")
         self.assertEqual(empty["availability"], "no_minute_data")
+        self.assertEqual(empty["time_ranges"], [])
         self.assertEqual(empty["points"], [])
 
     def test_curve_provider_keeps_latest_session_on_non_trading_day(self) -> None:
@@ -799,6 +800,7 @@ class FundDataTest(unittest.TestCase):
         )
         payload = provider.fetch_intraday("110011")
         self.assertEqual(payload["availability"], "available")
+        self.assertEqual(payload["time_ranges"], [["09:30", "11:30"], ["13:00", "15:00"]])
         self.assertEqual(
             [point["datetime"] for point in payload["points"]],
             ["2026-09-25 09:30:00", "2026-09-25 14:59:00"],
@@ -828,6 +830,7 @@ class FundDataTest(unittest.TestCase):
         )
         payload = provider.fetch_intraday("017731")
         self.assertEqual(payload["availability"], "available")
+        self.assertEqual(payload["time_ranges"], [["21:30", "04:00"]])
         self.assertEqual(
             [point["datetime"] for point in payload["points"]],
             ["2026-09-25 21:30:00", "2026-09-26 04:00:00"],
@@ -940,6 +943,46 @@ class FundDataTest(unittest.TestCase):
         self.assertEqual([p["time"] for p in payload["points"]], ["21:30:00", "22:00:00"])
         self.assertEqual(payload["points"][0]["estimated_nav"], 4.2000)
         self.assertEqual(payload["points"][0]["estimated_return_pct"], -0.2500)
+
+    def test_curve_provider_serializes_asymmetric_and_single_time_ranges(self) -> None:
+        hk_provider = FundCurveProvider(
+            json_getter=lambda _url, _params: {
+                "result": {
+                    "status": {"code": 0},
+                    "data": {
+                        "worth": "1.00",
+                        "worth_date": "2026-12-14",
+                        "time_range": [["09:30", "11:30"], ["13:00", "16:00"]],
+                        "networth": [
+                            {"pre_nav": "1.01", "nav_pct": "1.0", "pre_date": "2026-12-15", "min_time": "09:30"},
+                            {"pre_nav": "1.02", "nav_pct": "2.0", "pre_date": "2026-12-15", "min_time": "15:30"},
+                        ],
+                    },
+                }
+            },
+            today=date(2026, 12, 15),
+        )
+        hk_payload = hk_provider.fetch_intraday("016665")
+        self.assertEqual(hk_payload["time_ranges"], [["09:30", "11:30"], ["13:00", "16:00"]])
+
+        continuous_provider = FundCurveProvider(
+            json_getter=lambda _url, _params: {
+                "result": {
+                    "status": {"code": 0},
+                    "data": {
+                        "worth": "1.00",
+                        "worth_date": "2026-12-14",
+                        "time_range": "09:30-15:00",
+                        "networth": [
+                            {"pre_nav": "1.01", "nav_pct": "1.0", "pre_date": "2026-12-15", "min_time": "09:30"},
+                        ],
+                    },
+                }
+            },
+            today=date(2026, 12, 15),
+        )
+        continuous_payload = continuous_provider.fetch_intraday("008702")
+        self.assertEqual(continuous_payload["time_ranges"], [["09:30", "15:00"]])
 
     def test_search_public_funds_parses_code_and_name(self) -> None:
         calls: list[tuple[str, dict[str, str]]] = []

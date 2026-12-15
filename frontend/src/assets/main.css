@@ -81,6 +81,8 @@
   --chart-zero-line: #A0AAB7;
   --chart-crosshair: #687585;
   --chart-break-fill: #EBEEF3;
+  --chart-area-top: rgba(133, 99, 30, 0.14);
+  --chart-area-bottom: rgba(133, 99, 30, 0);
   --chart-surface: var(--bg-surface);
   --chart-stroke-grid: 1px;
   --chart-stroke-zero: 1px;
@@ -185,6 +187,8 @@
   --chart-zero-line: rgba(196, 203, 214, 0.42);
   --chart-crosshair: rgba(242, 244, 248, 0.44);
   --chart-break-fill: rgba(242, 244, 248, 0.03);
+  --chart-area-top: rgba(212, 183, 118, 0.16);
+  --chart-area-bottom: rgba(212, 183, 118, 0);
 }
 
 *,

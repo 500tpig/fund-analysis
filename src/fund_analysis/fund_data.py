@@ -1303,6 +1303,7 @@ def _parse_sina_curve(
     if not isinstance(rows, list):
         raise FundDataFetchError(f"{code}: invalid Sina networth")
     time_ranges = _time_ranges(data.get("time_range"))
+    serialized_time_ranges = _serialize_time_ranges(time_ranges)
     is_overnight = _is_cross_midnight_ranges(time_ranges)
 
     candidates_by_time: dict[tuple[date, tuple[int, int, int]], tuple[float, float]] = {}
@@ -1331,6 +1332,7 @@ def _parse_sina_curve(
             "date": today.isoformat(),
             "source": SINA_ESTIMATE_SOURCE_NAME,
             "availability": "no_minute_data",
+            "time_ranges": serialized_time_ranges,
             "points": [],
             "warning": SINA_ESTIMATE_WARNING,
         }
@@ -1382,6 +1384,7 @@ def _parse_sina_curve(
         "date": today.isoformat(),
         "source": SINA_ESTIMATE_SOURCE_NAME,
         "availability": "available" if ordered_points else "no_minute_data",
+        "time_ranges": serialized_time_ranges,
         "points": ordered_points,
         "warning": SINA_ESTIMATE_WARNING,
     }
@@ -1706,6 +1709,24 @@ def _in_time_ranges(
         elif point_time >= start or point_time <= end:
             return True
     return False
+
+
+def _serialize_time_ranges(
+    ranges: list[tuple[tuple[int, int, int], tuple[int, int, int]]],
+) -> list[list[str]]:
+    """合并首尾相接的无休市连续段（如 21:30-00:30 与 00:30-04:00），输出 HH:MM 区间列表。"""
+    if not ranges:
+        return []
+    merged: list[list[tuple[int, int, int]]] = [[ranges[0][0], ranges[0][1]]]
+    for start, end in ranges[1:]:
+        if merged[-1][1] == start:
+            merged[-1][1] = end
+        else:
+            merged.append([start, end])
+    return [
+        [f"{start[0]:02d}:{start[1]:02d}", f"{end[0]:02d}:{end[1]:02d}"]
+        for start, end in merged
+    ]
 
 
 def _is_cross_midnight_ranges(
